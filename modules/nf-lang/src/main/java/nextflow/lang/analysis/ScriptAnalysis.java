@@ -237,6 +237,7 @@ public final class ScriptAnalysis {
         // included modules are checked before the modules that include them
         for( var module : graph.orderByDependencies(typed) )
             checks.get(module).addAll(typeChecker.check(module).diagnostics());
+        typeChecker.freeze();
     }
 
     /**
@@ -277,7 +278,9 @@ public final class ScriptAnalysis {
     }
 
     /**
-     * The types of a typed module without errors, or null.
+     * The types of a typed module without errors, or null. The tables do not
+     * change after the analysis: the results of later queries (such as
+     * {@link #typeOf}) are cached apart.
      *
      * @param module
      */

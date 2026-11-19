@@ -17,7 +17,9 @@ package nextflow.lang.analysis;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 import nextflow.lang.ast.Directive;
@@ -206,5 +208,52 @@ class TargetsTest {
             assertThat(analysis.typeOf(module, closure).display()).isEqualTo("Closure");
             assertThat(analysis.typeOf(module, it).display()).isEqualTo("?");
         }
+    }
+
+    @Test
+    void queriesDoNotChangeTheTypingOfTheAnalysis() {
+        var a = analyze("""
+            nextflow.enable.types = true
+
+            def greet(name: String) -> String {
+                return name.toUpperCase()
+            }
+
+            workflow {
+                def xs = [1, 2]
+                def ys = xs.collect { v -> v * 2 }
+                println ys
+                println greet('a')
+                file('x', hidden: true)
+            }
+            """);
+        var analysis = a.analysis();
+        var module = a.module();
+        var typing = analysis.typing(module);
+        assertThat(typing).isNotNull();
+        var nodes = new ArrayList<Node>();
+        Nodes.walk(module.root(), node -> nodes.add(node));
+        Function<Node,List<Object>> row = node -> Arrays.asList(
+            typing.types().get(node), typing.targets().get(node), typing.properties().get(node),
+            typing.namedParams().get(node), typing.returnTypes().get(node), typing.callees().get(node));
+        var before = nodes.stream().map(row).toList();
+
+        var computed = 0;
+        for( var node : nodes ) {
+            if( node instanceof Expr e && typing.types().get(e) == null && analysis.typeOf(module, e) != null )
+                computed++;
+            if( node instanceof Expr.Call || node instanceof Expr.Invoke || node instanceof Directive )
+                analysis.methodTarget(module, node);
+            if( node instanceof Expr.Property p )
+                analysis.propertyTarget(module, p);
+            if( node instanceof Expr.NamedArg na )
+                analysis.namedParam(module, na);
+        }
+
+        assertThat(computed).as("types computed on demand").isPositive();
+        assertThat(nodes.stream().map(row).toList()).isEqualTo(before);
+        // the results of the queries are cached
+        var greet = call(module, "greet");
+        assertThat(analysis.methodTarget(module, greet)).isSameAs(analysis.methodTarget(module, greet));
     }
 }

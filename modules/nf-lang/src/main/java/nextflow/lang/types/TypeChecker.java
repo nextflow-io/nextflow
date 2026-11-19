@@ -43,6 +43,7 @@ public final class TypeChecker {
     private final Map<Module,ModuleChecker> checkers = new IdentityHashMap<>();
     private final Map<Module,Typing> typings = new IdentityHashMap<>();
     private final Map<Module,TypeDecl> scriptDecls = new IdentityHashMap<>();
+    private boolean frozen;
 
     /**
      * @param resolver the name resolution of the program, which must be finished
@@ -141,8 +142,24 @@ public final class TypeChecker {
         return checkerOf(module).namedParam(node);
     }
 
+    /**
+     * End the analysis: the results of on-demand queries from now on are
+     * kept apart from the {@link Typing} of each module, which no longer
+     * changes.
+     */
+    public void freeze() {
+        frozen = true;
+        for( var c : checkers.values() )
+            c.freeze();
+    }
+
     ModuleChecker checkerOf(Module module) {
-        return checkers.computeIfAbsent(module, m -> new ModuleChecker(this, m, resolver.resolver(m).resolution()));
+        return checkers.computeIfAbsent(module, m -> {
+            var result = new ModuleChecker(this, m, resolver.resolver(m).resolution());
+            if( frozen )
+                result.freeze();
+            return result;
+        });
     }
 
     /** The owner of the functions of a module. */

@@ -90,12 +90,15 @@ final class ModuleChecker {
     private final Resolution resolution;
     private final LegacySpans spans;
 
-    private final NodeMap<Type> types;
-    private final NodeMap<MethodDecl> targets;
-    private final NodeMap<PropertyDecl> properties;
-    private final NodeMap<Symbol.TopLevel> callees;
-    private final NodeMap<Type> returnTypes;
-    private final NodeMap<ParamDecl.NamedParam> namedParams;
+    private final Table<Type> types;
+    private final Table<MethodDecl> targets;
+    private final Table<PropertyDecl> properties;
+    private final Table<Symbol.TopLevel> callees;
+    private final Table<Type> returnTypes;
+    private final Table<ParamDecl.NamedParam> namedParams;
+
+    // set after the analysis, so that its tables (the Typing) no longer change
+    private boolean frozen;
     private final List<Diagnostic> diagnostics = new ArrayList<>();
 
     // the inferred types of variables and params, as the former checker
@@ -155,12 +158,12 @@ final class ModuleChecker {
         this.resolution = resolution;
         this.spans = spans;
         this.configParams = configParams;
-        this.types = new NodeMap<>(n);
-        this.targets = new NodeMap<>(n);
-        this.properties = new NodeMap<>(n);
-        this.callees = new NodeMap<>(n);
-        this.returnTypes = new NodeMap<>(n);
-        this.namedParams = new NodeMap<>(n);
+        this.types = new Table<>();
+        this.targets = new Table<>();
+        this.properties = new Table<>();
+        this.callees = new Table<>();
+        this.returnTypes = new Table<>();
+        this.namedParams = new Table<>();
         this.nullableObject = new Type.ClassType(stdlib.decl(Object.class), List.of(), true);
         this.channelDecl = stdlib.decl(Channel.class);
         this.valueDecl = stdlib.decl(Value.class);
@@ -177,7 +180,42 @@ final class ModuleChecker {
 
     /** The results so far, which other modules read while this module is checked. */
     Typing typing() {
-        return new Typing(types, targets, properties, callees, returnTypes, namedParams, diagnostics);
+        return new Typing(types.checked, targets.checked, properties.checked, callees.checked, returnTypes.checked, namedParams.checked, diagnostics);
+    }
+
+    /**
+     * Keep the results computed from now on (by on-demand queries) apart
+     * from the tables of the analysis, so that the tables do not depend on
+     * the queries made after the analysis.
+     */
+    void freeze() {
+        frozen = true;
+    }
+
+    /**
+     * A table of results: those of the analysis, and after it those of
+     * on-demand queries, which are kept in a cache of their own.
+     */
+    private final class Table<V> {
+        final NodeMap<V> checked = new NodeMap<>(nodeCount);
+        private NodeMap<V> cache;
+
+        V get(Node node) {
+            var result = checked.get(node);
+            if( result == null && cache != null )
+                result = cache.get(node);
+            return result;
+        }
+
+        void put(Node node, V value) {
+            if( !frozen ) {
+                checked.put(node, value);
+                return;
+            }
+            if( cache == null )
+                cache = new NodeMap<>(nodeCount);
+            cache.put(node, value);
+        }
     }
 
     Typing check() {
