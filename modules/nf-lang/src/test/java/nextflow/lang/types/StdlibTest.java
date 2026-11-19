@@ -162,6 +162,46 @@ class StdlibTest {
         }
 
         @Test
+        void inheritedFunctionalInterfacesAreFunctionTypes() {
+            var stdlib = new Stdlib(ClassResolver.JDK);
+            assertThat(stdlib.typeOf(java.util.function.BinaryOperator.class).display()).isEqualTo("(?, ?) -> ?");
+            var reduce = stdlib.decl(java.util.stream.Stream.class).findMethods("reduce").get(0);
+            assertThat(reduce.params().get(0).type().display()).isEqualTo("(T, T) -> T");
+            assertThat(stdlib.decl(java.util.function.UnaryOperator.class).allMethods()).isNotEmpty();
+        }
+
+        @Test
+        void overloadsWithTheSameNormalizedTypesAreKept() {
+            var max = STDLIB.decl(Math.class).findMethods("max").stream().map(MethodDecl::toString).toList();
+            assertThat(max).hasSize(4);
+        }
+
+        @Test
+        void declarationsCanBeLoadedConcurrently() throws Exception {
+            var classes = StdlibEquivalenceTest.declarations();
+            classes.addAll(List.of(java.util.stream.Stream.class, java.util.function.BinaryOperator.class, java.util.Optional.class, java.io.File.class));
+            var expected = new ArrayList<String>();
+            for( var c : classes )
+                expected.add(Probe.describe(new Stdlib(ClassResolver.JDK), c));
+            for( int round = 0; round < 5; round++ ) {
+                var stdlib = new Stdlib(ClassResolver.JDK);
+                var pool = java.util.concurrent.Executors.newFixedThreadPool(8);
+                try {
+                    var futures = new ArrayList<java.util.concurrent.Future<String>>();
+                    for( var c : classes )
+                        futures.add(pool.submit(() -> Probe.describe(stdlib, c)));
+                    var actual = new ArrayList<String>();
+                    for( var f : futures )
+                        actual.add(f.get(30, java.util.concurrent.TimeUnit.SECONDS));
+                    assertThat(actual).isEqualTo(expected);
+                }
+                finally {
+                    pool.shutdownNow();
+                }
+            }
+        }
+
+        @Test
         void opsAreInstantiatedForTheReceiver() {
             var list = (Type.ClassType) type(java.util.List.class, type(String.class));
             var ops = Types.opsType(list);

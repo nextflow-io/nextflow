@@ -17,48 +17,72 @@ package nextflow.lang.types;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.io.IOException;
 import java.net.URL;
 import java.net.URLClassLoader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
-import java.util.regex.Pattern;
 
 import nextflow.script.types.Record;
 import org.junit.jupiter.api.Test;
 
 /**
- * Specifies that the type model does not depend on Groovy: its sources do not
- * import Groovy or the Groovy-based nf-lang classes, and it builds the same
- * model in a class loader without Groovy for every declaration that does not
- * itself reference Groovy.
+ * Specifies that the type model does not depend on Groovy: the classes of
+ * {@code nextflow.lang} do not reference Groovy or the Groovy-based nf-lang
+ * classes, and the type model is the same in a class loader without Groovy
+ * for every declaration that does not itself reference Groovy.
  *
  * @author Ben Sherman <ben.sherman@seqera.io>
  */
 class GroovyFreeTest {
 
-    static final Path SOURCES = Path.of("src/main/java/nextflow/lang/types");
-
-    /** The packages that the type model may import from. */
-    static final Pattern ALLOWED_IMPORT = Pattern.compile(
-        "import (static )?(java\\.|nextflow\\.lang\\.|nextflow\\.script\\.dsl\\.(?!Types;)|nextflow\\.script\\.types\\.(?!TypeCheckingUtils;)).*");
+    /**
+     * The classes that {@code nextflow.lang} must not reference: Groovy, and
+     * the Groovy-based nf-lang classes. Class references in bytecode use
+     * slashes, so string constants such as {@code "groovy.lang.Closure"}
+     * do not match.
+     */
+    static final List<String> FORBIDDEN = List.of(
+        "groovy/",
+        "org/codehaus/groovy/",
+        "nextflow/script/ast/",
+        "nextflow/script/control/",
+        "nextflow/script/formatter/",
+        "nextflow/script/parser/",
+        "nextflow/config/ast/",
+        "nextflow/config/control/",
+        "nextflow/config/formatter/",
+        "nextflow/config/parser/",
+        "nextflow/script/dsl/Types",
+        "nextflow/script/types/TypeCheckingUtils"
+    );
 
     @Test
-    void sourcesDoNotImportGroovy() throws IOException {
-        try( var files = Files.list(SOURCES) ) {
-            for( var file : files.toList() ) {
-                for( var line : Files.readAllLines(file) ) {
-                    if( line.startsWith("import ") )
-                        assertThat(line).as(file.getFileName().toString()).matches(ALLOWED_IMPORT);
-                    assertThat(line).as(file.getFileName().toString()).doesNotContain("org.codehaus.groovy");
+    void classesDoNotReferenceGroovy() throws Exception {
+        var location = Path.of(Stdlib.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+        var checked = 0;
+        // the classes are in a directory or a jar
+        try( var fs = Files.isDirectory(location) ? null : FileSystems.newFileSystem(location);
+             var files = Files.walk((fs != null ? fs.getPath("/") : location).resolve("nextflow/lang")) ) {
+            for( var file : files.filter(f -> f.toString().endsWith(".class")).toList() ) {
+                var bytes = new String(Files.readAllBytes(file), StandardCharsets.ISO_8859_1);
+                for( var name : FORBIDDEN ) {
+                    var i = bytes.indexOf(name);
+                    // a class name must not continue (e.g. `TypesX`)
+                    var matches = i >= 0 && (name.endsWith("/") || i + name.length() == bytes.length() || !Character.isJavaIdentifierPart(bytes.charAt(i + name.length())));
+                    assertThat(matches).as(file + " references " + name).isFalse();
                 }
+                checked++;
             }
         }
+        assertThat(checked).isGreaterThan(100);
     }
 
     /**

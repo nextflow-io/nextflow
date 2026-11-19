@@ -17,6 +17,7 @@ package nextflow.lang.types;
 
 import java.lang.annotation.Annotation;
 import java.lang.reflect.AnnotatedElement;
+import java.lang.reflect.Executable;
 import java.lang.reflect.Field;
 import java.lang.reflect.GenericArrayType;
 import java.lang.reflect.Method;
@@ -31,6 +32,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -405,7 +407,14 @@ public final class Stdlib {
      * arguments, or with unknown type arguments if raw.
      */
     private Type functionType(Class<?> c, List<Type> args) {
-        var generic = functionTypes.computeIfAbsent(c, this::samType);
+        // not computeIfAbsent: samType() may compute other function types
+        var generic = functionTypes.get(c);
+        if( generic == null ) {
+            generic = samType(c);
+            var previous = functionTypes.putIfAbsent(c, generic);
+            if( previous != null )
+                generic = previous;
+        }
         var params = decl(c).typeParams();
         var bindings = new LinkedHashMap<Type.TypeVar,Type>();
         for( int i = 0; i < params.size(); i++ )
@@ -421,7 +430,12 @@ public final class Stdlib {
         for( var method : c.getMethods() ) {
             if( !Modifier.isAbstract(method.getModifiers()) || isObjectMethod(method) )
                 continue;
-            var bindings = superBindings(c, method.getDeclaringClass());
+            var bindings = new LinkedHashMap<Type.TypeVar,Type>();
+            var target = method.getDeclaringClass();
+            var args = superArgs(c, target);
+            var targetParams = decl(target).typeParams();
+            for( int i = 0; i < targetParams.size(); i++ )
+                bindings.put(targetParams.get(i), args.get(i));
             var params = new ArrayList<Type>();
             for( var pt : method.getGenericParameterTypes() )
                 params.add(Types.substitute(typeOf(pt), bindings));
@@ -442,20 +456,32 @@ public final class Stdlib {
     }
 
     /**
-     * The type parameters of a supertype bound to the type arguments that a
-     * class gives them, in terms of the type parameters of the class.
+     * The type arguments that a class gives the type parameters of a
+     * supertype, in terms of the type parameters of the class, or null if
+     * the class does not extend the supertype. Reads the generic supertypes
+     * directly instead of {@link TypeDecl#supertypes()}, because it runs
+     * while members are loaded (see {@link TypeDecl#members()}).
      */
-    private Map<Type.TypeVar,Type> superBindings(Class<?> c, Class<?> target) {
-        var result = new LinkedHashMap<Type.TypeVar,Type>();
+    private List<Type> superArgs(Class<?> c, Class<?> target) {
         if( c == target )
-            return result;
-        var st = Types.asSuper(decl(c).asType(), decl(target));
-        if( st != null ) {
-            var params = decl(target).typeParams();
-            for( int i = 0; i < params.size() && i < st.args().size(); i++ )
-                result.put(params.get(i), st.args().get(i));
+            return List.copyOf(decl(c).typeParams());
+        var supertypes = new ArrayList<java.lang.reflect.Type>();
+        if( c.getGenericSuperclass() != null )
+            supertypes.add(c.getGenericSuperclass());
+        supertypes.addAll(List.of(c.getGenericInterfaces()));
+        for( var st : supertypes ) {
+            var pt = st instanceof ParameterizedType p ? p : null;
+            var raw = pt != null ? (Class<?>) pt.getRawType() : (Class<?>) st;
+            var args = superArgs(raw, target);
+            if( args == null )
+                continue;
+            var params = decl(raw).typeParams();
+            var bindings = new LinkedHashMap<Type.TypeVar,Type>();
+            for( int i = 0; i < params.size(); i++ )
+                bindings.put(params.get(i), pt != null ? typeOf(pt.getActualTypeArguments()[i]) : Type.UNKNOWN);
+            return args.stream().map(t -> Types.substitute(t, bindings)).toList();
         }
-        return result;
+        return null;
     }
 
     private Type.TypeVar typeVar(TypeVariable<?> tv) {
@@ -545,8 +571,8 @@ public final class Stdlib {
 
         var methods = new ArrayList<MethodDecl>();
         var properties = new ArrayList<PropertyDecl>();
-        for( var method : c.getDeclaredMethods() ) {
-            if( method.isSynthetic() || !Modifier.isPublic(method.getModifiers()) && !c.isInterface() )
+        for( var method : sorted(c.getDeclaredMethods()) ) {
+            if( method.isSynthetic() || !Modifier.isPublic(method.getModifiers()) )
                 continue;
             var constant = method.getAnnotation(Constant.class);
             if( constant != null )
@@ -562,7 +588,7 @@ public final class Stdlib {
 
         var constructors = new ArrayList<MethodDecl>();
         if( !c.isInterface() ) {
-            for( var ctor : c.getConstructors() ) {
+            for( var ctor : sorted(c.getConstructors()) ) {
                 var params = params(ctor.getParameters());
                 constructors.add(new MethodDecl(decl, c.getSimpleName(), List.of(), params, decl.asType(), description(ctor), false, deprecated(ctor), false));
             }
@@ -572,6 +598,31 @@ public final class Stdlib {
         var opsDecl = ops != null ? decl(ops.value()) : null;
 
         return new TypeDecl.Members(supertypes, methods, properties, constructors, opsDecl);
+    }
+
+    /**
+     * The methods or constructors in the order that Groovy gives them
+     * ({@code ReflectionUtils.getDeclaredMethodsSorted}): by name, number of
+     * params, param types and return type. The order of reflection is
+     * unspecified, and the first compatible overload of a call wins.
+     */
+    private static <T extends Executable> List<T> sorted(T[] members) {
+        var result = new ArrayList<>(List.of(members));
+        result.sort(Comparator
+            .comparing((T m) -> m.getName())
+            .thenComparingInt(m -> m.getParameterCount())
+            .thenComparing(m -> m.getParameterTypes(), Stdlib::compareTypes)
+            .thenComparing(m -> m instanceof Method mm ? mm.getReturnType().getName() : ""));
+        return result;
+    }
+
+    private static int compareTypes(Class<?>[] a, Class<?>[] b) {
+        for( int i = 0; i < a.length && i < b.length; i++ ) {
+            var result = a[i].getName().compareTo(b[i].getName());
+            if( result != 0 )
+                return result;
+        }
+        return Integer.compare(a.length, b.length);
     }
 
     /** A supertype as declared, without normalization, so that the class hierarchy is kept. */

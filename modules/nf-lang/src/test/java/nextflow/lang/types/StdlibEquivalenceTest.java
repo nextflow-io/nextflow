@@ -117,7 +117,7 @@ class StdlibEquivalenceTest {
         var cn = ClassHelper.makeCached(c);
         var expected = new ArrayList<String>();
         for( var mn : cn.getMethods() ) {
-            if( mn.isSynthetic() || !mn.isPublic() && !c.isInterface() )
+            if( mn.isSynthetic() || !mn.isPublic() )
                 continue;
             expected.add(oldMember(mn));
         }
@@ -159,10 +159,9 @@ class StdlibEquivalenceTest {
         for( var mn : cn.getAllDeclaredMethods() ) {
             if( ClassHelper.isObjectType(mn.getDeclaringClass()) || mn.isSynthetic() )
                 continue;
-            if( !mn.isPublic() && !mn.getDeclaringClass().isInterface() )
+            if( !mn.isPublic() )
                 continue;
-            // an array in a function type is a list in the model, but shown as its element type by Groovy
-            if( mn.getName().equals("toArray") && mn.getDeclaringClass().getName().equals("java.util.Collection") )
+            if( isCollectionToArray(mn) )
                 continue;
             expected.add(oldMember(mn));
         }
@@ -177,6 +176,37 @@ class StdlibEquivalenceTest {
             .forEach(p -> actual.add(newProperty(p)));
 
         assertThat(sorted(actual)).isEqualTo(sorted(expected));
+    }
+
+    @ParameterizedTest
+    @MethodSource("declarations")
+    void overloadOrderIsEquivalent(Class<?> c) {
+        // the first compatible overload wins, so the order of the candidates matters:
+        // TypeCheckingUtils.methodsForType() for members, ClassNode.getDeclaredMethods() for DSL functions
+        var cn = ClassHelper.makeCached(c);
+        var decl = STDLIB.decl(c);
+        var names = cn.getAllDeclaredMethods().stream().map(MethodNode::getName).distinct().toList();
+        for( var name : names ) {
+            var expected = cn.getAllDeclaredMethods().stream()
+                .filter(mn -> name.equals(mn.getName()) && !ClassHelper.isObjectType(mn.getDeclaringClass()))
+                .filter(mn -> ASTUtils.findAnnotation(mn, Constant.class).isEmpty() && !mn.isSynthetic())
+                .filter(mn -> mn.isPublic() && !isCollectionToArray(mn))
+                .map(StdlibEquivalenceTest::oldMember)
+                .toList();
+            var actual = decl.findMethods(name).stream()
+                .filter(m -> !m.name().equals("toArray") || m.owner().javaClass() != java.util.Collection.class)
+                .map(StdlibEquivalenceTest::newMethod)
+                .toList();
+            assertThat(actual).as(name).isEqualTo(expected);
+
+            var expectedDeclared = cn.getDeclaredMethods(name).stream()
+                .filter(mn -> ASTUtils.findAnnotation(mn, Constant.class).isEmpty() && !mn.isSynthetic())
+                .filter(MethodNode::isPublic)
+                .map(StdlibEquivalenceTest::oldMember)
+                .toList();
+            var actualDeclared = decl.methods().stream().filter(m -> m.name().equals(name)).map(StdlibEquivalenceTest::newMethod).toList();
+            assertThat(actualDeclared).as(name).isEqualTo(expectedDeclared);
+        }
     }
 
     @ParameterizedTest
@@ -385,6 +415,11 @@ class StdlibEquivalenceTest {
         return p.namedParams().stream()
             .map(np -> np.name() + ": " + np.type().display())
             .collect(Collectors.joining(", ", " {", "}"));
+    }
+
+    /** An array in a function type is a list in the model, but shown as its element type by Groovy. */
+    static boolean isCollectionToArray(MethodNode mn) {
+        return mn.getName().equals("toArray") && mn.getDeclaringClass().getName().equals("java.util.Collection");
     }
 
     static boolean isField(PropertyDecl p) {

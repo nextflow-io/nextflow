@@ -93,6 +93,7 @@ public final class TypeDecl {
     private final Node node;
     private Function<TypeDecl,Members> loader;
     private volatile Members members;
+    private volatile List<MethodDecl> allMethods;
 
     TypeDecl(String name, String qualifiedName, Kind kind, List<String> typeParams, String description, boolean deprecated, boolean isAbstract, Class<?> javaClass, Node node, Function<TypeDecl,Members> loader) {
         this.name = name;
@@ -181,6 +182,10 @@ public final class TypeDecl {
         return new Type.ClassType(this, List.copyOf(typeParams));
     }
 
+    /**
+     * The members, loaded on first use. A loader must not load the members of
+     * other declarations, so that concurrent loads cannot deadlock.
+     */
     public Members members() {
         var result = members;
         if( result != null )
@@ -238,34 +243,51 @@ public final class TypeDecl {
     }
 
     /**
-     * The methods with the given name, declared here or inherited. An
-     * inherited method with the same parameter types as a method already
-     * found is overridden and left out.
+     * The methods with the given name, declared here or inherited, in the
+     * order of {@link #allMethods()}.
      *
      * @param name
      */
     public List<MethodDecl> findMethods(String name) {
-        var result = new ArrayList<MethodDecl>();
-        for( var decl : hierarchy() ) {
-            for( var mn : decl.methods() ) {
-                if( name.equals(mn.name()) && result.stream().noneMatch(other -> other.overrides(mn)) )
-                    result.add(mn);
-            }
-        }
-        return result;
+        return allMethods().stream().filter(mn -> name.equals(mn.name())).toList();
     }
 
-    /** All methods, declared here or inherited, without overridden methods. */
+    /**
+     * All methods, declared here or inherited, without overridden methods.
+     *
+     * <p>The order is that of Groovy's {@code ClassNode.getDeclaredMethodsMap()},
+     * which the current type checker uses to pick the first compatible
+     * overload: the methods of each supertype in turn (each one's own
+     * inherited methods first), then the declared methods, where a method
+     * takes the place of the method it overrides.
+     */
     public List<MethodDecl> allMethods() {
-        var byName = new LinkedHashMap<String,List<MethodDecl>>();
-        for( var decl : hierarchy() ) {
-            for( var mn : decl.methods() ) {
-                var group = byName.computeIfAbsent(mn.name(), k -> new ArrayList<>());
-                if( group.stream().noneMatch(other -> other.overrides(mn)) )
-                    group.add(mn);
+        var result = allMethods;
+        if( result != null )
+            return result;
+        var list = new ArrayList<MethodDecl>();
+        for( var st : supertypes() ) {
+            if( !(st instanceof Type.ClassType ct) )
+                continue;
+            var previous = List.copyOf(list);
+            for( var mn : ct.decl().allMethods() ) {
+                if( previous.stream().noneMatch(other -> other.overrides(mn)) )
+                    list.add(mn);
             }
         }
-        return byName.values().stream().flatMap(List::stream).toList();
+        var inherited = list.size();
+        for( var mn : methods() ) {
+            int i = 0;
+            while( i < inherited && !mn.overrides(list.get(i)) )
+                i++;
+            if( i < inherited )
+                list.set(i, mn);
+            else
+                list.add(mn);
+        }
+        result = List.copyOf(list);
+        allMethods = result;
+        return result;
     }
 
     /**
