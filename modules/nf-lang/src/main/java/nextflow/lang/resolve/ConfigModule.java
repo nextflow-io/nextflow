@@ -19,7 +19,9 @@ import java.net.URI;
 import java.nio.file.Path;
 
 import nextflow.lang.ast.ConfigFile;
+import nextflow.lang.parse.Lexer;
 import nextflow.lang.parse.ParseResult;
+import nextflow.lang.parse.Parser;
 import nextflow.lang.parse.Tokens;
 import nextflow.lang.source.SourceFile;
 
@@ -41,6 +43,20 @@ public final class ConfigModule {
         this.source = source;
         this.tokens = tokens;
         this.parse = parse;
+    }
+
+    /**
+     * Parse the text of a config file. Safe to call from any thread.
+     *
+     * @param path the path of the file, which need not exist, or null for
+     *     a config text without a file
+     * @param text
+     */
+    public static ConfigModule parse(Path path, String text) {
+        var normal = path != null ? path.toAbsolutePath().normalize() : null;
+        var source = new SourceFile(String.valueOf(normal), text);
+        var tokens = Lexer.lex(source, false);
+        return new ConfigModule(normal, source, tokens, Parser.parseConfig(tokens));
     }
 
     /** The absolute, normalized path, or null for a config text without a file. */

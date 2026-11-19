@@ -18,10 +18,12 @@ package nextflow.lang.analysis;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Predicate;
 
 import nextflow.lang.ast.Expr;
@@ -80,6 +82,8 @@ public final class ScriptAnalysis {
     private final TypeChecker typeChecker;
 
     private final Map<Module,List<Diagnostic>> checks = new IdentityHashMap<>();
+
+    private final Set<Module> lazilyResolved = Collections.newSetFromMap(new IdentityHashMap<>());
 
     private boolean analyzed;
 
@@ -248,13 +252,19 @@ public final class ScriptAnalysis {
      * errors are resolved on first use, as far as possible; their
      * diagnostics are not reported.
      *
-     * @param module
+     * @param module a module of this analysis
+     * @throws IllegalStateException if resolving the module failed before
      */
     public Resolution resolution(Module module) {
         requireAnalyzed();
+        if( graph.get(module.path()) != module )
+            throw new IllegalArgumentException("The script is not part of the analysis: " + module);
         var result = resolver.resolver(module);
         if( result.resolution() == null ) {
-            // only a module with syntax errors is not resolved by analyze()
+            // only a module with syntax errors is not resolved by analyze();
+            // it is resolved once, so a failure is not retried on partial state
+            if( !lazilyResolved.add(module) )
+                throw new IllegalStateException("The names of the script could not be resolved: " + module);
             result.resolve();
             result.finish();
         }
@@ -276,7 +286,7 @@ public final class ScriptAnalysis {
      * that was not type-checked (an untyped module, or one with errors) have
      * the types that can be computed without checking it.
      *
-     * @param module
+     * @param module a module of this analysis
      * @param expr
      */
     public Type typeOf(Module module, Expr expr) {

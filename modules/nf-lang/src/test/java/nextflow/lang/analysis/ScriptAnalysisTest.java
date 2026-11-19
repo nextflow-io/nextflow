@@ -28,7 +28,9 @@ import nextflow.lang.diag.Diagnostic;
 import nextflow.lang.diag.ErrorCode;
 import nextflow.lang.diag.Severity;
 import nextflow.lang.resolve.FileSourceLoader;
+import nextflow.lang.resolve.LibIndex;
 import nextflow.lang.resolve.Module;
+import nextflow.lang.resolve.PluginFunctions;
 import nextflow.lang.resolve.Symbol;
 import nextflow.lang.types.Stdlib;
 import org.junit.jupiter.api.Test;
@@ -134,6 +136,38 @@ class ScriptAnalysisTest {
         for( var module : analysis.modules() )
             assertThat(analysis.diagnostics(module)).isEmpty();
         assertThatThrownBy(() -> analysis().add(List.of(main, Module.parse(main.path(), "")))).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void doNotResolveScriptOfAnotherAnalysis() throws IOException {
+        // e.g. the module of a previous build of the same file
+        for( var text : List.of("workflow { println x }\n", "workflow { println x ; foo( }\n") ) {
+            var module = Module.parse(root.resolve("main.nf"), text);
+            var other = Module.parse(root.resolve("main.nf"), text);
+            var analysis = analysis();
+            analysis.add(List.of(module));
+            analysis.analyze();
+            var x = find(other, Expr.Ident.class, "x");
+            assertThatThrownBy(() -> analysis.resolution(other)).isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> analysis.typeOf(other, x)).isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    @Test
+    void doNotRetryFailedResolutionOfScriptWithSyntaxErrors() {
+        var lookups = new int[1];
+        PluginFunctions plugins = (includer, pluginId, name) -> {
+            lookups[0]++;
+            throw new IllegalStateException("registry failure");
+        };
+        var analysis = new ScriptAnalysis(Stdlib.standard(), path -> null, root, LibIndex.EMPTY, plugins);
+        var module = Module.parse(root.resolve("main.nf"), "include { hello } from 'plugin/nf-hello'\nworkflow { hello( }\n");
+        analysis.add(List.of(module));
+        analysis.analyze();
+        assertThat(lookups[0]).isZero();
+        assertThatThrownBy(() -> analysis.resolution(module)).hasMessage("registry failure");
+        assertThatThrownBy(() -> analysis.resolution(module)).isInstanceOf(IllegalStateException.class).hasMessageContaining("could not be resolved");
+        assertThat(lookups[0]).isEqualTo(1);
     }
 
     @Test

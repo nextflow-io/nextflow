@@ -110,6 +110,27 @@ class PluginFunctionsTest {
     }
 
     @Test
+    void lookUpIncludedNameWithItsIncluder() throws Exception {
+        var lookups = new ArrayList<String>();
+        PluginFunctions plugins = (includer, pluginId, name) -> {
+            lookups.add(includer.path().getFileName() + " " + pluginId + " " + name);
+            return PLUGINS.lookup(includer, pluginId, name);
+        };
+        var analysis = new ScriptAnalysis(STDLIB, path -> null, ROOT, LibIndex.EMPTY, plugins);
+        var main = Module.parse(ROOT.resolve("main.nf"), "include { greet } from './greet'\nworkflow { greet() }\n");
+        var greet = Module.parse(ROOT.resolve("greet.nf"), """
+            include { goodbye as bye } from 'plugin/nf-hello'
+            def greet() { bye('world') }
+            """);
+        analysis.add(List.of(main, greet));
+        analysis.analyze();
+        assertThat(lookups).containsExactly("greet.nf nf-hello goodbye");
+        var call = calls(greet, "bye").get(0);
+        assertThat(analysis.resolution(greet).refs().get(call))
+            .isInstanceOfSatisfying(Symbol.Builtin.class, b -> assertThat(b.name()).isEqualTo("bye"));
+    }
+
+    @Test
     void unknownPluginFunctionsAreNotChecked() {
         var text = """
             nextflow.enable.types = true

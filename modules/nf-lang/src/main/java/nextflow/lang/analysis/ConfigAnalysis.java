@@ -28,13 +28,10 @@ import java.util.List;
 import java.util.Map;
 
 import nextflow.lang.diag.Diagnostic;
-import nextflow.lang.parse.Lexer;
-import nextflow.lang.parse.Parser;
 import nextflow.lang.resolve.ConfigModule;
 import nextflow.lang.resolve.ConfigResolver;
 import nextflow.lang.resolve.Resolution;
 import nextflow.lang.resolve.SourceLoader;
-import nextflow.lang.source.SourceFile;
 import nextflow.lang.types.ClassResolver;
 import nextflow.lang.types.Stdlib;
 
@@ -130,9 +127,7 @@ public final class ConfigAnalysis {
         var existing = key != null ? configsByPath.get(key) : null;
         if( existing != null )
             return existing;
-        var source = new SourceFile(String.valueOf(key), text);
-        var tokens = Lexer.lex(source, false);
-        var config = new ConfigModule(key, source, tokens, Parser.parseConfig(tokens));
+        var config = ConfigModule.parse(key, text);
         configs.add(config);
         if( key != null )
             configsByPath.put(key, config);

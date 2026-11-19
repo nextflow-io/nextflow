@@ -22,11 +22,14 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 
 import nextflow.lang.Golden;
 import nextflow.lang.ast.Expr;
 import nextflow.lang.ast.Nodes;
+import nextflow.lang.resolve.ConfigModule;
+import nextflow.lang.resolve.ConfigResolver;
 import nextflow.lang.resolve.LibIndex;
 import nextflow.lang.resolve.Module;
 import nextflow.lang.types.Stdlib;
@@ -35,34 +38,51 @@ import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Analyzes the scripts of the test corpora truncated at many offsets
- * (deterministic), as the language server does while a file is edited: the
- * analysis, the resolution and the type of every expression must not fail.
+ * Analyzes the scripts and config files of the test corpora, truncated at
+ * many offsets or with a range deleted in the middle (deterministic), as the
+ * language server does while a file is edited: the analysis, the resolution
+ * and the type of every expression must not fail.
  */
 class MalformedModuleFuzzTest {
 
-    private static final int OFFSETS_PER_FILE = 300;
+    private static final int EDITS_PER_FILE = 300;
+
+    private static final int MAX_DELETION = 40;
 
     private static final Path ROOT = Path.of("/nf-fuzz").toAbsolutePath();
 
     @Test
-    void analyzeTruncatedScripts() {
+    void analyzeEditedScripts() {
+        fuzz(".nf", MalformedModuleFuzzTest::analyzeScript);
+    }
+
+    @Test
+    void resolveEditedConfigs() {
+        fuzz(".config", MalformedModuleFuzzTest::resolveConfig);
+    }
+
+    private static void fuzz(String extension, Consumer<String> analyze) {
         var random = new Random(42);
         var failures = new ArrayList<String>();
         var count = 0;
-        for( var file : corpus() ) {
+        for( var file : corpus(extension) ) {
             var text = Golden.read(file);
-            var offsets = new ArrayList<Integer>();
-            offsets.add(text.length());
-            for( int i = 0; i < OFFSETS_PER_FILE && text.length() > 0; i++ )
-                offsets.add(random.nextInt(text.length()));
-            for( var offset : offsets ) {
+            var edits = new ArrayList<String>();
+            edits.add(text);
+            for( int i = 0; i < EDITS_PER_FILE && text.length() > 0; i++ ) {
+                var offset = random.nextInt(text.length());
+                if( i % 2 == 0 )
+                    edits.add(text.substring(0, offset));
+                else
+                    edits.add(text.substring(0, offset) + text.substring(Math.min(text.length(), offset + 1 + random.nextInt(MAX_DELETION))));
+            }
+            for( int i = 0; i < edits.size(); i++ ) {
                 count++;
                 try {
-                    analyze(text.substring(0, offset));
+                    analyze.accept(edits.get(i));
                 }
                 catch( RuntimeException | StackOverflowError e ) {
-                    failures.add(file + " @ " + offset + ": " + e + " at " + origin(e));
+                    failures.add(file + " edit " + i + ": " + e + " at " + origin(e));
                 }
             }
         }
@@ -70,7 +90,7 @@ class MalformedModuleFuzzTest {
         assertThat(failures).isEmpty();
     }
 
-    private static void analyze(String text) {
+    private static void analyzeScript(String text) {
         var analysis = new ScriptAnalysis(Stdlib.standard(), path -> null, ROOT, LibIndex.EMPTY);
         var module = Module.parse(ROOT.resolve("main.nf"), text);
         analysis.add(List.of(module));
@@ -88,6 +108,12 @@ class MalformedModuleFuzzTest {
         });
     }
 
+    /** The language server resolves every config file, including a malformed one. */
+    private static void resolveConfig(String text) {
+        var config = ConfigModule.parse(ROOT.resolve("nextflow.config"), text);
+        assertThat(new ConfigResolver(Stdlib.standard(), path -> null, config).resolve()).isNotNull();
+    }
+
     /** The innermost frame of the analysis, to tell failures apart. */
     private static StackTraceElement origin(Throwable e) {
         for( var frame : e.getStackTrace() ) {
@@ -97,9 +123,9 @@ class MalformedModuleFuzzTest {
         return null;
     }
 
-    private static List<Path> corpus() {
+    private static List<Path> corpus(String extension) {
         try( Stream<Path> files = Stream.concat(Files.walk(Golden.ROOT.resolve("parse")), Stream.concat(Files.walk(Path.of("../../tests")), Files.walk(Path.of("../../tests-v1")))) ) {
-            return files.filter(p -> p.toString().endsWith(".nf") && Files.isRegularFile(p)).sorted().toList();
+            return files.filter(p -> p.toString().endsWith(extension) && Files.isRegularFile(p)).sorted().toList();
         }
         catch( IOException e ) {
             throw new UncheckedIOException(e);
