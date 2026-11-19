@@ -29,6 +29,7 @@ import nextflow.lang.ast.Directive;
 import nextflow.lang.ast.Expr;
 import nextflow.lang.ast.Node;
 import nextflow.lang.ast.NodeMap;
+import nextflow.lang.ast.Nodes;
 import nextflow.lang.ast.Param;
 import nextflow.lang.ast.ScriptFile;
 import nextflow.lang.ast.Section;
@@ -2274,6 +2275,118 @@ final class ModuleChecker {
 
     private static Type unbound(Type type) {
         return type instanceof Type.TypeVar ? Type.UNKNOWN : type;
+    }
+
+    /**
+     * The type of a local variable or param: its inferred type, or else its
+     * declared type.
+     */
+    Type typeOf(Symbol.Local local) {
+        var inferred = types.get(local.binder());
+        return unbound(inferred != null ? inferred : variableType(local));
+    }
+
+    /**
+     * The method that a call, directive or operator call resolves to, with
+     * its type parameters bound by the call: the target found when the
+     * module was checked, or else resolved now from the declared types of the
+     * arguments. A call that does not resolve to a single method with
+     * matching arguments resolves to the only candidate, if there is one, as
+     * when it was checked. The calls of processes, workflows and agents
+     * resolve to none.
+     */
+    MethodDecl methodTarget(Node node) {
+        var cached = targets.get(node);
+        if( cached != null )
+            return cached;
+        // TODO(java21): pattern switch
+        CallView call = null;
+        if( node instanceof Expr.Call e )
+            call = callView(e);
+        else if( node instanceof Expr.Invoke e )
+            call = invokeView(e);
+        else if( node instanceof Directive d )
+            call = directiveCall(d);
+        if( call == null )
+            return null;
+
+        var receiverType = call.receiver() != null ? typeOf(call.receiver()) : null;
+        List<Fn> candidates;
+        if( call.spread() ) {
+            if( !isAssignableFrom(iterableDecl.asType(), receiverType) )
+                return null;
+            receiverType = elementType(receiverType);
+            candidates = receiverCandidates(null, receiverType, call.name());
+        }
+        else {
+            candidates = candidates(call);
+        }
+        var fn = resolveMethodCall(candidates, receiverType, call.args());
+        MethodDecl result = null;
+        if( fn != null && !fn.isDataflow() )
+            result = resolveGenericReturnType(receiverType, fn, call.args(), new ArrayList<>()).method();
+        else if( fn == null && candidates.size() == 1 && !candidates.get(0).synthetic() && !candidates.get(0).isDataflow() )
+            result = candidates.get(0).method();
+        if( result != null )
+            targets.put(node, result);
+        return result;
+    }
+
+    /**
+     * The property that a property access resolves to: the target found when
+     * the module was checked, or else resolved now from the type of the
+     * receiver. A field of a record or of a {@code params} block has no
+     * declaration.
+     */
+    PropertyDecl propertyTarget(Expr.Property node) {
+        var cached = properties.get(node);
+        if( cached != null )
+            return cached;
+        if( isClass(node) || resolution.refs().get(node) instanceof Symbol.EnumConstant )
+            return null;
+        var receiver = node.receiver();
+        var receiverType = typeOf(receiver);
+        if( node.access() == Expr.Access.SPREAD ) {
+            if( !isAssignableFrom(iterableDecl.asType(), receiverType) )
+                return null;
+            receiver = null;
+            receiverType = elementType(receiverType);
+        }
+        var target = resolveProperty(receiver, receiverType, node.name().text());
+        if( target == null || target.property() == null )
+            return null;
+        properties.put(node, target.property());
+        return target.property();
+    }
+
+    /**
+     * The named param that a named argument resolves to: the named param of
+     * the first param of the method that its call resolves to.
+     */
+    ParamDecl.NamedParam namedParam(Expr.NamedArg node) {
+        var cached = namedParams.get(node);
+        if( cached != null )
+            return cached;
+        var owner = parents().get(node);
+        var target = owner != null ? methodTarget(owner) : null;
+        if( target == null || target.params().isEmpty() )
+            return null;
+        var name = node.name().text();
+        for( var np : target.params().get(0).namedParams() ) {
+            if( np.name().equals(name) ) {
+                namedParams.put(node, np);
+                return np;
+            }
+        }
+        return null;
+    }
+
+    private NodeMap<Node> parents;
+
+    private NodeMap<Node> parents() {
+        if( parents == null )
+            parents = Nodes.parents(root, root.nodeCount());
+        return parents;
     }
 
     private Type resolveType(Expr expr) {

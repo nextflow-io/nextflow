@@ -20,7 +20,9 @@ import java.util.HashMap;
 import java.util.List;
 
 import nextflow.lang.ast.ConfigFile;
+import nextflow.lang.ast.Expr;
 import nextflow.lang.ast.ScriptFile;
+import nextflow.lang.ast.TypeRef;
 import nextflow.lang.diag.Diagnostic;
 import nextflow.lang.format.Comments.Comment;
 import nextflow.lang.parse.Lexer;
@@ -69,6 +71,33 @@ public final class Formatter {
         var formatter = new ConfigFormatter(file, resolution, options);
         formatter.visit();
         return result(formatter.printer(), false);
+    }
+
+    /**
+     * Format an expression of a script or config file, without its comments,
+     * e.g. for a label. A multi-line expression is indented from column 0.
+     *
+     * @param expr
+     * @param source the file of the expression
+     * @param options
+     */
+    public static String format(Expr expr, SourceFile source, FormattingOptions options) {
+        var comments = Comments.of(source, true).withoutComments();
+        var layout = new Layout(source, expr, comments);
+        var printer = new Printer(options, layout, CommentAttacher.none(layout), null, false);
+        printer.visit(expr);
+        return printer.toString();
+    }
+
+    /**
+     * Format a type annotation as written, e.g. {@code List<String>?}.
+     *
+     * @param type
+     */
+    public static String format(TypeRef type) {
+        var printer = new Printer(new FormattingOptions(4, true), null, null, null, false);
+        printer.visitType(type);
+        return printer.toString();
     }
 
     /**

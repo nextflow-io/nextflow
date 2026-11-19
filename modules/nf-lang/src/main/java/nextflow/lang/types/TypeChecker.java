@@ -19,9 +19,11 @@ import java.util.IdentityHashMap;
 import java.util.Map;
 
 import nextflow.lang.ast.Expr;
+import nextflow.lang.ast.Node;
 import nextflow.lang.ast.TypeRef;
 import nextflow.lang.resolve.Module;
 import nextflow.lang.resolve.Resolver;
+import nextflow.lang.resolve.Symbol;
 
 /**
  * The type checker of a program: checks typed modules, which must be
@@ -92,6 +94,51 @@ public final class TypeChecker {
      */
     public Type typeOf(Module module, Expr expr) {
         return checkerOf(module).typeOf(expr);
+    }
+
+    /**
+     * The type of a local variable or param of a module: its inferred type,
+     * or else its declared type.
+     *
+     * @param module
+     * @param local
+     */
+    public Type typeOf(Module module, Symbol.Local local) {
+        return checkerOf(module).typeOf(local);
+    }
+
+    /**
+     * The method that a call ({@code Expr.Call}, {@code Expr.Invoke}) or
+     * directive of a module resolves to, computed if it was not computed when
+     * the module was checked, or null.
+     *
+     * @param module
+     * @param node
+     */
+    public MethodDecl methodTarget(Module module, Node node) {
+        return checkerOf(module).methodTarget(node);
+    }
+
+    /**
+     * The property that a property access of a module resolves to, computed
+     * if it was not computed when the module was checked, or null.
+     *
+     * @param module
+     * @param node
+     */
+    public PropertyDecl propertyTarget(Module module, Expr.Property node) {
+        return checkerOf(module).propertyTarget(node);
+    }
+
+    /**
+     * The named param that a named argument of a module resolves to,
+     * computed if it was not computed when the module was checked, or null.
+     *
+     * @param module
+     * @param node
+     */
+    public ParamDecl.NamedParam namedParam(Module module, Expr.NamedArg node) {
+        return checkerOf(module).namedParam(node);
     }
 
     ModuleChecker checkerOf(Module module) {

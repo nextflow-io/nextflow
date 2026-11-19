@@ -27,6 +27,7 @@ import java.util.Set;
 import java.util.function.Predicate;
 
 import nextflow.lang.ast.Expr;
+import nextflow.lang.ast.Node;
 import nextflow.lang.diag.Diagnostic;
 import nextflow.lang.resolve.CallArity;
 import nextflow.lang.resolve.LibIndex;
@@ -36,7 +37,11 @@ import nextflow.lang.resolve.PluginFunctions;
 import nextflow.lang.resolve.Resolution;
 import nextflow.lang.resolve.Resolver;
 import nextflow.lang.resolve.SourceLoader;
+import nextflow.lang.resolve.Symbol;
 import nextflow.lang.types.ClassResolver;
+import nextflow.lang.types.MethodDecl;
+import nextflow.lang.types.ParamDecl;
+import nextflow.lang.types.PropertyDecl;
 import nextflow.lang.types.Stdlib;
 import nextflow.lang.types.Type;
 import nextflow.lang.types.TypeChecker;
@@ -292,6 +297,57 @@ public final class ScriptAnalysis {
     public Type typeOf(Module module, Expr expr) {
         resolution(module);
         return typeChecker.typeOf(module, expr);
+    }
+
+    /**
+     * The type of a local variable or param of a module: its inferred type,
+     * or else its declared type.
+     *
+     * @param module a module of this analysis
+     * @param local a variable of the module
+     */
+    public Type typeOf(Module module, Symbol.Local local) {
+        resolution(module);
+        return typeChecker.typeOf(module, local);
+    }
+
+    /**
+     * The method of the standard library (or the function of the script)
+     * that a call ({@code Expr.Call}, {@code Expr.Invoke}) or a directive
+     * of a module resolves to, or null. The target of a call that was not
+     * type-checked is resolved from the types that can be computed without
+     * checking the module. A call of a process, workflow or agent has no
+     * target (see {@link Resolution#refs()}).
+     *
+     * @param module a module of this analysis
+     * @param node
+     */
+    public MethodDecl methodTarget(Module module, Node node) {
+        resolution(module);
+        return typeChecker.methodTarget(module, node);
+    }
+
+    /**
+     * The property that a property access of a module resolves to, or null
+     * (e.g. a field of a record type, which has no declaration).
+     *
+     * @param module a module of this analysis
+     * @param node
+     */
+    public PropertyDecl propertyTarget(Module module, Expr.Property node) {
+        resolution(module);
+        return typeChecker.propertyTarget(module, node);
+    }
+
+    /**
+     * The named param that a named argument of a module resolves to, or null.
+     *
+     * @param module a module of this analysis
+     * @param node
+     */
+    public ParamDecl.NamedParam namedParam(Module module, Expr.NamedArg node) {
+        resolution(module);
+        return typeChecker.namedParam(module, node);
     }
 
     /**

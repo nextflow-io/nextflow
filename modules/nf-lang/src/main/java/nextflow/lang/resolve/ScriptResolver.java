@@ -119,6 +119,7 @@ public final class ScriptResolver {
     private final NodeMap<Symbol> decls;
     private final NodeMap<Type> typeRefs;
     private final NodeMap<TypeDecl> typeDecls;
+    private final NodeMap<Scope> scopes;
     private final Map<String,List<Symbol>> topLevel = new LinkedHashMap<>();
 
     // includes
@@ -163,6 +164,7 @@ public final class ScriptResolver {
         this.decls = new NodeMap<>(n);
         this.typeRefs = new NodeMap<>(n);
         this.typeDecls = new NodeMap<>(n);
+        this.scopes = new NodeMap<>(n);
         this.types = new TypeNames(stdlib, source, spans, refs, typeRefs, typeDecls, dynamic, classes, this::lookupTypeName, this::report, true, resolver.runtimeClasses());
     }
 
@@ -202,7 +204,7 @@ public final class ScriptResolver {
             if( dynamic.get(id.id()) )
                 error(ErrorCode.E0220, "`" + id.name() + "` is not defined", spans.of(id));
         }
-        resolution = new Resolution(refs, decls, typeRefs, typeDecls, topLevel, diagnostics);
+        resolution = new Resolution(refs, decls, typeRefs, typeDecls, topLevel, scopes, diagnostics);
         return resolution;
     }
 
@@ -378,6 +380,7 @@ public final class ScriptResolver {
 
     private void visitScopes() {
         scope = new Scope(null, scriptDsl);
+        scopes.put(root, scope);
         var typing = false;
         var workflows = new ArrayList<Decl>();
         var processes = new ArrayList<Decl.Process>();
@@ -474,7 +477,7 @@ public final class ScriptResolver {
         List<MethodDecl> extra = typed
             ? List.of()
             : stdlib.decl(WorkflowDslV1.class).methods().stream().filter(MethodDecl::operator).toList();
-        pushScope(dsl, extra);
+        pushScope(decl, dsl, extra);
         definition = Definition.WORKFLOW;
         definitionScope = scope;
 
@@ -590,7 +593,7 @@ public final class ScriptResolver {
     }
 
     private void visitAgent(Decl.Agent node) {
-        pushScope(stdlib.decl(AgentDsl.class));
+        pushScope(node, stdlib.decl(AgentDsl.class));
         definition = Definition.AGENT;
         definitionScope = scope;
 
@@ -603,16 +606,18 @@ public final class ScriptResolver {
                 }
             }
 
-            pushScope(stdlib.decl(AgentDsl.DirectiveDsl.class));
-            for( var directive : node.directives() )
+            pushScope(null, stdlib.decl(AgentDsl.DirectiveDsl.class));
+            for( var directive : node.directives() ) {
+                scopes.put(directive, scope);
                 visitDirective(directive, directive.span(), directive.name(), directive.args(), "agent directive");
+            }
             popScope();
 
             visitBlock(node.prompt().body(), true);
 
             // several outputs are an error, and are not checked
             if( !isSeveralOutputs(node.output()) ) {
-                pushScope(stdlib.decl(AgentDsl.AgentOutputDsl.class));
+                pushScope(node.output(), stdlib.decl(AgentDsl.AgentOutputDsl.class));
                 visitTypedOutputs(outputs(node.output()), "Agent output", false);
                 popScope();
             }
@@ -639,7 +644,7 @@ public final class ScriptResolver {
     }
 
     private void visitProcessV2(Decl.Process node) {
-        pushScope(stdlib.decl(ProcessDsl.class));
+        pushScope(node, stdlib.decl(ProcessDsl.class));
         definition = Definition.PROCESS;
         definitionScope = scope;
 
@@ -652,7 +657,7 @@ public final class ScriptResolver {
                 }
             }
 
-            pushScope(stdlib.decl(ProcessDsl.StageDsl.class));
+            pushScope(node.stage(), stdlib.decl(ProcessDsl.StageDsl.class));
             if( node.stage() != null ) {
                 for( var call : node.stage().calls() )
                     visitDirective(call, call.span(), call.name(), callArgs(call), "stage directive");
@@ -663,12 +668,16 @@ public final class ScriptResolver {
             if( node.stub() != null )
                 visitBlock(node.stub().body(), true);
 
-            pushScope(stdlib.decl(ProcessDsl.DirectiveDsl.class));
-            for( var directive : node.directives() )
+            pushScope(null, stdlib.decl(ProcessDsl.DirectiveDsl.class));
+            for( var directive : node.directives() ) {
+                scopes.put(directive, scope);
                 visitDirective(directive, directive.span(), directive.name(), directive.args(), "process directive");
+            }
             popScope();
 
-            pushScope(stdlib.decl(ProcessDsl.OutputDslV2.class));
+            pushScope(node.output(), stdlib.decl(ProcessDsl.OutputDslV2.class));
+            if( node.topic() != null )
+                scopes.put(node.topic(), scope);
             visitTypedOutputs(outputs(node.output()), "Process output", true);
             if( node.topic() != null ) {
                 for( var topic : node.topic().topics() )
@@ -683,7 +692,7 @@ public final class ScriptResolver {
     }
 
     private void visitProcessV1(Decl.Process node) {
-        pushScope(stdlib.decl(ProcessDsl.class));
+        pushScope(node, stdlib.decl(ProcessDsl.class));
         definition = Definition.PROCESS;
         definitionScope = scope;
 
@@ -691,7 +700,7 @@ public final class ScriptResolver {
             var inputs = node.input() instanceof Section.LegacyInput s ? s.inputs() : List.<Directive>of();
             declareProcessInputsV1(inputs);
 
-            pushScope(stdlib.decl(ProcessDsl.InputDslV1.class));
+            pushScope(node.input(), stdlib.decl(ProcessDsl.InputDslV1.class));
             for( var input : inputs )
                 visitDirective(input, input.span(), input.name(), input.args(), "process input qualifier");
             popScope();
@@ -703,12 +712,14 @@ public final class ScriptResolver {
             if( node.stub() != null )
                 visitBlock(node.stub().body(), true);
 
-            pushScope(stdlib.decl(ProcessDsl.DirectiveDsl.class));
-            for( var directive : node.directives() )
+            pushScope(null, stdlib.decl(ProcessDsl.DirectiveDsl.class));
+            for( var directive : node.directives() ) {
+                scopes.put(directive, scope);
                 visitDirective(directive, directive.span(), directive.name(), directive.args(), "process directive");
+            }
             popScope();
 
-            pushScope(stdlib.decl(ProcessDsl.OutputDslV1.class));
+            pushScope(node.output(), stdlib.decl(ProcessDsl.OutputDslV1.class));
             if( node.output() instanceof Section.OutputLegacy s ) {
                 for( var output : s.outputs() )
                     visitDirective(output, output.span(), output.name(), output.args(), "process output qualifier");
@@ -764,7 +775,7 @@ public final class ScriptResolver {
     }
 
     private void visitFunction(Decl.Function node) {
-        pushScope(null);
+        pushScope(node, null);
         definition = Definition.FUNCTION;
         definitionScope = scope;
 
@@ -782,7 +793,7 @@ public final class ScriptResolver {
     }
 
     private void visitOutputs(Decl.Output node) {
-        pushScope(stdlib.decl(OutputDsl.class));
+        pushScope(node, stdlib.decl(OutputDsl.class));
         for( var output : node.outputs() ) {
             for( var stmt : output.body().stmts() ) {
                 var call = checkOutputDirective(stmt, "output directive");
@@ -791,7 +802,7 @@ public final class ScriptResolver {
                 // an index definition
                 var args = callArgs(call.args());
                 if( "index".equals(call.name()) && args.size() == 1 && args.get(0) instanceof Expr.Closure closure ) {
-                    pushScope(stdlib.decl(OutputDsl.IndexDsl.class));
+                    pushScope(closure, stdlib.decl(OutputDsl.IndexDsl.class));
                     for( var stmt1 : closure.body().stmts() ) {
                         var call1 = checkOutputDirective(stmt1, "output index directive");
                         if( call1 != null )
@@ -845,7 +856,7 @@ public final class ScriptResolver {
      */
     private Scope visitBlock(Block block, boolean newScope) {
         if( newScope )
-            pushScope(null);
+            pushScope(block, null);
         for( var stmt : block.stmts() )
             visitStmt(stmt);
         var result = scope;
@@ -920,7 +931,7 @@ public final class ScriptResolver {
                 // each type of a multi-catch is a catch clause of its own
                 var n = Math.max(1, clause.types().size());
                 for( int i = 0; i < n; i++ ) {
-                    pushScope(null);
+                    pushScope(i == 0 ? clause : null, null);
                     var variable = clause.variable();
                     var local = new Symbol.Local(variable.name().text(), Symbol.LocalKind.CATCH_PARAM, variable);
                     declare(local, clause.span(), variable.name().span().start());
@@ -1228,7 +1239,7 @@ public final class ScriptResolver {
         var savedClosure = currentClosure;
         var savedScope = closureScope;
         currentClosure = node;
-        pushScope(null);
+        pushScope(node, null);
         closureScope = scope;
         if( !node.params().isEmpty() ) {
             for( var param : node.params() ) {
@@ -1303,12 +1314,20 @@ public final class ScriptResolver {
 
     // -- scopes
 
-    private void pushScope(TypeDecl dsl) {
-        scope = new Scope(scope, dsl);
+    /**
+     * Enter a new scope.
+     *
+     * @param owner the node that opens the scope, or null
+     * @param dsl
+     */
+    private void pushScope(Node owner, TypeDecl dsl) {
+        pushScope(owner, dsl, List.of());
     }
 
-    private void pushScope(TypeDecl dsl, List<MethodDecl> extra) {
+    private void pushScope(Node owner, TypeDecl dsl, List<MethodDecl> extra) {
         scope = new Scope(scope, dsl, extra);
+        if( owner != null )
+            scopes.put(owner, scope);
     }
 
     private void popScope() {

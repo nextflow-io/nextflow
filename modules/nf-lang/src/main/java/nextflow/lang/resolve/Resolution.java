@@ -18,6 +18,7 @@ package nextflow.lang.resolve;
 import java.util.List;
 import java.util.Map;
 
+import nextflow.lang.ast.Node;
 import nextflow.lang.ast.NodeMap;
 import nextflow.lang.diag.Diagnostic;
 import nextflow.lang.types.Type;
@@ -41,6 +42,13 @@ import nextflow.lang.types.TypeDecl;
  *     {@code typeRefs} is the standard type {@code Integer}
  * @param topLevel the declarations of the module by name (functions may be
  *     overloaded), and its includes
+ * @param scopes the scope that each node opens: the root ({@code ScriptFile}
+ *     or {@code ConfigFile}), a definition ({@code Decl}), a braced
+ *     {@code Block}, an {@code Expr.Closure} (its params), a
+ *     {@code Stmt.Catch}, and the parts of a definition with a DSL scope of
+ *     their own (a {@code Directive}, the stage, input, output and topic
+ *     sections, a config setting whose value is a closure, a config
+ *     {@code plugins} block); see {@link #scopeAt}
  * @param diagnostics in the order of the checks, see {@code ScriptAnalysis}
  * @author Ben Sherman <bentshermann@gmail.com>
  */
@@ -50,10 +58,28 @@ public record Resolution(
     NodeMap<Type> typeRefs,
     NodeMap<TypeDecl> typeDecls,
     Map<String,List<Symbol>> topLevel,
+    NodeMap<Scope> scopes,
     List<Diagnostic> diagnostics
 ) {
     public Resolution {
         topLevel = Map.copyOf(topLevel);
         diagnostics = List.copyOf(diagnostics);
+    }
+
+    /**
+     * The innermost scope that contains a node: the scope that the node or
+     * its nearest ancestor opens.
+     *
+     * @param parents the parent of each node of the file, see
+     *     {@link nextflow.lang.ast.Nodes#parents}
+     * @param node
+     */
+    public Scope scopeAt(NodeMap<Node> parents, Node node) {
+        for( var n = node; n != null; n = parents.get(n) ) {
+            var scope = scopes.get(n);
+            if( scope != null )
+                return scope;
+        }
+        return null;
     }
 }

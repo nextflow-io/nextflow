@@ -69,6 +69,11 @@ public final class Comments {
         return comments;
     }
 
+    /** The same line layout, without comments. */
+    Comments withoutComments() {
+        return new Comments(List.of(), contentLines, firstColumns, null);
+    }
+
     public String shebang() {
         return shebang;
     }

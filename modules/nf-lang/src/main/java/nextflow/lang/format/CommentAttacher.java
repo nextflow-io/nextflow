@@ -78,6 +78,11 @@ final class CommentAttacher {
         this.layout = layout;
     }
 
+    /** No comments, for printing a part of a file. */
+    static CommentAttacher none(Layout layout) {
+        return new CommentAttacher(layout);
+    }
+
     static CommentAttacher of(ScriptFile file, Layout layout) {
         var result = new CommentAttacher(layout);
         if( !layout.comments.comments().isEmpty() ) {

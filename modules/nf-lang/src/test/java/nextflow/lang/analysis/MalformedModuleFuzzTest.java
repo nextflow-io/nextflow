@@ -26,12 +26,14 @@ import java.util.function.Consumer;
 import java.util.stream.Stream;
 
 import nextflow.lang.Golden;
+import nextflow.lang.ast.Directive;
 import nextflow.lang.ast.Expr;
 import nextflow.lang.ast.Nodes;
 import nextflow.lang.resolve.ConfigModule;
 import nextflow.lang.resolve.ConfigResolver;
 import nextflow.lang.resolve.LibIndex;
 import nextflow.lang.resolve.Module;
+import nextflow.lang.resolve.Symbol;
 import nextflow.lang.types.Stdlib;
 import org.junit.jupiter.api.Test;
 
@@ -101,9 +103,20 @@ class MalformedModuleFuzzTest {
             assertThat(analysis.typing(module)).isNull();
             assertThat(diagnostics).allMatch(module.parse()::isSyntaxError);
         }
+        var resolution = analysis.resolution(module);
+        var parents = Nodes.parents(module.root(), module.root().nodeCount());
         Nodes.walk(module.root(), node -> {
             if( node instanceof Expr expr )
                 analysis.typeOf(module, expr);
+            if( node instanceof Expr.Call || node instanceof Expr.Invoke || node instanceof Directive )
+                analysis.methodTarget(module, node);
+            if( node instanceof Expr.Property p )
+                analysis.propertyTarget(module, p);
+            if( node instanceof Expr.NamedArg na )
+                analysis.namedParam(module, na);
+            if( resolution.decls().get(node) instanceof Symbol.Local local )
+                analysis.typeOf(module, local);
+            assertThat(resolution.scopeAt(parents, node)).isNotNull();
             return true;
         });
     }
@@ -111,7 +124,12 @@ class MalformedModuleFuzzTest {
     /** The language server resolves every config file, including a malformed one. */
     private static void resolveConfig(String text) {
         var config = ConfigModule.parse(ROOT.resolve("nextflow.config"), text);
-        assertThat(new ConfigResolver(Stdlib.standard(), path -> null, config).resolve()).isNotNull();
+        var resolution = new ConfigResolver(Stdlib.standard(), path -> null, config).resolve();
+        var parents = Nodes.parents(config.root(), config.root().nodeCount());
+        Nodes.walk(config.root(), node -> {
+            assertThat(resolution.scopeAt(parents, node)).isNotNull();
+            return true;
+        });
     }
 
     /** The innermost frame of the analysis, to tell failures apart. */

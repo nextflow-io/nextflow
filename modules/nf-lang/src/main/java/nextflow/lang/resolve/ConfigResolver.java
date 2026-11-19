@@ -92,6 +92,7 @@ public final class ConfigResolver {
     private final NodeMap<Symbol> decls;
     private final NodeMap<Type> typeRefs;
     private final NodeMap<TypeDecl> typeDecls;
+    private final NodeMap<Scope> scopes;
     private final BitSet dynamic = new BitSet();
     private final TypeNames types;
 
@@ -132,8 +133,10 @@ public final class ConfigResolver {
         this.decls = new NodeMap<>(n);
         this.typeRefs = new NodeMap<>(n);
         this.typeDecls = new NodeMap<>(n);
+        this.scopes = new NodeMap<>(n);
         this.types = new TypeNames(stdlib, source, spans, refs, typeRefs, typeDecls, dynamic, new BitSet(), this::lookupTypeName, diagnostics::add, false, runtimeClasses != null ? name -> runtimeClasses.resolveQualified(name) != null : null);
         this.scope = new Scope(null, stdlib.decl(ConfigDsl.class));
+        scopes.put(root, scope);
     }
 
     /**
@@ -154,7 +157,7 @@ public final class ConfigResolver {
                 message += " (hint: use `env('...')` to access environment variable)";
             error(ErrorCode.E0220, message, spans.of(id));
         }
-        resolution = new Resolution(refs, decls, typeRefs, typeDecls, Map.of(), diagnostics);
+        resolution = new Resolution(refs, decls, typeRefs, typeDecls, Map.of(), scopes, diagnostics);
         return resolution;
     }
 
@@ -273,7 +276,7 @@ public final class ConfigResolver {
         configScopes.add(node.name().text());
         var option = SpecNode.ROOT.getDslOption(currentConfigScopes());
         if( option != null ) {
-            pushScope(stdlib.decl(option.dsl()));
+            pushScope(node, stdlib.decl(option.dsl()));
             for( var command : node.body() )
                 checkMethodCall(command, command.name().text(), command.name().span());
             popScope();
@@ -295,9 +298,9 @@ public final class ConfigResolver {
             warning(ErrorCode.W0500, "The use of workflow handlers in the config is deprecated", span, "use the entry workflow or a plugin instead");
         }
         if( inClosure ) {
-            pushScope(scriptDsl);
+            pushScope(inProcessScope ? null : node, scriptDsl);
             if( inProcessScope )
-                pushScope(processDsl);
+                pushScope(node, processDsl);
         }
 
         visitExpr(node.value());
@@ -349,7 +352,7 @@ public final class ConfigResolver {
 
     private void visitBlock(Block block, boolean newScope) {
         if( newScope )
-            pushScope(null);
+            pushScope(block, null);
         for( var stmt : block.stmts() )
             visitStmt(stmt);
         if( newScope )
@@ -412,7 +415,7 @@ public final class ConfigResolver {
                 // each type of a multi-catch is a catch clause of its own
                 var n = Math.max(1, clause.types().size());
                 for( int i = 0; i < n; i++ ) {
-                    pushScope(null);
+                    pushScope(i == 0 ? clause : null, null);
                     var variable = clause.variable();
                     var local = new Symbol.Local(variable.name().text(), Symbol.LocalKind.CATCH_PARAM, variable);
                     declare(local, clause.span(), variable.name().span().start());
@@ -576,7 +579,7 @@ public final class ConfigResolver {
     }
 
     private void visitClosure(Expr.Closure node) {
-        pushScope(null);
+        pushScope(node, null);
         if( !node.params().isEmpty() ) {
             for( var param : node.params() ) {
                 declareParam(param);
@@ -613,8 +616,16 @@ public final class ConfigResolver {
 
     // -- scopes
 
-    private void pushScope(TypeDecl dsl) {
+    /**
+     * Enter a new scope.
+     *
+     * @param owner the node that opens the scope, or null
+     * @param dsl
+     */
+    private void pushScope(Node owner, TypeDecl dsl) {
         scope = new Scope(scope, dsl);
+        if( owner != null )
+            scopes.put(owner, scope);
     }
 
     private void popScope() {
