@@ -21,11 +21,14 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
+import nextflow.lang.analysis.ConfigAnalysis;
 import nextflow.lang.ast.ConfigStmt;
 import nextflow.lang.ast.Expr;
 import nextflow.lang.ast.Node;
 import nextflow.lang.ast.Nodes;
 import nextflow.lang.diag.ErrorCode;
+import nextflow.lang.types.ClassResolver;
+import nextflow.lang.types.Stdlib;
 import nextflow.test.TestUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -240,7 +243,7 @@ class ConfigResolverTest {
 
     // -- deviations from the former visitors
 
-    /** A qualified name that is not in the JDK is an opaque class, as in scripts. */
+    /** Without the runtime classes, a qualified name that is not in the JDK is an opaque class, as in scripts. */
     @Test
     void qualifiedNamesAreOpaque() {
         assertThat(Configs.check("""
@@ -248,6 +251,41 @@ class ConfigResolverTest {
             params.b = foo.bar.Baz
             params.c = javax.foo.Bar
             """)).isEmpty();
+    }
+
+    /**
+     * With the runtime classes, a qualified name is a class only if the
+     * runtime has it, so that a misspelled class reports the first name, as
+     * the runtime did before.
+     */
+    @Test
+    void qualifiedNamesAreCheckedAgainstRuntimeClasses() {
+        ClassResolver runtime = name -> "nextflow.util.Duration".equals(name) || "groovy.json.JsonGenerator$Options".equals(name) ? Object.class : null;
+        var analysis = new ConfigAnalysis(Stdlib.standard(), new FileSourceLoader(), runtime);
+        var config = analysis.add(null, """
+            params.a = nextflow.util.Duration.of('1h')
+            params.b = nextflow.util.Duraton.of('1h')
+            params.c = foo.bar.Baz
+            params.d = 1 as foo.bar.Baz
+            params.e = new groovy.json.JsonGenerator.Options()
+            process.ext.args = { meta.id.Foo }
+            """);
+        analysis.analyze();
+        assertErrors(analysis.analysisDiagnostics(config),
+            tuple(4, 12, "`foo.bar.Baz` is not defined"),
+            tuple(2, 12, "`nextflow` is not defined"),
+            tuple(3, 12, "`foo` is not defined"));
+    }
+
+    @Test
+    void addConfigTextsWithoutFile() {
+        var analysis = new ConfigAnalysis(Stdlib.standard(), new FileSourceLoader());
+        var a = analysis.add(null, "params.a = 1");
+        var b = analysis.add(null, "params.b = x");
+        analysis.analyze();
+        assertThat(analysis.configs()).containsExactly(a, b);
+        assertThat(analysis.analysisDiagnostics(a)).isEmpty();
+        assertErrors(analysis.analysisDiagnostics(b), tuple(1, 12, "`x` is not defined"));
     }
 
     // -- results

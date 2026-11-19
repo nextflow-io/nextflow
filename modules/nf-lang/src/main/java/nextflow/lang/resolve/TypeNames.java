@@ -34,6 +34,7 @@ import nextflow.lang.diag.Diagnostic;
 import nextflow.lang.diag.ErrorCode;
 import nextflow.lang.source.SourceFile;
 import nextflow.lang.source.Span;
+import nextflow.lang.types.ClassResolver;
 import nextflow.lang.types.Stdlib;
 import nextflow.lang.types.Type;
 import nextflow.lang.types.TypeDecl;
@@ -64,6 +65,7 @@ final class TypeNames {
     private final Function<String,Symbol> lookup;
     private final Consumer<Diagnostic> report;
     private final boolean typedVariables;
+    private final ClassResolver runtimeClasses;
 
     /**
      * @param dynamic the names that are not variables
@@ -71,10 +73,13 @@ final class TypeNames {
      * @param lookup find a type by its simple name
      * @param typedVariables whether the types of local variables are resolved
      *     (not in a config file, whose variables are untyped)
+     * @param runtimeClasses the classes of the runtime, which decide whether a
+     *     qualified name that is not in the JDK is a class, or null if they are
+     *     not known (then such a name is an opaque class)
      */
     TypeNames(Stdlib stdlib, SourceFile source, LegacySpans spans, NodeMap<Symbol> refs, NodeMap<Type> typeRefs,
             NodeMap<TypeDecl> typeDecls, BitSet dynamic, BitSet classes, Function<String,Symbol> lookup,
-            Consumer<Diagnostic> report, boolean typedVariables) {
+            Consumer<Diagnostic> report, boolean typedVariables, ClassResolver runtimeClasses) {
         this.stdlib = stdlib;
         this.source = source;
         this.spans = spans;
@@ -86,6 +91,7 @@ final class TypeNames {
         this.lookup = lookup;
         this.report = report;
         this.typedVariables = typedVariables;
+        this.runtimeClasses = runtimeClasses;
     }
 
     void resolveBlock(Block block) {
@@ -326,6 +332,8 @@ final class TypeNames {
      * undefined {@code p1} must be followed by at least one more package name,
      * and the package names must not be capitalized, so that {@code foo.Bar}
      * and {@code Foo.bar.Baz} still report that the first name is not defined.
+     * When the runtime classes are known, the class must be one of them, so
+     * that a misspelled class name also reports the first name.
      */
     private Symbol qualifiedClass(Expr.Property node) {
         var outer = node.name().text();
@@ -368,6 +376,8 @@ final class TypeNames {
             if( segments.size() < 2 || Character.isUpperCase(second.charAt(0)) || isNamespaceMember(rootSymbol, second) )
                 return null;
         }
+        if( !isRuntimeClass(name) )
+            return null;
         dynamic.clear(first.id());
         return Symbol.Builtin.type(TypeDecl.opaque(name));
     }
@@ -378,6 +388,14 @@ final class TypeNames {
      */
     private static boolean isJdkPackage(String name) {
         return name.startsWith("java.");
+    }
+
+    /**
+     * Whether a qualified name that is not in the JDK can be a class: the
+     * runtime has it, or the runtime classes are not known.
+     */
+    private boolean isRuntimeClass(String name) {
+        return runtimeClasses == null || runtimeClasses.resolveQualified(name) != null;
     }
 
     private static boolean isPackageName(String name) {
@@ -424,7 +442,7 @@ final class TypeNames {
             decl = stdlib.resolveClass(name);
             // a class that is not in the JDK, such as a class of the runtime or
             // of a dependency, is opaque
-            if( decl == null && !isJdkPackage(name) )
+            if( decl == null && !isJdkPackage(name) && isRuntimeClass(name) )
                 decl = TypeDecl.opaque(name);
         }
         else {

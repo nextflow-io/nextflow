@@ -56,7 +56,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
 /**
@@ -520,10 +519,15 @@ class ConfigTranslatorTest {
     }
 
     @Test
-    void failOnUnknownQualifiedType() {
-        // the analysis does not know runtime classes, so Groovy reports it
-        assertThatThrownBy(() -> new ConfigCompiler(false, false).compile("params.x = 1 as foo.bar.Baz", null))
-            .isInstanceOf(CompilationFailedException.class)
-            .hasMessageContaining("unable to resolve class foo.bar.Baz");
+    void reportClassesThatTheRuntimeDoesNotHave() throws IOException {
+        // a qualified name is a class only if the runtime has it, as in lint
+        assertThat(errors("""
+            params.a = nextflow.util.Duration.of('1h')
+            params.b = nextflow.util.Duraton.of('1h')
+            params.c = 1 as foo.bar.Baz
+            process.ext.args = { meta.id.Foo }
+            """)).containsExactly(
+            tuple(3, 12, "`foo.bar.Baz` is not defined"),
+            tuple(2, 12, "`nextflow` is not defined"));
     }
 }

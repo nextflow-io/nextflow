@@ -29,6 +29,7 @@ import groovy.lang.Script;
 import nextflow.lang.analysis.ConfigAnalysis;
 import nextflow.lang.diag.Diagnostic;
 import nextflow.lang.resolve.FileSourceLoader;
+import nextflow.lang.types.ClassResolver;
 import nextflow.lang.types.Stdlib;
 import org.codehaus.groovy.GroovyBugError;
 import org.codehaus.groovy.ast.ClassNode;
@@ -236,7 +237,8 @@ public class ConfigCompiler {
          * compilation.
          */
         ModuleNode translate() {
-            var analysis = new ConfigAnalysis(Stdlib.standard(), new FileSourceLoader());
+            // a qualified name is a class only if the runtime has it, as in lint
+            var analysis = new ConfigAnalysis(Stdlib.standard(), new FileSourceLoader(), ClassResolver.of(unit.getClassLoader()));
             var config = analysis.add(path, text);
             var parse = config.parse();
             for( var d : parse.diagnostics() ) {

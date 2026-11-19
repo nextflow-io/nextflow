@@ -33,6 +33,7 @@ import nextflow.config.control.ConfigLinter
 import nextflow.exception.AbortOperationException
 import nextflow.lang.format.Formatter
 import nextflow.lang.format.FormattingOptions
+import nextflow.lang.types.ClassResolver
 import nextflow.script.control.ScriptLinter
 import nextflow.script.control.ParanoidWarning
 import nextflow.script.control.SeverityAware
@@ -141,7 +142,8 @@ class CmdLint extends CmdBase {
             spaces = 4
 
         scriptLinter = new ScriptLinter(Path.of(projectDir))
-        configLinter = new ConfigLinter()
+        // config files can name the classes of the runtime, as in ConfigCompiler
+        configLinter = new ConfigLinter(ClassResolver.of(CmdLint.class.classLoader))
         errorListener = switch( outputMode ) {
             case 'json' -> new JsonErrorListener()
             case 'markdown' -> new MarkdownErrorListener()

@@ -22,8 +22,8 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -35,6 +35,7 @@ import nextflow.lang.resolve.ConfigResolver;
 import nextflow.lang.resolve.Resolution;
 import nextflow.lang.resolve.SourceLoader;
 import nextflow.lang.source.SourceFile;
+import nextflow.lang.types.ClassResolver;
 import nextflow.lang.types.Stdlib;
 
 /**
@@ -59,15 +60,32 @@ public final class ConfigAnalysis {
 
     private final SourceLoader loader;
 
-    private final Map<Path,ConfigModule> configs = new LinkedHashMap<>();
+    private final ClassResolver runtimeClasses;
+
+    private final List<ConfigModule> configs = new ArrayList<>();
+
+    private final Map<Path,ConfigModule> configsByPath = new HashMap<>();
 
     private final Map<ConfigModule,Resolution> resolutions = new IdentityHashMap<>();
 
     private boolean analyzed;
 
     public ConfigAnalysis(Stdlib stdlib, SourceLoader loader) {
+        this(stdlib, loader, null);
+    }
+
+    /**
+     * @param stdlib
+     * @param loader
+     * @param runtimeClasses the classes of the runtime (e.g. its class loader),
+     *     so that a qualified name that is not a JDK class and that the runtime
+     *     does not have is not a class (e.g. a misspelled
+     *     {@code nextflow.util.Duration}), or null if they are not known
+     */
+    public ConfigAnalysis(Stdlib stdlib, SourceLoader loader, ClassResolver runtimeClasses) {
         this.stdlib = stdlib;
         this.loader = loader;
+        this.runtimeClasses = runtimeClasses;
     }
 
     /**
@@ -80,7 +98,7 @@ public final class ConfigAnalysis {
         if( analyzed )
             throw new IllegalStateException("Config files cannot be added after the analysis");
         var key = path.toAbsolutePath().normalize();
-        var existing = configs.get(key);
+        var existing = configsByPath.get(key);
         if( existing != null )
             return existing;
         String text;
@@ -109,23 +127,25 @@ public final class ConfigAnalysis {
         if( analyzed )
             throw new IllegalStateException("Config files cannot be added after the analysis");
         var key = path != null ? path.toAbsolutePath().normalize() : null;
-        var existing = configs.get(key);
+        var existing = key != null ? configsByPath.get(key) : null;
         if( existing != null )
             return existing;
         var source = new SourceFile(String.valueOf(key), text);
         var tokens = Lexer.lex(source, false);
         var config = new ConfigModule(key, source, tokens, Parser.parseConfig(tokens));
-        configs.put(key, config);
+        configs.add(config);
+        if( key != null )
+            configsByPath.put(key, config);
         return config;
     }
 
     /** The config files, in the order in which they were added. */
     public Collection<ConfigModule> configs() {
-        return Collections.unmodifiableCollection(configs.values());
+        return Collections.unmodifiableList(configs);
     }
 
     public ConfigModule config(Path path) {
-        return configs.get(path.toAbsolutePath().normalize());
+        return configsByPath.get(path.toAbsolutePath().normalize());
     }
 
     /**
@@ -135,9 +155,9 @@ public final class ConfigAnalysis {
         if( analyzed )
             return;
         analyzed = true;
-        for( var config : configs.values() ) {
+        for( var config : configs ) {
             if( config.isWellFormed() )
-                resolutions.put(config, new ConfigResolver(stdlib, loader, config).resolve());
+                resolutions.put(config, new ConfigResolver(stdlib, loader, config, runtimeClasses).resolve());
         }
     }
 

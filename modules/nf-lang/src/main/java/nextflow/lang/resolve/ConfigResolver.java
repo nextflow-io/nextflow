@@ -45,6 +45,7 @@ import nextflow.lang.diag.Label;
 import nextflow.lang.source.SourceFile;
 import nextflow.lang.source.Span;
 import nextflow.lang.types.MethodDecl;
+import nextflow.lang.types.ClassResolver;
 import nextflow.lang.types.Stdlib;
 import nextflow.lang.types.Type;
 import nextflow.lang.types.TypeDecl;
@@ -106,6 +107,18 @@ public final class ConfigResolver {
     private Resolution resolution;
 
     public ConfigResolver(Stdlib stdlib, SourceLoader loader, ConfigModule module) {
+        this(stdlib, loader, module, null);
+    }
+
+    /**
+     * @param stdlib
+     * @param loader
+     * @param module
+     * @param runtimeClasses the classes of the runtime, which decide whether a
+     *     qualified name that is not in the JDK is a class (e.g.
+     *     {@code nextflow.util.Duration}), or null if they are not known
+     */
+    public ConfigResolver(Stdlib stdlib, SourceLoader loader, ConfigModule module, ClassResolver runtimeClasses) {
         this.stdlib = stdlib;
         this.loader = loader;
         this.module = module;
@@ -119,7 +132,7 @@ public final class ConfigResolver {
         this.decls = new NodeMap<>(n);
         this.typeRefs = new NodeMap<>(n);
         this.typeDecls = new NodeMap<>(n);
-        this.types = new TypeNames(stdlib, source, spans, refs, typeRefs, typeDecls, dynamic, new BitSet(), this::lookupTypeName, diagnostics::add, false);
+        this.types = new TypeNames(stdlib, source, spans, refs, typeRefs, typeDecls, dynamic, new BitSet(), this::lookupTypeName, diagnostics::add, false, runtimeClasses);
         this.scope = new Scope(null, stdlib.decl(ConfigDsl.class));
     }
 

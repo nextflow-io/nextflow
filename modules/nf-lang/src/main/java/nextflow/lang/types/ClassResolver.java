@@ -38,6 +38,23 @@ public interface ClassResolver {
      */
     Class<?> resolve(String name);
 
+    /**
+     * The class with the given qualified name, or null if there is none. A
+     * nested class can be named with dots ({@code java.util.Map.Entry}).
+     *
+     * @param name
+     */
+    default Class<?> resolveQualified(String name) {
+        var c = resolve(name);
+        int dot = name.lastIndexOf('.');
+        while( c == null && dot > 0 ) {
+            name = name.substring(0, dot) + '$' + name.substring(dot + 1);
+            c = resolve(name);
+            dot = name.lastIndexOf('.', dot - 1);
+        }
+        return c;
+    }
+
     /** A resolver that finds no class. */
     ClassResolver NONE = name -> null;
 

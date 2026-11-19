@@ -29,6 +29,7 @@ import nextflow.lang.format.Formatter;
 import nextflow.lang.format.FormattingOptions;
 import nextflow.lang.resolve.ConfigModule;
 import nextflow.lang.resolve.FileSourceLoader;
+import nextflow.lang.types.ClassResolver;
 import nextflow.lang.types.Stdlib;
 import nextflow.script.control.LazyErrorCollector;
 import nextflow.script.control.ScriptLinter;
@@ -54,11 +55,24 @@ public class ConfigLinter {
         CONFIG.setWarningLevel(WarningMessage.POSSIBLE_ERRORS);
     }
 
-    private final ConfigAnalysis analysis = new ConfigAnalysis(Stdlib.standard(), new FileSourceLoader());
+    private final ConfigAnalysis analysis;
 
     private final GroovyClassLoader classLoader = new GroovyClassLoader();
 
     private final Map<ConfigModule,SourceUnit> sources = new LinkedHashMap<>();
+
+    public ConfigLinter() {
+        this(null);
+    }
+
+    /**
+     * @param runtimeClasses the classes of the runtime, which decide whether
+     *     a qualified name that is not in the JDK is a class, as in the runtime
+     *     config compiler, or null if they are not known
+     */
+    public ConfigLinter(ClassResolver runtimeClasses) {
+        this.analysis = new ConfigAnalysis(Stdlib.standard(), new FileSourceLoader(), runtimeClasses);
+    }
 
     public ConfigAnalysis analysis() {
         return analysis;

@@ -40,6 +40,7 @@ import nextflow.lang.format.Formatter;
 import nextflow.lang.format.FormattingOptions;
 import nextflow.lang.resolve.FileSourceLoader;
 import nextflow.lang.resolve.SourceLoader;
+import nextflow.lang.types.ClassResolver;
 import nextflow.lang.types.Stdlib;
 import nextflow.script.control.ParanoidWarning;
 import nextflow.script.control.ScriptLinter;
@@ -224,7 +225,7 @@ public class CorpusDump {
         var scriptParser = new ScriptParser(project, classLoader);
         var scriptLinter = new ScriptLinter(project);
         // config files have no intermediate Groovy AST, so only their syntax errors are dumped
-        var configLinter = new ConfigLinter();
+        var configLinter = new ConfigLinter(ClassResolver.of(CorpusDump.class.getClassLoader()));
 
         for( var file : files ) {
             SourceUnit source;
@@ -284,7 +285,7 @@ public class CorpusDump {
     private void checkIdempotence(Map<Path,String> formatted) throws IOException {
         SourceLoader loader = path -> formatted.containsKey(path) ? formatted.get(path) : new FileSourceLoader().read(path);
         var scripts = new ScriptAnalysis(Stdlib.standard(), loader, project);
-        var configs = new ConfigAnalysis(Stdlib.standard(), loader);
+        var configs = new ConfigAnalysis(Stdlib.standard(), loader, ClassResolver.of(CorpusDump.class.getClassLoader()));
         for( var file : formatted.keySet() ) {
             if( isScript(file) )
                 scripts.add(file);

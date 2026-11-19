@@ -257,13 +257,7 @@ public final class Stdlib {
      * @param name
      */
     public TypeDecl resolveClass(String name) {
-        var c = resolver.resolve(name);
-        int dot = name.lastIndexOf('.');
-        while( c == null && dot > 0 ) {
-            name = name.substring(0, dot) + '$' + name.substring(dot + 1);
-            c = resolver.resolve(name);
-            dot = name.lastIndexOf('.', dot - 1);
-        }
+        var c = resolver.resolveQualified(name);
         return c != null ? decl(c) : null;
     }
 

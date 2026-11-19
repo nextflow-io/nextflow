@@ -163,7 +163,7 @@ public final class ScriptResolver {
         this.decls = new NodeMap<>(n);
         this.typeRefs = new NodeMap<>(n);
         this.typeDecls = new NodeMap<>(n);
-        this.types = new TypeNames(stdlib, source, spans, refs, typeRefs, typeDecls, dynamic, classes, this::lookupTypeName, this::report, true);
+        this.types = new TypeNames(stdlib, source, spans, refs, typeRefs, typeDecls, dynamic, classes, this::lookupTypeName, this::report, true, null);
     }
 
     public Module module() {
