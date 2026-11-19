@@ -20,7 +20,10 @@ import java.util.IdentityHashMap;
 import java.util.Set;
 import java.util.function.Function;
 
+import nextflow.lang.ast.ConfigStmt;
 import nextflow.lang.ast.Expr;
+import nextflow.lang.ast.Node;
+import nextflow.lang.ast.NodeMap;
 import nextflow.lang.ast.Nodes;
 import nextflow.lang.resolve.ConfigModule;
 import nextflow.lang.resolve.Resolution;
@@ -39,6 +42,10 @@ public final class ConfigTypes {
 
     private final ModuleChecker checker;
 
+    private final ConfigModule config;
+
+    private NodeMap<Node> parents;
+
     private final Set<Expr> visited = Collections.newSetFromMap(new IdentityHashMap<>());
 
     /**
@@ -49,17 +56,18 @@ public final class ConfigTypes {
      * @param params the type of each reference to {@code params}, or null
      *     (in the function or as its result) for the default type, e.g.
      *     a {@link Type.RecordType} of the params declared before it; it
-     *     is called once per reference, when the type of the reference is
-     *     first needed
+     *     is called once per reference, when the setting value that
+     *     contains it is first typed
      */
     public ConfigTypes(Stdlib stdlib, ConfigModule config, Resolution resolution, Function<Expr.Ident,Type> params) {
         this.checker = new ModuleChecker(stdlib, config, resolution, params);
+        this.config = config;
     }
 
     /**
-     * The type of an expression. The expression is visited first, unless
-     * an enclosing expression was, so that the types of its operations,
-     * calls and closure params are inferred.
+     * The type of an expression. Its outermost enclosing expression (e.g.
+     * the value of a setting) is visited first, unless it was, so that the
+     * types of its operations, calls and closure params are inferred.
      *
      * @param expr
      */
@@ -82,11 +90,23 @@ public final class ConfigTypes {
     private void visit(Expr expr) {
         if( visited.contains(expr) )
             return;
-        checker.visit(expr);
-        Nodes.walk(expr, node -> {
+        var outer = outermost(expr);
+        checker.visit(outer);
+        Nodes.walk(outer, node -> {
             if( node instanceof Expr e )
                 visited.add(e);
             return true;
         });
+    }
+
+    private Expr outermost(Expr expr) {
+        if( parents == null )
+            parents = Nodes.parents(config.root(), config.root().nodeCount());
+        var result = expr;
+        for( var node = parents.get(expr); node != null && !(node instanceof ConfigStmt); node = parents.get(node) ) {
+            if( node instanceof Expr e )
+                result = e;
+        }
+        return result;
     }
 }

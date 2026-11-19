@@ -75,17 +75,24 @@ public final class Formatter {
 
     /**
      * Format an expression of a script or config file, without its comments,
-     * e.g. for a label. A multi-line expression is indented from column 0.
+     * e.g. for a label, as the value of an expression statement (a method
+     * chain is wrapped as in the file). A multi-line expression is indented
+     * from column 0. A call is printed with parentheses, also a DSL statement
+     * that the file formatter prints without them (e.g. {@code path 'x'} in
+     * an output block).
      *
      * @param expr
      * @param source the file of the expression
+     * @param resolution the resolution of the file, or null (then a
+     *     namespace such as {@code channel} is not told apart from a value,
+     *     e.g. to wrap a method chain)
      * @param options
      */
-    public static String format(Expr expr, SourceFile source, FormattingOptions options) {
+    public static String format(Expr expr, SourceFile source, Resolution resolution, FormattingOptions options) {
         var comments = Comments.of(source, true).withoutComments();
         var layout = new Layout(source, expr, comments);
-        var printer = new Printer(options, layout, CommentAttacher.none(layout), null, false);
-        printer.visit(expr);
+        var printer = new Printer(options, layout, CommentAttacher.none(layout), resolution, false);
+        printer.visitRootExpression(expr);
         return printer.toString();
     }
 

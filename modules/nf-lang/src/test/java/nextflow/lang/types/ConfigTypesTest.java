@@ -181,4 +181,22 @@ class ConfigTypesTest {
         assertThat(config.returnType("process.cpus")).isEqualTo("Integer");
         assertThat(List.of(config.types().typeOf(closure))).extracting(Type::display).containsExactly("Closure");
     }
+
+    @Test
+    void typeOfNestedExpressionQueriedFirst() {
+        var config = config("""
+            process {
+                ext.args = { [1].collect { v -> v * 2 } }
+            }
+            """);
+        var refs = new ArrayList<Expr.Ident>();
+        Nodes.walk(config.module().root(), node -> {
+            if( node instanceof Expr.Ident i && i.name().equals("v") )
+                refs.add(i);
+            return true;
+        });
+        // the closure param is typed by the call of the setting value
+        assertThat(config.types().typeOf(refs.get(0)).display()).isEqualTo("Integer");
+        assertThat(config.returnType("ext.args")).isEqualTo("Iterable<Integer>");
+    }
 }

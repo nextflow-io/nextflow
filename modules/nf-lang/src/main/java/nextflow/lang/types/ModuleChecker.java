@@ -2325,8 +2325,8 @@ final class ModuleChecker {
      * declared type.
      */
     Type typeOf(Symbol.Local local) {
-        var inferred = types.get(local.binder());
-        return unbound(inferred != null ? inferred : variableType(local));
+        // not the type of the binder: the binder of `it` is its closure
+        return unbound(variableType(local));
     }
 
     /**

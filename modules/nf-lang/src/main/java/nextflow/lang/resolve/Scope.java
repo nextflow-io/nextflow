@@ -76,7 +76,11 @@ public final class Scope {
         return extraMethods;
     }
 
-    /** The variables declared in this scope, in declaration order. */
+    /**
+     * The variables declared in this scope, in declaration order. The
+     * variables of a workflow main body are also in the workflow scope (for
+     * the emits), so the same variable can be in a scope and its parent.
+     */
     public Collection<Symbol.Local> variables() {
         return Collections.unmodifiableCollection(variables.values());
     }

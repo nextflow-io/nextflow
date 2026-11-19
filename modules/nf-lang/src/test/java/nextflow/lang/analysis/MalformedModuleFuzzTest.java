@@ -29,10 +29,14 @@ import nextflow.lang.Golden;
 import nextflow.lang.ast.Directive;
 import nextflow.lang.ast.Expr;
 import nextflow.lang.ast.Nodes;
+import nextflow.lang.ast.Param;
+import nextflow.lang.format.Formatter;
+import nextflow.lang.format.FormattingOptions;
 import nextflow.lang.resolve.ConfigModule;
 import nextflow.lang.resolve.ConfigResolver;
 import nextflow.lang.resolve.LibIndex;
 import nextflow.lang.resolve.Module;
+import nextflow.lang.resolve.Resolution;
 import nextflow.lang.resolve.Symbol;
 import nextflow.lang.types.ConfigTypes;
 import nextflow.lang.types.Stdlib;
@@ -120,6 +124,27 @@ class MalformedModuleFuzzTest {
             assertThat(resolution.scopeAt(parents, node)).isNotNull();
             return true;
         });
+        formatLabels(module, resolution);
+    }
+
+    /**
+     * Format the parts of hover labels: legacy directive args (a few, since
+     * each call lexes the file) and every type annotation.
+     */
+    private static void formatLabels(Module module, Resolution resolution) {
+        var options = new FormattingOptions(2, true);
+        var exprs = new ArrayList<Expr>();
+        Nodes.walk(module.root(), node -> {
+            if( node instanceof Directive d && exprs.size() < 4 ) {
+                for( var arg : d.args() )
+                    exprs.add(arg instanceof Expr.NamedArg na ? na.value() : (Expr) arg);
+            }
+            if( node instanceof Param p && p.type() != null )
+                Formatter.format(p.type());
+            return true;
+        });
+        for( var expr : exprs )
+            Formatter.format(expr, module.source(), resolution, options);
     }
 
     /** The language server resolves every config file, including a malformed one. */

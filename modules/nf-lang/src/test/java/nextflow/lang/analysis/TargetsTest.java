@@ -188,4 +188,23 @@ class TargetsTest {
         assertThat(it.kind()).isEqualTo(Symbol.LocalKind.IMPLICIT_IT);
         assertThat(analysis.typeOf(module, it).display()).isEqualTo("?");
     }
+
+    @Test
+    void implicitItIsNotTypedAsItsClosure() {
+        for( var header : List.of("", "nextflow.enable.types = true\n") ) {
+            var a = analyze(header + """
+                workflow {
+                    [1].each { println it }
+                }
+                """);
+            var analysis = a.analysis();
+            var module = a.module();
+            var closure = find(module, Expr.Closure.class, c -> true);
+            var it = (Symbol.Local) analysis.resolution(module).decls().get(closure);
+            // type the closure first, as a query of the call's target does
+            assertThat(analysis.methodTarget(module, call(module, "each")).name()).isEqualTo("each");
+            assertThat(analysis.typeOf(module, closure).display()).isEqualTo("Closure");
+            assertThat(analysis.typeOf(module, it).display()).isEqualTo("?");
+        }
+    }
 }

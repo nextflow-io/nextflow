@@ -496,7 +496,7 @@ class Printer {
     /**
      * Print the value of an assignment, whose method chain can be wrapped.
      */
-    private void visitRootExpression(Expr value) {
+    void visitRootExpression(Expr value) {
         var cre = currentRootExpr;
         currentRootExpr = unparen(value);
         visit(value);
