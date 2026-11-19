@@ -16,12 +16,18 @@
 package nextflow.lang.types;
 
 import java.net.URL;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 
+import nextflow.config.control.ConfigLinter;
+import nextflow.lang.format.FormattingOptions;
+import nextflow.script.control.LintSource;
+import nextflow.script.control.ScriptLinter;
+
 /**
- * Describes the model of a declaration as text, so that models built in
- * different class loaders can be compared. Must not reference test classes
+ * Describes the model of a declaration, or the results of lint, as text, so
+ * that results in different class loaders can be compared. Must not reference test classes
  * other than itself.
  *
  * @author Ben Sherman <ben.sherman@seqera.io>
@@ -42,5 +48,40 @@ public class Probe {
         if( decl.ops() != null )
             decl.ops().methods().forEach(m -> lines.add("ops " + m));
         return String.join("\n", lines);
+    }
+
+    /**
+     * Lint and format a script that includes a module, and a config file.
+     */
+    public static String lint(String script, String module, String config) throws Exception {
+        var dir = Files.createTempDirectory("probe");
+        var main = Files.writeString(dir.resolve("main.nf"), script);
+        Files.writeString(dir.resolve("hello.nf"), module);
+        var nextflowConfig = Files.writeString(dir.resolve("nextflow.config"), config);
+        var options = new FormattingOptions(4, true, false, false, false);
+        var lines = new ArrayList<String>();
+
+        var scripts = new ScriptLinter(dir);
+        scripts.add(main.toFile());
+        scripts.analyze();
+        for( var source : scripts.sources() ) {
+            describe(source, lines);
+            lines.add(scripts.format(source.uri(), options).text());
+        }
+
+        var configs = new ConfigLinter();
+        configs.add(nextflowConfig.toFile());
+        configs.analyze();
+        for( var source : configs.sources() ) {
+            describe(source, lines);
+            lines.add(configs.format(source.uri(), options).text());
+        }
+        return String.join("\n", lines).replace(dir.toString(), "$DIR");
+    }
+
+    private static void describe(LintSource source, List<String> lines) {
+        lines.add(source.uri().toString());
+        source.errors().forEach(e -> lines.add("error " + e));
+        source.warnings().forEach(w -> lines.add("warning " + w));
     }
 }

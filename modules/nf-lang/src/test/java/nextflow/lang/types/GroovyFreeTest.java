@@ -34,55 +34,39 @@ import nextflow.script.types.Record;
 import org.junit.jupiter.api.Test;
 
 /**
- * Specifies that the type model does not depend on Groovy: the classes of
- * {@code nextflow.lang} do not reference Groovy or the Groovy-based nf-lang
- * classes, and the type model of every declaration is the same in a class
- * loader without Groovy.
+ * Specifies that nf-lang does not depend on Groovy: its classes do not
+ * reference Groovy, and the type model of every declaration and lint
+ * (analysis and formatting) give the same results in a class loader
+ * without Groovy.
  *
  * @author Ben Sherman <ben.sherman@seqera.io>
  */
 class GroovyFreeTest {
 
     /**
-     * The classes that {@code nextflow.lang} must not reference: Groovy, and
-     * the Groovy-based nf-lang classes. Class references in bytecode use
-     * slashes, so string constants such as {@code "groovy.lang.Closure"}
-     * do not match.
+     * Class references in bytecode use slashes, so string constants such as
+     * {@code "groovy.lang.GString"} do not match.
      */
     static final List<String> FORBIDDEN = List.of(
         "groovy/",
-        "org/codehaus/groovy/",
-        "nextflow/script/ast/",
-        "nextflow/script/control/",
-        "nextflow/script/formatter/",
-        "nextflow/script/parser/",
-        "nextflow/config/ast/",
-        "nextflow/config/control/",
-        "nextflow/config/formatter/",
-        "nextflow/config/parser/",
-        "nextflow/script/dsl/Types",
-        "nextflow/script/types/TypeCheckingUtils"
+        "org/codehaus/groovy/"
     );
 
     @Test
     void classesDoNotReferenceGroovy() throws Exception {
         var location = Path.of(Stdlib.class.getProtectionDomain().getCodeSource().getLocation().toURI());
         var checked = 0;
-        // the classes are in a directory or a jar
+        // every class of nf-lang's main source set, in a directory or a jar
         try( var fs = Files.isDirectory(location) ? null : FileSystems.newFileSystem(location);
-             var files = Files.walk((fs != null ? fs.getPath("/") : location).resolve("nextflow/lang")) ) {
+             var files = Files.walk(fs != null ? fs.getPath("/") : location) ) {
             for( var file : files.filter(f -> f.toString().endsWith(".class")).toList() ) {
                 var bytes = new String(Files.readAllBytes(file), StandardCharsets.ISO_8859_1);
-                for( var name : FORBIDDEN ) {
-                    var i = bytes.indexOf(name);
-                    // a class name must not continue (e.g. `TypesX`)
-                    var matches = i >= 0 && (name.endsWith("/") || i + name.length() == bytes.length() || !Character.isJavaIdentifierPart(bytes.charAt(i + name.length())));
-                    assertThat(matches).as(file + " references " + name).isFalse();
-                }
+                for( var name : FORBIDDEN )
+                    assertThat(bytes.contains(name)).as(file + " references " + name).isFalse();
                 checked++;
             }
         }
-        assertThat(checked).isGreaterThan(100);
+        assertThat(checked).isGreaterThan(300);
     }
 
     @Test
@@ -120,6 +104,44 @@ class GroovyFreeTest {
         assertThat(actual).containsKeys("nextflow.script.types.shim.List", "nextflow.script.types.Value", "nextflow.script.dsl.ProcessDsl");
     }
 
+    @Test
+    void lintRunsWithoutGroovy() throws Exception {
+        var script = """
+            include { HELLO } from './hello.nf'
+
+            workflow {
+                HELLO(channel.of(1, 2, 3)).view { v -> v * 2 }
+                println(undefined)
+            }
+            """;
+        var module = """
+            process HELLO {
+                input:
+                val x
+
+                output:
+                val y
+
+                script:
+                y = x as nextflow.util.Duration
+                "echo ${x}"
+            }
+            """;
+        var config = """
+            process.cpus = 2
+            params.x = foo
+            """;
+        var expected = Probe.lint(script, module, config);
+        assertThat(expected).contains("`undefined` is not defined", "`foo` is not defined", "process HELLO {");
+
+        var location = Record.class.getProtectionDomain().getCodeSource().getLocation();
+        try( var loader = new NoGroovyClassLoader(location) ) {
+            var lint = loader.loadClass(Probe.class.getName()).getMethod("lint", String.class, String.class, String.class);
+            assertThat(lint.invoke(null, script, module, config)).isEqualTo(expected);
+            assertThat(loader.requested).isEmpty();
+        }
+    }
+
     /**
      * Loads the classes of nf-lang (but not Groovy) on top of the JDK, and
      * records the Groovy classes that are requested.
@@ -129,7 +151,12 @@ class GroovyFreeTest {
         final Set<String> requested = Collections.synchronizedSet(new LinkedHashSet<>());
 
         NoGroovyClassLoader(URL location) throws Exception {
-            super(new URL[] { location, Probe.location() }, ClassLoader.getPlatformClassLoader());
+            // nf-lang, the probe, and the other dependencies of nf-lang
+            super(new URL[] { location, Probe.location(), locationOf(org.slf4j.Logger.class), locationOf(org.pf4j.ExtensionPoint.class) }, ClassLoader.getPlatformClassLoader());
+        }
+
+        static URL locationOf(Class<?> c) {
+            return c.getProtectionDomain().getCodeSource().getLocation();
         }
 
         @Override

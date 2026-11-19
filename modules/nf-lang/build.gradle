@@ -18,9 +18,11 @@ compileJava {
 }
 
 dependencies {
-  api "org.apache.groovy:groovy:${groovyVersion}"
+  // for the ConfigScope extension point
   api "org.pf4j:pf4j:${pf4jVersion}"
 
+  // Groovy is used only by the tests (Spock specs, Groovy jar checks)
+  testImplementation "org.apache.groovy:groovy:${groovyVersion}"
   testImplementation "org.apache.groovy:groovy-nio:${groovyVersion}"
   // the BOM also aligns the root build's junit-platform-launcher to the JUnit version
   testImplementation platform("org.junit:junit-bom:${junitVersion}")
