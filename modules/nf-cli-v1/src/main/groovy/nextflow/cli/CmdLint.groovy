@@ -34,19 +34,14 @@ import nextflow.exception.AbortOperationException
 import nextflow.lang.format.Formatter
 import nextflow.lang.format.FormattingOptions
 import nextflow.lang.types.ClassResolver
+import nextflow.script.control.LintMessage
+import nextflow.script.control.LintSource
 import nextflow.script.control.ScriptLinter
-import nextflow.script.control.ParanoidWarning
-import nextflow.script.control.SeverityAware
 import nextflow.script.parser.v2.ErrorListener
 import nextflow.script.parser.v2.ErrorSummary
 import nextflow.script.parser.v2.StandardErrorListener
 import nextflow.util.PathUtils
 import nextflow.util.TestOnly
-import org.codehaus.groovy.control.SourceUnit
-import org.codehaus.groovy.control.messages.SyntaxErrorMessage
-import org.codehaus.groovy.control.messages.WarningMessage
-import org.codehaus.groovy.syntax.SyntaxException
-import org.codehaus.groovy.syntax.Token
 /**
  * CLI sub-command LINT
  *
@@ -227,11 +222,11 @@ class CmdLint extends CmdBase {
         configLinter.add(file)
     }
 
-    private void checkErrors(Collection<SourceUnit> sources) {
+    private void checkErrors(Collection<LintSource> sources) {
         sources
             .stream()
             .filter((source) -> !isExcludedSource(source))
-            .sorted(Comparator.comparing((SourceUnit source) -> source.getSource().getURI()))
+            .sorted(Comparator.comparing((LintSource source) -> source.uri()))
             .forEach((source) -> {
                 final hasErrors = !errorsOf(source).isEmpty()
                 final hasWarnings = !warningsOf(source).isEmpty()
@@ -259,8 +254,8 @@ class CmdLint extends CmdBase {
      *
      * @param source
      */
-    private boolean isExcludedSource(SourceUnit source) {
-        final uri = source.getSource().getURI()
+    private boolean isExcludedSource(LintSource source) {
+        final uri = source.uri()
         if( uri == null || uri.getScheme() != 'file' )
             return false
         final base = cwd()
@@ -278,76 +273,40 @@ class CmdLint extends CmdBase {
      *
      * @param source
      */
-    private void printErrors(SourceUnit source) {
+    private void printErrors(LintSource source) {
         errorListener.beforeErrors()
 
         final name = relativeName(source)
-        errorsOf(source).stream()
-            .sorted(ERROR_COMPARATOR)
-            .forEach((cause) -> {
-                errorListener.onError(cause, name, source)
-                summary.errors += 1
-            })
+        final lines = source.lines()
+        errorsOf(source).forEach((error) -> {
+            errorListener.onError(error, name, lines)
+            summary.errors += 1
+        })
 
-        warningsOf(source).stream()
-            .sorted(WARNING_COMPARATOR)
-            .forEach((warning) -> {
-                errorListener.onWarning(warning, name, source)
-                summary.warnings += 1
-            })
+        warningsOf(source).forEach((warning) -> {
+            errorListener.onWarning(warning, name, lines)
+            summary.warnings += 1
+        })
 
         errorListener.afterErrors()
     }
 
     /**
-     * Collect the errors that should fail the lint. Soft errors are excluded
-     * -- see {@link #warningsOf}.
+     * The errors of a source file, sorted by position.
      *
      * @param source
      */
-    private static List<SyntaxException> errorsOf(SourceUnit source) {
-        return causesOf(source)
-            .findAll(cause -> !SeverityAware.isSoftError(cause))
+    private static List<LintMessage> errorsOf(LintSource source) {
+        return source.errors().toSorted(POSITION_COMPARATOR)
     }
 
     /**
-     * Collect the warnings to report for a source file. Soft errors are
-     * reported as warnings.
+     * The warnings of a source file, sorted by position.
      *
      * @param source
      */
-    private static List<WarningMessage> warningsOf(SourceUnit source) {
-        final result = new ArrayList<WarningMessage>()
-        for( final warning : source.getErrorCollector().getWarnings() ?: [] ) {
-            if( warning !instanceof ParanoidWarning )
-                result.add(warning)
-        }
-        for( final cause : causesOf(source) ) {
-            if( SeverityAware.isSoftError(cause) )
-                result.add(asWarning(cause, source))
-        }
-        return result
-    }
-
-    private static List<SyntaxException> causesOf(SourceUnit source) {
-        return (source.getErrorCollector().getErrors() ?: [])
-            .findAll(message -> message instanceof SyntaxErrorMessage)
-            .collect(message -> ((SyntaxErrorMessage) message).getCause())
-    }
-
-    /**
-     * Convert a soft error into a warning. A warning carries only a start
-     * position and a token, so pad the token text to span the original error.
-     *
-     * @param cause
-     * @param source
-     */
-    private static WarningMessage asWarning(SyntaxException cause, SourceUnit source) {
-        final width = cause.getEndLine() == cause.getStartLine()
-            ? Math.max(cause.getEndColumn() - cause.getStartColumn(), 1)
-            : 1
-        final token = new Token(0, ' '.repeat(width), cause.getStartLine(), cause.getStartColumn())
-        return new WarningMessage(WarningMessage.POSSIBLE_ERRORS, cause.getOriginalMessage(), token, source)
+    private static List<LintMessage> warningsOf(LintSource source) {
+        return source.warnings().toSorted(POSITION_COMPARATOR)
     }
 
     /**
@@ -356,9 +315,8 @@ class CmdLint extends CmdBase {
      *
      * @param source
      */
-    private String relativeName(SourceUnit source) {
-        final uri = source.getSource().getURI()
-        return cwd().relativize(Path.of(uri)).toString()
+    private String relativeName(LintSource source) {
+        return cwd().relativize(Path.of(source.uri())).toString()
     }
 
     /**
@@ -369,18 +327,10 @@ class CmdLint extends CmdBase {
         return root ?: Path.of('.').toAbsolutePath().normalize()
     }
 
-    private static final Comparator<SyntaxException> ERROR_COMPARATOR = (SyntaxException a, SyntaxException b) -> {
-        return a.getStartLine() != b.getStartLine()
-            ? a.getStartLine() - b.getStartLine()
-            : a.getStartColumn() - b.getStartColumn()
-    }
-
-    private static final Comparator<WarningMessage> WARNING_COMPARATOR = (WarningMessage w1, WarningMessage w2) -> {
-        final a = w1.getContext()
-        final b = w2.getContext()
-        return a.getStartLine() != b.getStartLine()
-            ? a.getStartLine() - b.getStartLine()
-            : a.getStartColumn() - b.getStartColumn()
+    private static final Comparator<LintMessage> POSITION_COMPARATOR = (LintMessage a, LintMessage b) -> {
+        return a.startLine() != b.startLine()
+            ? a.startLine() - b.startLine()
+            : a.startColumn() - b.startColumn()
     }
 
     private void format(File file) {
@@ -467,23 +417,22 @@ class JsonErrorListener implements ErrorListener {
     }
 
     @Override
-    void onError(SyntaxException error, String filename, SourceUnit source) {
+    void onError(LintMessage error, String filename, List<String> lines) {
         errors.add([
             filename: filename,
-            startLine: error.getStartLine(),
-            startColumn: error.getStartColumn(),
-            message: error.getOriginalMessage()
+            startLine: error.startLine(),
+            startColumn: error.startColumn(),
+            message: error.message()
         ])
     }
 
     @Override
-    void onWarning(WarningMessage warning, String filename, SourceUnit source) {
-        final token = warning.getContext().getRoot()
+    void onWarning(LintMessage warning, String filename, List<String> lines) {
         warnings.add([
             filename: filename,
-            startLine: token.getStartLine(),
-            startColumn: token.getStartColumn(),
-            message: warning.getMessage()
+            startLine: warning.startLine(),
+            startColumn: warning.startColumn(),
+            message: warning.message()
         ])
     }
 
@@ -518,7 +467,7 @@ class MarkdownErrorListener implements ErrorListener {
         int endLine
         int endColumn
         String message
-        SourceUnit source
+        List<String> lines
     }
 
     private List<LintEntry> errors = []
@@ -538,30 +487,25 @@ class MarkdownErrorListener implements ErrorListener {
     }
 
     @Override
-    void onError(SyntaxException error, String filename, SourceUnit source) {
-        errors.add(new LintEntry(
-            filename: filename,
-            startLine: error.getStartLine(),
-            startColumn: error.getStartColumn(),
-            endLine: error.getEndLine(),
-            endColumn: error.getEndColumn(),
-            message: error.getOriginalMessage(),
-            source: source
-        ))
+    void onError(LintMessage error, String filename, List<String> lines) {
+        errors.add(entry(error, filename, lines))
     }
 
     @Override
-    void onWarning(WarningMessage warning, String filename, SourceUnit source) {
-        final token = warning.getContext().getRoot()
-        warnings.add(new LintEntry(
+    void onWarning(LintMessage warning, String filename, List<String> lines) {
+        warnings.add(entry(warning, filename, lines))
+    }
+
+    private static LintEntry entry(LintMessage message, String filename, List<String> lines) {
+        return new LintEntry(
             filename: filename,
-            startLine: token.getStartLine(),
-            startColumn: token.getStartColumn(),
-            endLine: token.getStartLine(),
-            endColumn: token.getStartColumn() + token.getText().length(),
-            message: warning.getMessage(),
-            source: source
-        ))
+            startLine: message.startLine(),
+            startColumn: message.startColumn(),
+            endLine: message.endLine(),
+            endColumn: message.endColumn(),
+            message: message.message(),
+            lines: lines
+        )
     }
 
     @Override
@@ -636,7 +580,7 @@ class MarkdownErrorListener implements ErrorListener {
         sb.append("- ${type}: `${entry.filename}:${entry.startLine}:${entry.startColumn}`: ${entry.message}\n\n")
 
         // Add code context
-        final lines = entry.source.getSource().getReader().readLines()
+        final lines = entry.lines
         if( entry.startLine > 0 && entry.startLine <= lines.size() ) {
             final line = lines[entry.startLine - 1]
             final startCol = Math.max(0, entry.startColumn - 1)

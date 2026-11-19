@@ -18,8 +18,8 @@ package nextflow.lang.analysis;
 import java.nio.file.Path;
 import java.util.List;
 
+import nextflow.script.control.LintMessage;
 import nextflow.test.TestUtils;
-import org.codehaus.groovy.syntax.SyntaxException;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -40,7 +40,7 @@ class StringSyntaxTest {
 
     private static final String INVALID_ESCAPE = "invalid escape sequence '%s' -- valid escapes are \\b \\t \\n \\f \\r \\s \\\" \\' \\\\ \\$ \\uXXXX and octal \\0 to \\377; write a literal backslash as '\\\\'";
 
-    private static List<SyntaxException> check(String contents) {
+    private static List<LintMessage> check(String contents) {
         return TestUtils.check(contents);
     }
 

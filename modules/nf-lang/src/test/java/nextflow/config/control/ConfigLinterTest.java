@@ -22,9 +22,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import nextflow.lang.format.FormattingOptions;
-import nextflow.script.control.ParanoidWarning;
-import org.codehaus.groovy.control.SourceUnit;
-import org.codehaus.groovy.control.messages.SyntaxErrorMessage;
+import nextflow.script.control.LintSource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -49,32 +47,21 @@ class ConfigLinterTest {
         return linter;
     }
 
-    private SourceUnit source(ConfigLinter linter, String name) {
+    private LintSource source(ConfigLinter linter, String name) {
         return linter.source(root.resolve(name).toUri());
     }
 
-    private static List<String> errors(SourceUnit source) {
+    private static List<String> errors(LintSource source) {
         var result = new ArrayList<String>();
-        var errors = source.getErrorCollector().getErrors();
-        if( errors != null ) {
-            for( var message : errors ) {
-                var cause = ((SyntaxErrorMessage) message).getCause();
-                result.add(cause.getStartLine() + ":" + cause.getStartColumn() + "-" + cause.getEndLine() + ":" + cause.getEndColumn() + " " + cause.getOriginalMessage());
-            }
-        }
+        for( var e : source.errors() )
+            result.add(e.startLine() + ":" + e.startColumn() + "-" + e.endLine() + ":" + e.endColumn() + " " + e.message());
         return result;
     }
 
-    private static List<String> warnings(SourceUnit source) {
+    private static List<String> warnings(LintSource source) {
         var result = new ArrayList<String>();
-        var warnings = source.getErrorCollector().getWarnings();
-        if( warnings != null ) {
-            for( var warning : warnings ) {
-                var token = warning.getContext().getRoot();
-                var kind = warning instanceof ParanoidWarning ? "paranoid " : "";
-                result.add(kind + token.getStartLine() + ":" + token.getStartColumn() + "+" + token.getText().length() + " " + warning.getMessage());
-            }
-        }
+        for( var w : source.warnings() )
+            result.add(w.startLine() + ":" + w.startColumn() + "+" + (w.endColumn() - w.startColumn()) + " " + w.message());
         return result;
     }
 
@@ -87,8 +74,8 @@ class ConfigLinterTest {
             """);
         var source = source(linter, "nextflow.config");
         assertThat(errors(source)).containsExactly("1:12-1:15 `foo` is not defined");
+        // the deprecation of `baseDir` is a hint, which lint does not report
         assertThat(warnings(source)).containsExactly(
-            "paranoid 2:27+0 `baseDir` is deprecated and will be removed in a future version",
             "3:1+19 The use of workflow handlers in the config is deprecated -- use the entry workflow or a plugin instead",
             "2:18+6 Variable was declared but not used");
     }

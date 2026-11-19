@@ -17,9 +17,7 @@
 package nextflow.script.parser.v2
 
 import groovy.transform.CompileStatic
-import org.codehaus.groovy.control.SourceUnit
-import org.codehaus.groovy.control.messages.WarningMessage
-import org.codehaus.groovy.syntax.SyntaxException
+import nextflow.script.control.LintMessage
 /**
  * Interfaces and stdout implementation for reporting compilation errors.
  *
@@ -29,8 +27,8 @@ interface ErrorListener {
     void beforeAll()
     void beforeFile(File file)
     void beforeErrors()
-    void onError(SyntaxException error, String filename, SourceUnit source)
-    void onWarning(WarningMessage warning, String filename, SourceUnit source)
+    void onError(LintMessage error, String filename, List<String> lines)
+    void onWarning(LintMessage warning, String filename, List<String> lines)
     void afterErrors()
     void beforeFormat(File file)
     void afterAll(ErrorSummary summary)

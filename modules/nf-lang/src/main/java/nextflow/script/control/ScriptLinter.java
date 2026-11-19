@@ -24,50 +24,28 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import groovy.lang.GroovyClassLoader;
 import nextflow.lang.analysis.ScriptAnalysis;
 import nextflow.lang.diag.Diagnostic;
-import nextflow.lang.diag.ErrorCode;
-import nextflow.lang.diag.Severity;
 import nextflow.lang.format.Formatter;
 import nextflow.lang.format.FormattingOptions;
-import nextflow.lang.parse.ParseResult;
 import nextflow.lang.resolve.FileSourceLoader;
 import nextflow.lang.resolve.LibIndex;
 import nextflow.lang.resolve.Module;
-import nextflow.lang.source.SourceFile;
 import nextflow.lang.types.ClassResolver;
 import nextflow.lang.types.Stdlib;
-import org.codehaus.groovy.control.CompilerConfiguration;
-import org.codehaus.groovy.control.SourceUnit;
-import org.codehaus.groovy.control.messages.SyntaxErrorMessage;
-import org.codehaus.groovy.control.messages.WarningMessage;
-import org.codehaus.groovy.syntax.SyntaxException;
-import org.codehaus.groovy.syntax.Token;
 
 /**
- * Analyze scripts for lint with the Groovy-free analysis
- * ({@link ScriptAnalysis}), and report the diagnostics of each script as the
- * errors and warnings of a Groovy source unit, which lint prints.
- *
- * <p>Scripts are formatted with {@link Formatter} on the new AST. The
- * source units are temporary, until lint reports diagnostics directly.
+ * Analyze scripts for lint ({@link ScriptAnalysis}) and collect the errors
+ * and warnings of each script ({@link LintSource}). Scripts are formatted
+ * with {@link Formatter}.
  *
  * @author Ben Sherman <bentshermann@gmail.com>
  */
 public class ScriptLinter {
 
-    private static final CompilerConfiguration CONFIG = new CompilerConfiguration();
-
-    static {
-        CONFIG.setWarningLevel(WarningMessage.POSSIBLE_ERRORS);
-    }
-
-    private final GroovyClassLoader classLoader = new GroovyClassLoader();
-
     private final ScriptAnalysis analysis;
 
-    private final Map<Module,SourceUnit> sources = new LinkedHashMap<>();
+    private final Map<Module,LintSource> sources = new LinkedHashMap<>();
 
     public ScriptLinter(Path projectDir) {
         this(projectDir, null);
@@ -98,35 +76,31 @@ public class ScriptLinter {
     }
 
     /**
-     * Analyze the scripts and report the diagnostics of each one.
+     * Analyze the scripts and collect the diagnostics of each one. The
+     * analysis of a malformed script is not reported.
      */
     public void analyze() {
         analysis.analyze();
         for( var module : analysis.modules() ) {
-            var source = new SourceUnit(new File(module.uri()), CONFIG, classLoader, new LazyErrorCollector(CONFIG));
-            sources.put(module, source);
-            reportParse(source, module.parse(), module.source());
-            if( module.isWellFormed() ) {
-                for( var d : analysis.analysisDiagnostics(module) )
-                    report(source, d);
-            }
+            var diagnostics = module.isWellFormed() ? analysis.analysisDiagnostics(module) : List.<Diagnostic>of();
+            sources.put(module, LintSource.of(new File(module.uri()).toURI(), module.source(), module.parse(), diagnostics));
         }
     }
 
     /**
-     * The source units of the scripts, including the included scripts, with
-     * their errors and warnings.
+     * The scripts with their errors and warnings, including the included
+     * scripts.
      */
-    public Collection<SourceUnit> sources() {
+    public Collection<LintSource> sources() {
         return Collections.unmodifiableCollection(sources.values());
     }
 
     /**
-     * The source unit of a script, or null.
+     * The errors and warnings of a script, or null.
      *
      * @param uri
      */
-    public SourceUnit source(URI uri) {
+    public LintSource source(URI uri) {
         var module = analysis.module(Path.of(uri));
         return module != null ? sources.get(module) : null;
     }
@@ -140,71 +114,6 @@ public class ScriptLinter {
     public Formatter.Result format(URI uri, FormattingOptions options) {
         var module = analysis.module(Path.of(uri));
         return Formatter.format(module.root(), analysis.resolution(module), options);
-    }
-
-    /**
-     * Report the diagnostics of the parser: only the syntax errors if the
-     * file is not well-formed, as the Groovy AST builder did.
-     *
-     * @param source
-     * @param parse
-     * @param file
-     */
-    public static void reportParse(SourceUnit source, ParseResult<?> parse, SourceFile file) {
-        var errors = source.getErrorCollector();
-        for( var d : parse.diagnostics() ) {
-            if( !parse.wellFormed() && !parse.isSyntaxError(d) )
-                continue;
-            var span = d.span();
-            if( !d.isError() ) {
-                var token = new Token(0, file.text(span), file.line(span.start()), file.column(span.start()));
-                errors.addWarning(WarningMessage.POSSIBLE_ERRORS, d.message(), token, source);
-                continue;
-            }
-            var se = new SyntaxException(message(d), file.line(span.start()), file.column(span.start()), file.line(span.end()), file.column(span.end()));
-            errors.addErrorAndContinue(new SyntaxErrorMessage(se, source));
-        }
-    }
-
-    /**
-     * Report a diagnostic of the analysis: an error, a warning, or a hint,
-     * which lint drops (a paranoid warning).
-     *
-     * @param source
-     * @param d
-     */
-    public static void report(SourceUnit source, Diagnostic d) {
-        var file = d.source();
-        var span = d.span();
-        var startLine = file.line(span.start());
-        var startColumn = file.column(span.start());
-        var errors = source.getErrorCollector();
-        if( d.severity() == Severity.ERROR ) {
-            var cause = new SyntaxException(message(d), startLine, startColumn, file.line(span.end()), file.column(span.end()));
-            errors.addErrorAndContinue(new SyntaxErrorMessage(cause, source));
-            return;
-        }
-        // a soft type error is shown with a width of at least 1, and of 1 if
-        // it spans several lines, as before
-        var text = file.text(span);
-        String tokenText;
-        if( text.indexOf('\n') < 0 )
-            tokenText = isTypeWarning(d.code()) && text.isEmpty() ? " " : text;
-        else
-            tokenText = isTypeWarning(d.code()) ? " " : " ".repeat(span.length());
-        var token = new Token(0, tokenText, startLine, startColumn);
-        if( d.severity() == Severity.WARNING )
-            errors.addWarning(new WarningMessage(WarningMessage.POSSIBLE_ERRORS, message(d), token, source));
-        else
-            errors.addWarning(new ParanoidWarning(WarningMessage.POSSIBLE_ERRORS, message(d), token, source));
-    }
-
-    private static boolean isTypeWarning(ErrorCode code) {
-        return code == ErrorCode.W0301 || code == ErrorCode.W0302;
-    }
-
-    private static String message(Diagnostic d) {
-        return d.hint() != null ? d.message() + " -- " + d.hint() : d.message();
     }
 
     /** The paths of the scripts, for tests. */

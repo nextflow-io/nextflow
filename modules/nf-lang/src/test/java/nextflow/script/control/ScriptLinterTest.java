@@ -22,8 +22,6 @@ import java.util.ArrayList;
 import java.util.List;
 
 import nextflow.lang.format.FormattingOptions;
-import org.codehaus.groovy.control.SourceUnit;
-import org.codehaus.groovy.control.messages.SyntaxErrorMessage;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -46,7 +44,7 @@ class ScriptLinterTest {
         return linter;
     }
 
-    private SourceUnit source(ScriptLinter linter) {
+    private LintSource source(ScriptLinter linter) {
         return linter.source(projectDir.resolve("main.nf").toUri());
     }
 
@@ -54,29 +52,17 @@ class ScriptLinterTest {
         return errors(source(linter(main)));
     }
 
-    private static List<String> errors(SourceUnit source) {
+    private static List<String> errors(LintSource source) {
         var result = new ArrayList<String>();
-        var errors = source.getErrorCollector().getErrors();
-        if( errors != null ) {
-            for( var message : errors ) {
-                var cause = ((SyntaxErrorMessage) message).getCause();
-                result.add(cause.getStartLine() + ":" + cause.getStartColumn() + " " + cause.getOriginalMessage());
-            }
-        }
+        for( var e : source.errors() )
+            result.add(e.startLine() + ":" + e.startColumn() + " " + e.message());
         return result;
     }
 
-    private static List<String> warnings(SourceUnit source) {
+    private static List<String> warnings(LintSource source) {
         var result = new ArrayList<String>();
-        var warnings = source.getErrorCollector().getWarnings();
-        if( warnings != null ) {
-            for( var warning : warnings ) {
-                if( warning instanceof ParanoidWarning )
-                    continue;
-                var token = warning.getContext().getRoot();
-                result.add(token.getStartLine() + ":" + token.getStartColumn() + "+" + token.getText().length() + " " + warning.getMessage());
-            }
-        }
+        for( var w : source.warnings() )
+            result.add(w.startLine() + ":" + w.startColumn() + "+" + (w.endColumn() - w.startColumn()) + " " + w.message());
         return result;
     }
 

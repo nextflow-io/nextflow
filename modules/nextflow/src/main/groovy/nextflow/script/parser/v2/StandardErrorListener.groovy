@@ -17,10 +17,7 @@
 package nextflow.script.parser.v2
 
 import groovy.transform.CompileStatic
-import groovy.transform.Memoized
-import org.codehaus.groovy.control.SourceUnit
-import org.codehaus.groovy.control.messages.WarningMessage
-import org.codehaus.groovy.syntax.SyntaxException
+import nextflow.script.control.LintMessage
 import org.fusesource.jansi.Ansi
 import org.fusesource.jansi.AnsiConsole
 /**
@@ -93,28 +90,27 @@ class StandardErrorListener implements ErrorListener {
     }
 
     @Override
-    void onError(SyntaxException error, String filename, SourceUnit source) {
+    void onError(LintMessage error, String filename, List<String> lines) {
         term.reset().fg(Ansi.Color.RED).a("Error").reset()
         term.bold().a(" ${filename}").reset()
-        term.a(":${error.getStartLine()}:${error.getStartColumn()}: ")
-        term = highlightString(error.getOriginalMessage(), term)
+        term.a(":${error.startLine()}:${error.startColumn()}: ")
+        term = highlightString(error.message(), term)
         if( mode != 'concise' ) {
             term.newline()
-            term = printCodeBlock(source, Range.of(error), term, Ansi.Color.RED)
+            term = printCodeBlock(lines, error, term, Ansi.Color.RED)
         }
         term.newline()
     }
 
     @Override
-    void onWarning(WarningMessage warning, String filename, SourceUnit source) {
-        final token = warning.getContext().getRoot()
+    void onWarning(LintMessage warning, String filename, List<String> lines) {
         term.reset().fg(Ansi.Color.YELLOW).a("Warn").reset()
         term.bold().a("  ${filename}").reset()
-        term.a(":${token.getStartLine()}:${token.getStartColumn()}: ")
-        term = highlightString(warning.getMessage(), term)
+        term.a(":${warning.startLine()}:${warning.startColumn()}: ")
+        term = highlightString(warning.message(), term)
         if( mode != 'concise' ) {
             term.newline()
-            term = printCodeBlock(source, Range.of(warning), term, Ansi.Color.YELLOW)
+            term = printCodeBlock(lines, warning, term, Ansi.Color.YELLOW)
         }
         term.newline()
     }
@@ -132,12 +128,11 @@ class StandardErrorListener implements ErrorListener {
         return term
     }
 
-    private Ansi printCodeBlock(SourceUnit source, Range range, Ansi term, Ansi.Color color) {
+    private Ansi printCodeBlock(List<String> lines, LintMessage range, Ansi term, Ansi.Color color) {
         final startLine = range.startLine()
         final startColumn = range.startColumn()
         final endLine = range.endLine()
         final endColumn = range.endColumn()
-        final lines = getSourceText(source)
 
         // get context window (up to 5 lines)
         int padding = mode == 'extended' ? 2 : 0
@@ -209,11 +204,6 @@ class StandardErrorListener implements ErrorListener {
         return term
     }
 
-    @Memoized
-    private List<String> getSourceText(SourceUnit source) {
-        return source.getSource().getReader().readLines()
-    }
-
     @Override
     void afterErrors() {
         // print extra newline since next file status will chomp back one
@@ -258,31 +248,5 @@ class StandardErrorListener implements ErrorListener {
             term.a(" No files found to process").newline()
         }
         print(term)
-    }
-
-    private static record Range(
-        int startLine,
-        int startColumn,
-        int endLine,
-        int endColumn
-    ) {
-        public static Range of(SyntaxException error) {
-            return new Range(
-                error.getStartLine(),
-                error.getStartColumn(),
-                error.getEndLine(),
-                error.getEndColumn(),
-            )
-        }
-
-        public static Range of(WarningMessage warning) {
-            final token = warning.getContext().getRoot()
-            return new Range(
-                token.getStartLine(),
-                token.getStartColumn(),
-                token.getStartLine(),
-                token.getStartColumn() + token.getText().length(),
-            )
-        }
     }
 }

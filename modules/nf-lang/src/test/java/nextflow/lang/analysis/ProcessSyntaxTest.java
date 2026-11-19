@@ -17,8 +17,8 @@ package nextflow.lang.analysis;
 
 import java.util.List;
 
+import nextflow.script.control.LintMessage;
 import nextflow.test.TestUtils;
-import org.codehaus.groovy.syntax.SyntaxException;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
@@ -34,7 +34,7 @@ import static org.assertj.core.api.Assertions.tuple;
  */
 class ProcessSyntaxTest {
 
-    private static List<SyntaxException> check(String contents) {
+    private static List<LintMessage> check(String contents) {
         return TestUtils.check(contents);
     }
 

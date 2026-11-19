@@ -17,9 +17,9 @@ package nextflow.lang.analysis;
 
 import java.util.List;
 
+import nextflow.script.control.LintMessage;
 import nextflow.test.TestUtils;
 import org.assertj.core.groups.Tuple;
-import org.codehaus.groovy.syntax.SyntaxException;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
@@ -39,16 +39,16 @@ import static org.assertj.core.api.Assertions.tuple;
  */
 class ScriptSyntaxTest {
 
-    private static List<SyntaxException> check(String contents) {
+    private static List<LintMessage> check(String contents) {
         return TestUtils.check(contents);
     }
 
-    private static void assertErrorRanges(List<SyntaxException> errors, Tuple... expected) {
+    private static void assertErrorRanges(List<LintMessage> errors, Tuple... expected) {
         assertThat(errors)
             .extracting(
-                SyntaxException::getStartLine, SyntaxException::getStartColumn,
-                SyntaxException::getEndLine, SyntaxException::getEndColumn,
-                SyntaxException::getOriginalMessage)
+                LintMessage::startLine, LintMessage::startColumn,
+                LintMessage::endLine, LintMessage::endColumn,
+                LintMessage::message)
             .containsExactly(expected);
     }
 

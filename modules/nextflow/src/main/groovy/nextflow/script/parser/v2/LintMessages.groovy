@@ -13,21 +13,26 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package nextflow.script.control;
+package nextflow.script.parser.v2
 
-import org.codehaus.groovy.control.SourceUnit;
-import org.codehaus.groovy.control.messages.WarningMessage;
-import org.codehaus.groovy.syntax.CSTNode;
+import groovy.transform.CompileStatic
+import nextflow.script.control.LintMessage
+import org.codehaus.groovy.control.SourceUnit
+import org.codehaus.groovy.syntax.SyntaxException
 
 /**
- * A warning that should only be reported when paranoid warnings
- * are enabled.
+ * Report the compile errors of the runtime like lint errors.
  *
  * @author Ben Sherman <bentshermann@gmail.com>
  */
-public class ParanoidWarning extends WarningMessage {
+@CompileStatic
+class LintMessages {
 
-    public ParanoidWarning(int importance, String message, CSTNode context, SourceUnit owner) {
-        super(importance, message, context, owner);
+    static LintMessage of(SyntaxException error) {
+        return new LintMessage(error.getStartLine(), error.getStartColumn(), error.getEndLine(), error.getEndColumn(), error.getOriginalMessage())
+    }
+
+    static List<String> lines(SourceUnit source) {
+        return source.getSource().getReader().readLines()
     }
 }

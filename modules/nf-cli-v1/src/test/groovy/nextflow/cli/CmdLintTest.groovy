@@ -20,8 +20,8 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 import nextflow.exception.AbortOperationException
-import org.codehaus.groovy.control.CompilerConfiguration
-import org.codehaus.groovy.control.SourceUnit
+import nextflow.lang.source.SourceFile
+import nextflow.script.control.LintSource
 import org.junit.Rule
 import spock.lang.Specification
 import test.OutputCapture
@@ -42,8 +42,8 @@ class CmdLintTest extends Specification {
         return cmd
     }
 
-    SourceUnit fileSource(Path path) {
-        return new SourceUnit(path.toFile(), new CompilerConfiguration(), null, null)
+    LintSource fileSource(Path path) {
+        return new LintSource(path.toFile().toURI(), new SourceFile(path.toString(), ''), [], [])
     }
 
     def 'should read files from positional args and -files-from option' () {
@@ -282,7 +282,7 @@ class CmdLintTest extends Specification {
 
         expect:
         // the source is backed by an absolute file, as if resolved from an include
-        source.getName() == file.toString()
+        source.file().path() == file.toString()
         and:
         // but it is reported relative to the working directory
         cmd.relativeName(source) == cwd.relativize(file).toString()

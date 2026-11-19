@@ -23,8 +23,8 @@ import nextflow.lang.ast.ScriptFile;
 import nextflow.lang.parse.Lexer;
 import nextflow.lang.parse.Parser;
 import nextflow.lang.source.SourceFile;
+import nextflow.script.control.LintMessage;
 import nextflow.test.TestUtils;
-import org.codehaus.groovy.syntax.SyntaxException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -39,7 +39,7 @@ import static org.assertj.core.api.Assertions.tuple;
  */
 class AgentSyntaxTest {
 
-    private static List<SyntaxException> check(String contents) {
+    private static List<LintMessage> check(String contents) {
         return TestUtils.check(contents);
     }
 
@@ -382,7 +382,7 @@ class AgentSyntaxTest {
         assertThat(errors).isEmpty();
     }
 
-    private static List<SyntaxException> agentOutputErrors(String declaration) {
+    private static List<LintMessage> agentOutputErrors(String declaration) {
         return check("""
             nextflow.enable.types = true
 

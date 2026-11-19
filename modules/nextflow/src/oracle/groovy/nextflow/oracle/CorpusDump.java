@@ -42,9 +42,9 @@ import nextflow.lang.resolve.FileSourceLoader;
 import nextflow.lang.resolve.SourceLoader;
 import nextflow.lang.types.ClassResolver;
 import nextflow.lang.types.Stdlib;
-import nextflow.script.control.ParanoidWarning;
+import nextflow.script.control.LintMessage;
+import nextflow.script.control.LintSource;
 import nextflow.script.control.ScriptLinter;
-import nextflow.script.control.SeverityAware;
 import nextflow.script.parser.v2.ScriptCompiler;
 import nextflow.util.ClassLoaderFactory;
 import nextflow.util.PathUtils;
@@ -53,16 +53,9 @@ import org.codehaus.groovy.classgen.GeneratorContext;
 import org.codehaus.groovy.control.CompilationFailedException;
 import org.codehaus.groovy.control.CompilationUnit;
 import org.codehaus.groovy.control.CompilePhase;
-import org.codehaus.groovy.control.CompilerConfiguration;
 import org.codehaus.groovy.control.Phases;
 import org.codehaus.groovy.control.SourceUnit;
 import org.codehaus.groovy.control.customizers.CompilationCustomizer;
-import org.codehaus.groovy.control.messages.ExceptionMessage;
-import org.codehaus.groovy.control.messages.Message;
-import org.codehaus.groovy.control.messages.SimpleMessage;
-import org.codehaus.groovy.control.messages.SyntaxErrorMessage;
-import org.codehaus.groovy.control.messages.WarningMessage;
-import org.codehaus.groovy.syntax.SyntaxException;
 import org.slf4j.LoggerFactory;
 
 /**
@@ -222,21 +215,20 @@ public class CorpusDump {
 
         // there is no intermediate Groovy AST, so only the syntax errors are dumped
         for( var file : files ) {
-            var source = new SourceUnit(file.toFile(), new CompilerConfiguration(), null, null);
+            LintSource parsed;
             if( isScript(file) ) {
                 scriptLinter.add(file.toFile());
                 var module = scriptLinter.analysis().module(file);
-                ScriptLinter.reportParse(source, module.parse(), module.source());
+                parsed = LintSource.of(module.uri(), module.source(), module.parse(), List.of());
             }
             else {
                 configLinter.add(file.toFile());
                 var config = configLinter.analysis().config(file);
-                ScriptLinter.reportParse(source, config.parse(), config.source());
+                parsed = LintSource.of(config.uri(), config.source(), config.parse(), List.of());
             }
 
-            var errors = source.getErrorCollector().getErrors();
-            if( errors != null && !errors.isEmpty() ) {
-                write("syntax", file, syntaxErrors(errors));
+            if( !parsed.errors().isEmpty() ) {
+                write("syntax", file, syntaxErrors(parsed.errors()));
                 count("syntax.files");
             }
         }
@@ -316,36 +308,27 @@ public class CorpusDump {
             + "+ " + (i < b.length ? b[i] : "<end>") + "\n";
     }
 
-    private static String syntaxErrors(List<? extends Message> errors) {
-        var result = new StringBuilder();
-        for( var message : errors ) {
-            if( message instanceof SyntaxErrorMessage sem )
-                result.append(range(sem.getCause())).append('\t').append(oneLine(sem.getCause().getOriginalMessage())).append('\n');
-            else if( message instanceof ExceptionMessage em )
-                result.append("exception\t").append(em.getCause().getClass().getName()).append('\t').append(oneLine(em.getCause().getMessage())).append('\n');
-            else if( message instanceof SimpleMessage sm )
-                result.append("message\t").append(oneLine(sm.getMessage())).append('\n');
-            else
-                result.append("message\t").append(message.getClass().getSimpleName()).append('\n');
-        }
-        return result.toString();
-    }
-
-    private static String diagnostics(List<SyntaxException> errors, List<WarningMessage> warnings) {
+    private static String syntaxErrors(List<LintMessage> errors) {
         var result = new StringBuilder();
         for( var error : errors )
-            result.append("error\t").append(range(error)).append('\t').append(oneLine(error.getOriginalMessage())).append('\n');
+            result.append(range(error)).append('\t').append(oneLine(error.message())).append('\n');
+        return result.toString();
+    }
+
+    private static String diagnostics(List<LintMessage> errors, List<LintMessage> warnings) {
+        var result = new StringBuilder();
+        for( var error : errors )
+            result.append("error\t").append(range(error)).append('\t').append(oneLine(error.message())).append('\n');
         for( var warning : warnings ) {
-            var token = warning.getContext().getRoot();
-            result.append("warning\t").append(token.getStartLine()).append(':').append(token.getStartColumn())
-                .append('+').append(token.getText().length())
-                .append('\t').append(oneLine(warning.getMessage())).append('\n');
+            result.append("warning\t").append(warning.startLine()).append(':').append(warning.startColumn())
+                .append('+').append(warning.endColumn() - warning.startColumn())
+                .append('\t').append(oneLine(warning.message())).append('\n');
         }
         return result.toString();
     }
 
-    private static String range(SyntaxException e) {
-        return e.getStartLine() + ":" + e.getStartColumn() + "-" + e.getEndLine() + ":" + e.getEndColumn();
+    private static String range(LintMessage e) {
+        return e.startLine() + ":" + e.startColumn() + "-" + e.endLine() + ":" + e.endColumn();
     }
 
     private static String oneLine(String s) {
@@ -353,48 +336,15 @@ public class CorpusDump {
     }
 
     // see CmdLint::errorsOf
-    private static List<SyntaxException> errorsOf(SourceUnit source) {
-        return causesOf(source).stream()
-            .filter(cause -> !SeverityAware.isSoftError(cause))
-            .sorted(Comparator.comparingInt(SyntaxException::getStartLine).thenComparingInt(SyntaxException::getStartColumn))
-            .toList();
+    private static final Comparator<LintMessage> POSITION = Comparator.comparingInt(LintMessage::startLine).thenComparingInt(LintMessage::startColumn);
+
+    private static List<LintMessage> errorsOf(LintSource source) {
+        return source.errors().stream().sorted(POSITION).toList();
     }
 
     // see CmdLint::warningsOf
-    private static List<WarningMessage> warningsOf(SourceUnit source) {
-        var result = new ArrayList<WarningMessage>();
-        var warnings = source.getErrorCollector().getWarnings();
-        if( warnings != null ) {
-            for( var warning : warnings ) {
-                if( !(warning instanceof ParanoidWarning) )
-                    result.add(warning);
-            }
-        }
-        for( var cause : causesOf(source) ) {
-            if( SeverityAware.isSoftError(cause) )
-                result.add(asWarning(cause, source));
-        }
-        result.sort(Comparator.comparingInt((WarningMessage w) -> w.getContext().getStartLine()).thenComparingInt(w -> w.getContext().getStartColumn()));
-        return result;
-    }
-
-    private static List<SyntaxException> causesOf(SourceUnit source) {
-        var errors = source.getErrorCollector().getErrors();
-        if( errors == null )
-            return List.of();
-        return errors.stream()
-            .filter(message -> message instanceof SyntaxErrorMessage)
-            .map(message -> ((SyntaxErrorMessage) message).getCause())
-            .toList();
-    }
-
-    // see CmdLint::asWarning
-    private static WarningMessage asWarning(SyntaxException cause, SourceUnit source) {
-        var width = cause.getEndLine() == cause.getStartLine()
-            ? Math.max(cause.getEndColumn() - cause.getStartColumn(), 1)
-            : 1;
-        var token = new org.codehaus.groovy.syntax.Token(0, " ".repeat(width), cause.getStartLine(), cause.getStartColumn());
-        return new WarningMessage(WarningMessage.POSSIBLE_ERRORS, cause.getOriginalMessage(), token, source);
+    private static List<LintMessage> warningsOf(LintSource source) {
+        return source.warnings().stream().sorted(POSITION).toList();
     }
 
     private void format(Path file, Formatter.Result formatted) throws IOException {

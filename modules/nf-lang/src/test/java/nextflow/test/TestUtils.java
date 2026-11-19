@@ -22,12 +22,10 @@ import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
 
+import nextflow.script.control.LintMessage;
+import nextflow.script.control.LintSource;
 import nextflow.script.control.ScriptLinter;
-import nextflow.script.control.SeverityAware;
 import org.assertj.core.groups.Tuple;
-import org.codehaus.groovy.control.SourceUnit;
-import org.codehaus.groovy.control.messages.SyntaxErrorMessage;
-import org.codehaus.groovy.syntax.SyntaxException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -41,7 +39,7 @@ public final class TestUtils {
     /**
      * Parse and analyze a script as lint does, and return its errors.
      */
-    public static List<SyntaxException> check(String contents) {
+    public static List<LintMessage> check(String contents) {
         var linter = new ScriptLinter(null);
         var path = Path.of("main.nf").toAbsolutePath();
         linter.analysis().add(path, contents);
@@ -53,7 +51,7 @@ public final class TestUtils {
      * Parse and analyze the given scripts as lint does, and return their
      * errors, in the order of the files.
      */
-    public static List<SyntaxException> check(List<Path> files) {
+    public static List<LintMessage> check(List<Path> files) {
         var linter = new ScriptLinter(null);
         for( var path : files )
             linter.add(path.toFile());
@@ -63,41 +61,31 @@ public final class TestUtils {
             .toList();
     }
 
-    public static final Comparator<SyntaxException> ERROR_COMPARATOR = Comparator
-        .comparingInt(SyntaxException::getStartLine)
-        .thenComparingInt(SyntaxException::getStartColumn);
+    public static final Comparator<LintMessage> ERROR_COMPARATOR = Comparator
+        .comparingInt(LintMessage::startLine)
+        .thenComparingInt(LintMessage::startColumn);
 
     /**
-     * Get the errors of a source file, sorted by position. Soft errors are
-     * excluded, since they are reported as warnings (see CmdLint).
+     * Get the errors of a source file, sorted by position.
      */
-    public static List<SyntaxException> getErrors(SourceUnit source) {
-        var errorCollector = source.getErrorCollector();
-        if( !errorCollector.hasErrors() )
-            return List.of();
-        return errorCollector.getErrors().stream()
-            .filter(e -> e instanceof SyntaxErrorMessage)
-            .map(e -> ((SyntaxErrorMessage) e).getCause())
-            .filter(e -> !SeverityAware.isSoftError(e))
+    public static List<LintMessage> getErrors(LintSource source) {
+        return source.errors().stream()
             .sorted(ERROR_COMPARATOR)
             .toList();
     }
 
-    public static List<String> getWarnings(SourceUnit source) {
-        var errorCollector = source.getErrorCollector();
-        if( !errorCollector.hasWarnings() )
-            return List.of();
-        return errorCollector.getWarnings().stream()
-            .map(w -> w.getMessage())
+    public static List<String> getWarnings(LintSource source) {
+        return source.warnings().stream()
+            .map(LintMessage::message)
             .toList();
     }
 
     /**
      * Assert the errors by line, column and message, in order.
      */
-    public static void assertErrors(List<SyntaxException> errors, Tuple... expected) {
+    public static void assertErrors(List<LintMessage> errors, Tuple... expected) {
         assertThat(errors)
-            .extracting(SyntaxException::getStartLine, SyntaxException::getStartColumn, SyntaxException::getOriginalMessage)
+            .extracting(LintMessage::startLine, LintMessage::startColumn, LintMessage::message)
             .containsExactly(expected);
     }
 

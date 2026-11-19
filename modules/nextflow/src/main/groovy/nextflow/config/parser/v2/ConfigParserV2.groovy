@@ -23,6 +23,7 @@ import groovy.transform.CompileStatic
 import nextflow.config.ConfigParser
 import nextflow.exception.ConfigParseException
 import nextflow.extension.Bolts
+import nextflow.script.parser.v2.LintMessages
 import nextflow.script.parser.v2.StandardErrorListener
 import org.codehaus.groovy.control.CompilationFailedException
 import org.codehaus.groovy.control.SourceUnit
@@ -168,10 +169,11 @@ class ConfigParserV2 implements ConfigParser {
         final errorListener = new StandardErrorListener('full', ansiLog)
         println()
         errorListener.beforeErrors()
+        final lines = LintMessages.lines(source)
         for( final message : compiler.getErrors() ) {
             final cause = message.getCause()
             final filename = getRelativePath(source, path)
-            errorListener.onError(cause, filename, source)
+            errorListener.onError(LintMessages.of(cause), filename, lines)
         }
         errorListener.afterErrors()
     }

@@ -141,7 +141,7 @@ class ScriptLoaderV2 implements ScriptLoader {
             final cause = message.getCause()
             final source = getSource(cause.getSourceLocator(), compiler)
             final filename = getRelativePath(source, path)
-            errorListener.onError(cause, filename, source)
+            errorListener.onError(LintMessages.of(cause), filename, LintMessages.lines(source))
         }
         errorListener.afterErrors()
     }

@@ -23,7 +23,6 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import groovy.lang.GroovyClassLoader;
 import nextflow.lang.analysis.ConfigAnalysis;
 import nextflow.lang.format.Formatter;
 import nextflow.lang.format.FormattingOptions;
@@ -31,35 +30,20 @@ import nextflow.lang.resolve.ConfigModule;
 import nextflow.lang.resolve.FileSourceLoader;
 import nextflow.lang.types.ClassResolver;
 import nextflow.lang.types.Stdlib;
-import nextflow.script.control.LazyErrorCollector;
-import nextflow.script.control.ScriptLinter;
-import org.codehaus.groovy.control.CompilerConfiguration;
-import org.codehaus.groovy.control.SourceUnit;
-import org.codehaus.groovy.control.messages.WarningMessage;
+import nextflow.script.control.LintSource;
 
 /**
- * Analyze config files for lint with the Groovy-free analysis
- * ({@link ConfigAnalysis}), and report the diagnostics of each file as the
- * errors and warnings of a Groovy source unit, which lint prints.
- *
- * <p>Config files are formatted with {@link Formatter} on the new AST. The
- * source units are temporary, until lint reports diagnostics directly.
+ * Analyze config files for lint ({@link ConfigAnalysis}) and collect the
+ * errors and warnings of each file ({@link LintSource}). Config files are
+ * formatted with {@link Formatter}.
  *
  * @author Ben Sherman <bentshermann@gmail.com>
  */
 public class ConfigLinter {
 
-    private static final CompilerConfiguration CONFIG = new CompilerConfiguration();
-
-    static {
-        CONFIG.setWarningLevel(WarningMessage.POSSIBLE_ERRORS);
-    }
-
     private final ConfigAnalysis analysis;
 
-    private final GroovyClassLoader classLoader = new GroovyClassLoader();
-
-    private final Map<ConfigModule,SourceUnit> sources = new LinkedHashMap<>();
+    private final Map<ConfigModule,LintSource> sources = new LinkedHashMap<>();
 
     public ConfigLinter() {
         this(null);
@@ -88,32 +72,27 @@ public class ConfigLinter {
     }
 
     /**
-     * Analyze the config files and report the diagnostics of each one.
+     * Analyze the config files and collect the diagnostics of each one.
      */
     public void analyze() {
         analysis.analyze();
-        for( var config : analysis.configs() ) {
-            var source = new SourceUnit(new File(config.uri()), CONFIG, classLoader, new LazyErrorCollector(CONFIG));
-            sources.put(config, source);
-            ScriptLinter.reportParse(source, config.parse(), config.source());
-            for( var d : analysis.analysisDiagnostics(config) )
-                ScriptLinter.report(source, d);
-        }
+        for( var config : analysis.configs() )
+            sources.put(config, LintSource.of(new File(config.uri()).toURI(), config.source(), config.parse(), analysis.analysisDiagnostics(config)));
     }
 
     /**
-     * The source units of the config files, with their errors and warnings.
+     * The config files with their errors and warnings.
      */
-    public Collection<SourceUnit> sources() {
+    public Collection<LintSource> sources() {
         return Collections.unmodifiableCollection(sources.values());
     }
 
     /**
-     * The source unit of a config file, or null.
+     * The errors and warnings of a config file, or null.
      *
      * @param uri
      */
-    public SourceUnit source(URI uri) {
+    public LintSource source(URI uri) {
         var config = analysis.config(Path.of(uri));
         return config != null ? sources.get(config) : null;
     }
