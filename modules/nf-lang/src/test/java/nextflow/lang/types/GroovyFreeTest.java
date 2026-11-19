@@ -108,7 +108,7 @@ class GroovyFreeTest {
     @Test
     void modelIsBuiltWithoutGroovy() throws Exception {
         var expected = new TreeMap<String,String>();
-        for( var c : StdlibEquivalenceTest.declarations() )
+        for( var c : StdlibSnapshotTest.declarations() )
             expected.put(c.getName(), Probe.describe(Stdlib.standard(), c));
 
         // a fresh class loader for each declaration, since the JVM caches failed lookups
