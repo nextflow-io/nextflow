@@ -1,5 +1,5 @@
 /*
- * Copyright 2026, Seqera Labs
+ * Copyright 2013-2026, Seqera Labs
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -32,7 +32,6 @@ public enum ErrorCode {
     E0006("malformed number literal"),
     E0007("integer literal out of range"),
     E0008("float literal out of range"),
-    E0009("unsupported operator"),
 
     // syntax errors
     E0100("unexpected token"),

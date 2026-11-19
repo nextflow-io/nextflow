@@ -9,3 +9,6 @@ ScriptFile
       VarDecl
         Param b
         Float 0.0
+      VarDecl
+        Param c
+        Float Infinity

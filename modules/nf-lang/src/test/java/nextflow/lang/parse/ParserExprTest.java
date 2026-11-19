@@ -1,5 +1,5 @@
 /*
- * Copyright 2026, Seqera Labs
+ * Copyright 2013-2026, Seqera Labs
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -95,6 +95,7 @@ class ParserExprTest {
             a < b << c             => (< a (<< b c))
             a << b + c             => (<< a (+ b c))
             a >> b * c             => (>> a (* b c))
+            a >>> b * c            => (>>> a (* b c))
             a + b ..< c            => (..< (+ a b) c)
             a * b ** c             => (* a (** b c))
             -a ** b                => (- (** a b))
@@ -137,6 +138,7 @@ class ParserExprTest {
             +-a                    => (+ (- a))
             a ** b ** c            => (** (** a b) c)
             a << b >> c            => (>> (<< a b) c)
+            a >> b >>> c           => (>>> (>> a b) c)
             a | b | c              => (| (| a b) c)
             a & b ^ c & d          => (^ (& a b) (& c d))
             """)
@@ -276,9 +278,15 @@ class ParserExprTest {
         }
 
         @ParameterizedTest
-        @ValueSource(strings = {"1e999", "1e-999", "0.1e-400"})
+        @ValueSource(strings = {"1e999d", "1e-999d", "0.1e-400f"})
         void floatOutOfRangeIsAnError(String source) {
             assertThat(errors(source)).containsExactly(ErrorCode.E0008);
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"1e999", "1e-999", "1e999G"})
+        void decimalWithoutRangeSuffixIsBig(String source) {
+            assertThat(errors(source)).isEmpty();
         }
 
         @Test
@@ -490,8 +498,8 @@ class ParserExprTest {
         }
 
         @Test
-        void unsignedRightShiftIsUnsupported() {
-            assertThat(errors("a >>> b")).containsExactly(ErrorCode.E0009);
+        void unsignedRightShift() {
+            assertThat(parse("a >>> b")).isEqualTo("(>>> a b)");
         }
 
         @Test
@@ -515,7 +523,7 @@ class ParserExprTest {
             new Op("=~", 7, true), new Op("==~", 7, true),
             new Op("==", 8, true), new Op("!=", 8, true), new Op("<=>", 8, true),
             new Op("<", 9, true), new Op(">=", 9, true), new Op("in", 9, true), new Op("!in", 9, true),
-            new Op("..", 11, true), new Op("..<", 11, true), new Op("<<", 11, false), new Op(">>", 11, false),
+            new Op("..", 11, true), new Op("..<", 11, true), new Op("<<", 11, false), new Op(">>", 11, false), new Op(">>>", 11, false),
             new Op("+", 12, false), new Op("-", 12, false),
             new Op("*", 13, false), new Op("/", 13, false), new Op("%", 13, false),
             new Op("**", 15, false));

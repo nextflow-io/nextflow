@@ -1,5 +1,5 @@
 /*
- * Copyright 2026, Seqera Labs
+ * Copyright 2013-2026, Seqera Labs
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -15,7 +15,6 @@
  */
 package nextflow.lang.ast;
 
-import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -27,91 +26,21 @@ import java.util.List;
 public final class AstDump {
 
     private final StringBuilder out = new StringBuilder();
-    private final boolean stripScripts;
-    private Expr scriptString;
 
-    private AstDump(boolean stripScripts) {
-        this.stripScripts = stripScripts;
-    }
+    private AstDump() {}
 
     public static String dump(Node node) {
-        return dump(node, false);
-    }
-
-    /**
-     * With {@code stripScripts}, the string that ends a {@code script:} or
-     * {@code stub:} section is dumped after {@code stripIndent}, as the runtime renders it,
-     * so that dumps compare equal when only the script's indentation differs.
-     */
-    public static String dump(Node node, boolean stripScripts) {
-        var dump = new AstDump(stripScripts);
+        var dump = new AstDump();
         dump.node(node, 0, null);
         return dump.out.toString();
-    }
-
-    private void script(Block body, int depth) {
-        if (stripScripts && !body.stmts().isEmpty() && body.stmts().get(body.stmts().size() - 1) instanceof Stmt.ExprStmt s
-                && (s.expr() instanceof Expr.StrLit || s.expr() instanceof Expr.InterpStr))
-            scriptString = s.expr();
-        all(body.stmts(), depth);
     }
 
     private void node(Node node, int depth, String role) {
         indent(depth);
         if (role != null)
             out.append(role).append(": ");
-        if (node == scriptString) {
-            scriptString(depth);
-            return;
-        }
         out.append(label(node)).append('\n');
         children(node, depth + 1);
-    }
-
-    /**
-     * The script string as one stripped template, with {@code ${}} for each
-     * interpolation, then the interpolated expressions.
-     */
-    private void scriptString(int depth) {
-        var template = new StringBuilder();
-        var exprs = new ArrayList<Expr>();
-        if (scriptString instanceof Expr.StrLit n) {
-            template.append(n.value());
-        }
-        else if (scriptString instanceof Expr.InterpStr n) {
-            for (var part : n.parts()) {
-                if (part instanceof Expr.Text t) {
-                    template.append(t.value());
-                }
-                else if (part instanceof Expr.Interp i) {
-                    template.append("${}");
-                    exprs.add(i.expr());
-                }
-            }
-        }
-        out.append("Script ").append(quote(stripIndent(template.toString()))).append('\n');
-        all(exprs, depth + 1);
-    }
-
-    /**
-     * Removes from each line the leading whitespace of the least indented
-     * non-blank line. Blank lines become empty.
-     */
-    private static String stripIndent(String s) {
-        var lines = s.split("\n", -1);
-        var indent = Integer.MAX_VALUE;
-        for (var line : lines) {
-            if (!line.isBlank())
-                indent = Math.min(indent, line.length() - line.stripLeading().length());
-        }
-        var sb = new StringBuilder();
-        for (int i = 0; i < lines.length; i++) {
-            if (i > 0)
-                sb.append('\n');
-            if (!lines[i].isBlank())
-                sb.append(lines[i], indent, lines[i].length());
-        }
-        return sb.toString();
     }
 
     private StringBuilder indent(int depth) {
@@ -421,19 +350,19 @@ public final class AstDump {
             all(n.topics(), depth);
         }
         else if (node instanceof Section.Script n) {
-            script(n.body(), depth);
+            all(n.body().stmts(), depth);
         }
         else if (node instanceof Section.Exec n) {
             all(n.body().stmts(), depth);
         }
         else if (node instanceof Section.Shell n) {
-            script(n.body(), depth);
+            all(n.body().stmts(), depth);
         }
         else if (node instanceof Section.When n) {
             node(n.condition(), depth, null);
         }
         else if (node instanceof Section.Stub n) {
-            script(n.body(), depth);
+            all(n.body().stmts(), depth);
         }
         else if (node instanceof Section.OnComplete n) {
             all(n.body().stmts(), depth);
@@ -442,7 +371,7 @@ public final class AstDump {
             all(n.body().stmts(), depth);
         }
         else if (node instanceof Section.Prompt n) {
-            script(n.body(), depth);
+            all(n.body().stmts(), depth);
         }
         else if (node instanceof Directive n) {
             all(n.args(), depth);

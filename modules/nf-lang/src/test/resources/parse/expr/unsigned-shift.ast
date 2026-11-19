@@ -5,6 +5,9 @@ ScriptFile
     Block
       Assign =
         Ident x
-        Expr.Error
-      ExprStmt
-        Expr.Error
+        Binary >>>
+          Ident a
+          Int 1
+      Assign >>>=
+        Ident x
+        Int 1

@@ -25,13 +25,16 @@ import nextflow.config.ast.ConfigNode;
 import nextflow.config.control.ConfigParser;
 import nextflow.script.ast.ASTNodeMarker;
 import nextflow.test.TestUtils;
+import org.codehaus.groovy.ast.expr.BinaryExpression;
 import org.codehaus.groovy.ast.expr.ClosureExpression;
 import org.codehaus.groovy.ast.expr.ConstantExpression;
 import org.codehaus.groovy.ast.expr.GStringExpression;
 import org.codehaus.groovy.ast.expr.MethodCallExpression;
 import org.codehaus.groovy.ast.expr.PropertyExpression;
 import org.codehaus.groovy.ast.stmt.BlockStatement;
+import org.codehaus.groovy.ast.stmt.ExpressionStatement;
 import org.codehaus.groovy.syntax.SyntaxException;
+import org.codehaus.groovy.syntax.Types;
 import org.junit.jupiter.api.Test;
 
 import static nextflow.test.TestUtils.assertErrors;
@@ -124,7 +127,7 @@ class ConfigAstConverterTest {
         var args = (ClosureExpression) ((ConfigAssignNode) ast.getConfigStatements().get(0)).value;
         assertThat(args.getParameters()).isEmpty();
         var code = (BlockStatement) args.getCode();
-        var stmt = (org.codehaus.groovy.ast.stmt.ExpressionStatement) code.getStatements().get(0);
+        var stmt = (ExpressionStatement) code.getStatements().get(0);
         var gstring = (GStringExpression) stmt.getExpression();
         assertThat(gstring.getStrings()).extracting(ConstantExpression::getValue).containsExactly("--prefix ");
         assertThat(gstring.getValues().get(0)).isInstanceOf(PropertyExpression.class);
@@ -169,6 +172,25 @@ class ConfigAstConverterTest {
     }
 
     @Test
+    void convertUnsignedRightShift() {
+        var ast = parse("""
+            a = 8 >>> 1
+            b = { x -> x >>>= 1 }
+            """);
+        var a = (BinaryExpression) ((ConfigAssignNode) ast.getConfigStatements().get(0)).value;
+        assertThat(a.getOperation().getType()).isEqualTo(Types.RIGHT_SHIFT_UNSIGNED);
+        var b = (ClosureExpression) ((ConfigAssignNode) ast.getConfigStatements().get(1)).value;
+        var stmt = (ExpressionStatement) ((BlockStatement) b.getCode()).getStatements().get(0);
+        assertThat(((BinaryExpression) stmt.getExpression()).getOperation().getType()).isEqualTo(Types.RIGHT_SHIFT_UNSIGNED_EQUAL);
+    }
+
+    @Test
+    void reportDeepNesting() {
+        var errors = check("a = " + "[".repeat(100_000) + "]".repeat(100_000));
+        assertErrors(errors, tuple(1, 1, "file is nested too deeply"));
+    }
+
+    @Test
     void reportInvalidSyntax() {
         var errors = check("""
             process {
@@ -176,7 +198,7 @@ class ConfigAstConverterTest {
                 memory 8.GB
             }
             """);
-        assertErrors(errors, tuple(3, 5, "expected a config setting, found identifier 'memory'"));
+        assertErrors(errors, tuple(3, 5, "expected a config setting, found identifier 'memory' -- a setting is written 'name = value'"));
     }
 
     @Test
@@ -189,7 +211,7 @@ class ConfigAstConverterTest {
                 process.cpus = 4
             }
             """);
-        assertErrors(errors, tuple(1, 1, "expected a config setting, found 'if'"));
+        assertErrors(errors, tuple(1, 1, "expected a config setting, found 'if' -- config files have no variables or statements; use a closure for a dynamic setting"));
     }
 
     @Test
@@ -206,7 +228,7 @@ class ConfigAstConverterTest {
                 }
             }
             """);
-        assertErrors(errors, tuple(3, 9, "expected a config setting, found 'if'"));
+        assertErrors(errors, tuple(3, 9, "expected a config setting, found 'if' -- config files have no variables or statements; use a closure for a dynamic setting"));
     }
 
     @Test
@@ -218,7 +240,7 @@ class ConfigAstConverterTest {
             catch( Exception e ) {
             }
             """);
-        assertErrors(errors, tuple(1, 1, "expected a config setting, found 'try'"));
+        assertErrors(errors, tuple(1, 1, "expected a config setting, found 'try' -- config files have no variables or statements; use a closure for a dynamic setting"));
     }
 
     @Test
@@ -226,7 +248,7 @@ class ConfigAstConverterTest {
         var errors = check("""
             def trace_timestamp = new Date().format('yyyy-MM-dd_HH-mm-ss')
             """);
-        assertErrors(errors, tuple(1, 1, "expected a config setting, found 'def'"));
+        assertErrors(errors, tuple(1, 1, "expected a config setting, found 'def' -- config files have no variables or statements; use a closure for a dynamic setting"));
     }
 
     @Test
@@ -237,8 +259,8 @@ class ConfigAstConverterTest {
             def y = 2
             """);
         assertErrors(errors,
-            tuple(1, 1, "expected a config setting, found 'def'"),
-            tuple(3, 1, "expected a config setting, found 'def'"));
+            tuple(1, 1, "expected a config setting, found 'def' -- config files have no variables or statements; use a closure for a dynamic setting"),
+            tuple(3, 1, "expected a config setting, found 'def' -- config files have no variables or statements; use a closure for a dynamic setting"));
     }
 
     @Test
@@ -262,7 +284,7 @@ class ConfigAstConverterTest {
                 }
             }
             """);
-        assertErrors(errors, tuple(1, 9, "unclosed '{'"));
+        assertErrors(errors, tuple(1, 9, "unclosed '{' -- add the missing '}'"));
     }
 
     @Test
@@ -272,8 +294,8 @@ class ConfigAstConverterTest {
             params.x = [for: 1]
             """);
         assertErrors(errors,
-            tuple(1, 22, "'class' cannot be used as a name"),
-            tuple(2, 13, "'for' loops are not supported"));
+            tuple(1, 22, "'class' cannot be used as a name -- Nextflow reserves the keywords of Groovy: use another name"),
+            tuple(2, 13, "'for' loops are not supported -- iterate with a collection method, e.g. 'xs.each { x -> ... }'"));
     }
 
     @Test
@@ -281,13 +303,13 @@ class ConfigAstConverterTest {
         var errors = check("""
             params.x = 'a\\.b'
             """);
-        assertErrors(errors, tuple(1, 14, "invalid escape sequence '\\.'"));
+        assertErrors(errors, tuple(1, 14, "invalid escape sequence '\\.'" + ESCAPE_HINT));
 
         // an invalid escape in a gstring fragment after an interpolation
         errors = check("""
             params.x = "${params.y}/res\\q.txt"
             """);
-        assertErrors(errors, tuple(1, 28, "invalid escape sequence '\\q'"));
+        assertErrors(errors, tuple(1, 28, "invalid escape sequence '\\q'" + ESCAPE_HINT));
 
         // valid escapes and slashy strings should not be flagged
         errors = check("""
@@ -296,5 +318,7 @@ class ConfigAstConverterTest {
             """);
         assertThat(errors).isEmpty();
     }
+
+    private static final String ESCAPE_HINT = " -- valid escapes are \\b \\t \\n \\f \\r \\s \\\" \\' \\\\ \\$ \\uXXXX and octal \\0 to \\377; write a literal backslash as '\\\\'";
 
 }

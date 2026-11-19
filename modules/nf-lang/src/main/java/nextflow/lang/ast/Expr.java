@@ -1,5 +1,5 @@
 /*
- * Copyright 2026, Seqera Labs
+ * Copyright 2013-2026, Seqera Labs
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -161,6 +161,7 @@ public sealed interface Expr extends Arg {
         EQ("==", 8), NE("!=", 8), COMPARE("<=>", 8),
         LT("<", 9), LE("<=", 9), GT(">", 9), GE(">=", 9), IN("in", 9), NOT_IN("!in", 9),
         RANGE("..", 11), RANGE_EXCLUSIVE("..<", 11), LEFT_SHIFT("<<", 11), RIGHT_SHIFT(">>", 11),
+        UNSIGNED_RIGHT_SHIFT(">>>", 11),
         ADD("+", 12), SUB("-", 12),
         MUL("*", 13), DIV("/", 13), MOD("%", 13),
         POWER("**", 15);

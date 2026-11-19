@@ -1,5 +1,5 @@
 /*
- * Copyright 2026, Seqera Labs
+ * Copyright 2013-2026, Seqera Labs
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -1745,24 +1745,19 @@ public final class Parser {
     private Stmt exprOrAssign() {
         var start = start();
         var target = expr();
-        if (cur() == GT && adjacent(1, GT) && adjacent(2, GE)) {
-            var opSpan = new Span(starts[pos], ends[pos + 2]);
-            error(ErrorCode.E0009, opSpan, "unsupported operator '>>>='", null, UNSIGNED_SHIFT_HINT);
-            advance();
-            advance();
-            advance();
-            skipNls();
-            expr();
-            return new Stmt.ExprStmt(id(), spanFrom(start), new Expr.Error(id(), spanFrom(start)));
-        }
         var op = assignOp();
         if (op == null) {
             if ((target instanceof Expr.Ident || target instanceof Expr.Property) && commandArgAt(0))
                 target = commandCall(target);
             return new Stmt.ExprStmt(id(), spanFrom(start), target);
         }
+        // `>>=` and `>>>=` are lexed as adjacent '>' tokens followed by '>='
         if (op == Stmt.AssignOp.RIGHT_SHIFT)
             advance();
+        if (op == Stmt.AssignOp.UNSIGNED_RIGHT_SHIFT) {
+            advance();
+            advance();
+        }
         advance();
         skipNls();
         var value = expr();
@@ -2171,7 +2166,9 @@ public final class Parser {
             case CARET_ASSIGN -> Stmt.AssignOp.BIT_XOR;
             case SHL_ASSIGN -> Stmt.AssignOp.LEFT_SHIFT;
             case ELVIS_ASSIGN -> Stmt.AssignOp.ELVIS;
-            case GT -> adjacent(1, GE) ? Stmt.AssignOp.RIGHT_SHIFT : null;
+            case GT -> adjacent(1, GE) ? Stmt.AssignOp.RIGHT_SHIFT
+                : adjacent(1, GT) && adjacent(2, GE) ? Stmt.AssignOp.UNSIGNED_RIGHT_SHIFT
+                : null;
             default -> null;
         };
     }
@@ -2189,7 +2186,6 @@ public final class Parser {
     }
 
     private static final int POWER_LEVEL = Expr.BinaryOp.POWER.precedence;
-    private static final String UNSIGNED_SHIFT_HINT = "unsigned right shift is not supported: use '>>'";
 
     /**
      * The Pratt loop: extend {@code left} with infix operators of level
@@ -2211,13 +2207,8 @@ public final class Parser {
                     advance();
                 skipNls();
                 var right = binary(level + 1);
-                if (shift == 3) {
-                    error(ErrorCode.E0009, opSpan, "unsupported operator '>>>'", null, UNSIGNED_SHIFT_HINT);
-                    left = new Expr.Error(id(), spanFrom(start));
-                }
-                else {
-                    left = new Expr.Binary(id(), spanFrom(start), Expr.BinaryOp.RIGHT_SHIFT, left, right);
-                }
+                var op = shift == 3 ? Expr.BinaryOp.UNSIGNED_RIGHT_SHIFT : Expr.BinaryOp.RIGHT_SHIFT;
+                left = new Expr.Binary(id(), spanFrom(start), op, left, right);
                 checkChained(level, opSpan);
                 continue;
             }
@@ -2719,7 +2710,8 @@ public final class Parser {
         var span = curSpan();
         advance();
         var digits = text.substring(span.start(), span.end()).replace("_", "");
-        if ("fFdDgG".indexOf(digits.charAt(digits.length() - 1)) >= 0)
+        var suffix = digits.charAt(digits.length() - 1);
+        if ("fFdDgG".indexOf(suffix) >= 0)
             digits = digits.substring(0, digits.length() - 1);
         double value = 0;
         try {
@@ -2729,10 +2721,11 @@ public final class Parser {
             // malformed: already reported by the lexer
             return new Expr.FloatLit(id(), span, 0);
         }
+        // only a float or double literal has a range: a decimal literal without suffix is a BigDecimal
         var mantissa = digits.split("[eE]")[0];
-        if (Double.isInfinite(value) || (value == 0 && mantissa.chars().anyMatch(c -> c >= '1' && c <= '9'))) {
-            error(ErrorCode.E0008, span, "float literal is out of range", Double.isInfinite(value) ? "too large" : "too small",
-                "a Float is an IEEE 754 double");
+        var bounded = "fFdD".indexOf(suffix) >= 0;
+        if (bounded && (Double.isInfinite(value) || (value == 0 && mantissa.chars().anyMatch(c -> c >= '1' && c <= '9')))) {
+            error(ErrorCode.E0008, span, "float literal is out of range", Double.isInfinite(value) ? "too large" : "too small", null);
             value = 0;
         }
         return new Expr.FloatLit(id(), span, value);
@@ -3025,7 +3018,7 @@ public final class Parser {
         if (!kinds[i].isName())
             return false;
         return switch (kinds[i + 1]) {
-            case COMMA, ARROW, COLON, IDENT, DOT, LT, LBRACKET, NL -> scanClosureParams(i);
+            case COMMA, ARROW, COLON, IDENT, DOT, LT, LBRACKET, NL, ASSIGN -> scanClosureParams(i);
             default -> false;
         };
     }
@@ -3371,11 +3364,11 @@ public final class Parser {
             return new ConfigStmt.Assign(id(), spanFrom(start), path, value);
         }
         String hint;
-        if (cur().isKeyword() && (peek(1) == ASSIGN || peek(1) == DOT || peek(1) == LBRACE))
-            hint = configNameHint();
-        else if (cur() == DEF || cur() == IF || cur() == TRY)
+        if (cur() == DEF || cur() == IF || cur() == TRY)
             hint = "config files have no variables or statements; use a closure for a dynamic setting";
-        else if (atConfigName() && canStartExpr(peek(1)))
+        else if (cur().isKeyword() && (peek(1) == ASSIGN || peek(1) == DOT || peek(1) == LBRACE))
+            hint = configNameHint();
+        else if (atConfigName() && (canStartExpr(peek(1)) || peek(1) == EQ))
             hint = "a setting is written 'name = value'";
         else
             hint = null;

@@ -36,3 +36,12 @@ ConfigFile
           Int 15
         Int 1000
       Int 10
+  Assign process.ext.f
+    Closure
+      Param n
+        Int 1
+      Param m
+      ExprStmt
+        Binary >>>
+          Ident n
+          Ident m

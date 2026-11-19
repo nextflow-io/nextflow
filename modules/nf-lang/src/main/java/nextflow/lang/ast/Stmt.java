@@ -1,5 +1,5 @@
 /*
- * Copyright 2026, Seqera Labs
+ * Copyright 2013-2026, Seqera Labs
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -127,6 +127,7 @@ public sealed interface Stmt extends Node {
         DIV("/=", Expr.BinaryOp.DIV), MOD("%=", Expr.BinaryOp.MOD), POWER("**=", Expr.BinaryOp.POWER),
         BIT_AND("&=", Expr.BinaryOp.BIT_AND), BIT_OR("|=", Expr.BinaryOp.BIT_OR), BIT_XOR("^=", Expr.BinaryOp.BIT_XOR),
         LEFT_SHIFT("<<=", Expr.BinaryOp.LEFT_SHIFT), RIGHT_SHIFT(">>=", Expr.BinaryOp.RIGHT_SHIFT),
+        UNSIGNED_RIGHT_SHIFT(">>>=", Expr.BinaryOp.UNSIGNED_RIGHT_SHIFT),
         ELVIS("?=", Expr.BinaryOp.ELVIS);
 
         public final String text;

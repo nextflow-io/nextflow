@@ -128,6 +128,17 @@ public class ConfigAstConverter {
     public ModuleNode buildAST(String sourceText) {
         source = new SourceFile(sourceUnit.getName(), sourceText);
         text = sourceText;
+        try {
+            return buildAST();
+        }
+        catch( StackOverflowError e ) {
+            var errors = sourceUnit.getErrorCollector();
+            errors.addErrorAndContinue(new SyntaxErrorMessage(new SyntaxException("file is nested too deeply", 1, 1), sourceUnit));
+            throw new MultipleCompilationErrorsException(errors);
+        }
+    }
+
+    private ModuleNode buildAST() {
         tokens = Lexer.lex(source, false);
         var result = Parser.parseConfig(tokens);
 
@@ -138,7 +149,8 @@ public class ConfigAstConverter {
                 continue;
             errorCount++;
             var span = d.span();
-            var se = new SyntaxException(d.message(), line(span.start()), column(span.start()), line(span.end()), column(span.end()));
+            var message = d.hint() != null ? d.message() + " -- " + d.hint() : d.message();
+            var se = new SyntaxException(message, line(span.start()), column(span.start()), line(span.end()), column(span.end()));
             errors.addErrorAndContinue(new SyntaxErrorMessage(se, sourceUnit));
         }
         if( errorCount > 0 )
@@ -726,7 +738,7 @@ public class ConfigAstConverter {
     private ClassNode type(TypeRef type, boolean allowProxy) {
         var named = (TypeRef.Named) type;
         var name = named.name().text();
-        if( GroovyPrimitives.contains(name) && named.args().isEmpty() ) {
+        if( isPrimitive(name) && named.args().isEmpty() ) {
             var classNode = ClassHelper.make(name).getPlainNodeReference(false);
             return ast( classNode, named.name().span() );
         }
@@ -757,13 +769,11 @@ public class ConfigAstConverter {
             .toArray(GenericsType[]::new);
     }
 
-    private static class GroovyPrimitives {
-        static boolean contains(String name) {
-            return switch( name ) {
-                case "boolean", "char", "byte", "short", "int", "long", "float", "double" -> true;
-                default -> false;
-            };
-        }
+    private static boolean isPrimitive(String name) {
+        return switch( name ) {
+            case "boolean", "char", "byte", "short", "int", "long", "float", "double" -> true;
+            default -> false;
+        };
     }
 
     /// HELPERS
