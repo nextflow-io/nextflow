@@ -30,6 +30,14 @@ sourceSets {
         resources.srcDirs = ['src/testPlugin/resources']
         compileClasspath += main.output + main.compileClasspath
     }
+    // differential test oracle for nf-lang (see CorpusDump)
+    oracle {
+        java.srcDirs = []
+        groovy.srcDirs = ['src/oracle/groovy']
+        resources.srcDirs = []
+        compileClasspath += main.output + main.compileClasspath
+        runtimeClasspath += main.output + main.runtimeClasspath
+    }
 }
 
 dependencies {
@@ -109,4 +117,18 @@ test {
 // maxHeapSize for every subproject in the root build.gradle, at the same values.
 tasks.withType(GroovyCompile).configureEach {
     groovyOptions.forkOptions.memoryMaximumSize = '2048m'
+}
+
+// Dump parser, lint, formatter and codegen outputs for a corpus of Nextflow projects.
+// Usage: ./gradlew :nextflow:corpusDump -Pout=<dir> [-Pcorpus=<dir>,<dir>,...]
+tasks.register('corpusDump', JavaExec) {
+    group = 'verification'
+    description = 'Dump parser, lint, formatter and codegen outputs for a corpus of Nextflow projects'
+    classpath = sourceSets.oracle.runtimeClasspath
+    mainClass = 'nextflow.oracle.CorpusDump'
+    maxHeapSize = '8g'
+    workingDir = gradle.startParameter.currentDir
+    def out = project.findProperty('out') ?: layout.buildDirectory.dir('corpus-dump').get().asFile.path
+    def corpus = project.findProperty('corpus')?.toString()?.tokenize(',') ?: []
+    args = [out.toString()] + corpus
 }

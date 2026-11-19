@@ -103,7 +103,7 @@ public class ScriptCompiler {
         this.projectDir = projectDir;
     }
 
-    private static CompilerConfiguration getConfig(boolean debug, Path targetDirectory) {
+    public static CompilerConfiguration getConfig(boolean debug, Path targetDirectory) {
         var config = new CompilerConfiguration();
         config.setScriptBaseClass(BASE_CLASS_NAME);
         config.setPluginFactory(new ScriptParserPluginFactory());

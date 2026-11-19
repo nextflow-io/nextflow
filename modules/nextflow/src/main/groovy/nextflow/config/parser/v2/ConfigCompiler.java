@@ -74,13 +74,17 @@ public class ConfigCompiler {
     private SourceUnit sourceUnit;
 
     public ConfigCompiler(boolean renderClosureAsString, boolean stripSecrets) {
-        this.config = getConfig();
+        this(getConfig(), renderClosureAsString, stripSecrets);
+    }
+
+    public ConfigCompiler(CompilerConfiguration config, boolean renderClosureAsString, boolean stripSecrets) {
+        this.config = config;
         this.loader = new GroovyClassLoader(new GroovyClassLoader(), config);
         this.renderClosureAsString = renderClosureAsString;
         this.stripSecrets = stripSecrets;
     }
 
-    private static CompilerConfiguration getConfig() {
+    public static CompilerConfiguration getConfig() {
         var importCustomizer = new ImportCustomizer();
         for ( var name : DEFAULT_IMPORT_NAMES )
             importCustomizer.addImports(name);
