@@ -20,7 +20,8 @@ Compare two dump trees produced by CorpusDump, per category.
 
   diff.py <expected-dir> <actual-dir> [options]
 
-Exits with status 1 if any compared category differs.
+Exits with status 1 if any compared category differs. Warns if the
+dumps were made from different corpus commits (corpus.txt).
 """
 
 import argparse
@@ -33,6 +34,75 @@ CATEGORIES = ['syntax', 'ast', 'lint', 'format', 'groovy']
 
 # position column of syntax and lint dumps, e.g. `12:5-12:20` or `12:5+4`
 POSITION = re.compile(r'^(\d+:\d+)[-+][\d:]+$')
+
+OPEN = '{[(<'
+CLOSE = '}])>'
+
+
+def strip_metadata(line, keys):
+    """
+    Remove node metadata entries (` {KEY=value, ...}` in ast/groovy dumps)
+    whose key is in `keys` ('*' matches any key).
+    """
+    if ' {' not in line:
+        return line
+    out = []
+    i = 0
+    quoted = False
+    while i < len(line):
+        c = line[i]
+        if quoted:
+            out.append(c)
+            if c == '\\':
+                out.append(line[i + 1])
+                i += 1
+            elif c == '"':
+                quoted = False
+        elif c == '"':
+            quoted = True
+            out.append(c)
+        elif line.startswith(' {', i):
+            end, entries = split_group(line, i + 2)
+            kept = [e for e in entries if '*' not in keys and e.split('=', 1)[0] not in keys]
+            if kept:
+                out.append(' {' + ', '.join(kept) + '}')
+            i = end
+        else:
+            out.append(c)
+        i += 1
+    return ''.join(out)
+
+
+def split_group(line, i):
+    """
+    Split the entries of a `{...}` group starting at index `i` (after the
+    brace). Return the index of the closing brace and the entries.
+    """
+    entries = []
+    start = i
+    depth = 0
+    quoted = False
+    while i < len(line):
+        c = line[i]
+        if quoted:
+            if c == '\\':
+                i += 1
+            elif c == '"':
+                quoted = False
+        elif c == '"':
+            quoted = True
+        elif c in OPEN:
+            depth += 1
+        elif c in CLOSE:
+            if depth == 0:
+                break
+            depth -= 1
+        elif depth == 0 and line.startswith(', ', i):
+            entries.append(line[start:i])
+            start = i + 2
+        i += 1
+    entries.append(line[start:i])
+    return i, entries
 
 
 def normalize(category, text, args):
@@ -60,6 +130,10 @@ def normalize(category, text, args):
             lines.append('\t'.join(cols))
         if args.sort:
             lines.sort()
+    if args.ignore_meta and category in ('ast', 'groovy'):
+        lines = [strip_metadata(l, args.ignore_meta) for l in lines]
+    for regex in args.strip:
+        lines = [regex.sub('', l) for l in lines]
     if args.drop:
         lines = [l for l in lines if not any(r.search(l) for r in args.drop)]
     return lines
@@ -133,12 +207,22 @@ def main():
                         help='syntax: ignore non-syntax error messages (e.g. parser exceptions)')
     parser.add_argument('--sort', action='store_true',
                         help='syntax/lint: ignore the order of diagnostics')
+    parser.add_argument('--ignore-meta', metavar='KEYS',
+                        help='ast/groovy: ignore node metadata with these comma-separated keys (* for all)')
+    parser.add_argument('--strip', action='append', default=[], type=re.compile, metavar='REGEX',
+                        help='remove text matching REGEX from each line before comparing (can be repeated)')
     parser.add_argument('--drop', action='append', default=[], type=re.compile, metavar='REGEX',
                         help='ignore lines matching REGEX (can be repeated)')
     parser.add_argument('--max', type=int, default=20, help='max files to list per category (default: 20)')
     parser.add_argument('-v', '--verbose', action='store_true', help='show a unified diff for each listed file')
     parser.add_argument('--context', type=int, default=40, help='max diff lines per file with -v (default: 40)')
     args = parser.parse_args()
+    args.ignore_meta = set(args.ignore_meta.split(',')) if args.ignore_meta else set()
+
+    corpus = [read(os.path.join(d, 'corpus.txt')) if os.path.exists(os.path.join(d, 'corpus.txt')) else None
+              for d in (args.expected, args.actual)]
+    if corpus[0] != corpus[1]:
+        print('warning: corpus.txt differs, the dumps may be of different corpus versions')
 
     ok = True
     for category in args.categories.split(','):

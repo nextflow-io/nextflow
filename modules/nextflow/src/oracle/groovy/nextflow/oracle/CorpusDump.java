@@ -73,6 +73,9 @@ import org.slf4j.LoggerFactory;
  *   groovy/  the Groovy AST produced by the runtime compiler,
  *            right before Groovy's own semantic analysis
  *
+ * plus summary.txt (counts), files.txt, corpus.txt (the commit of
+ * each project) and timing.txt.
+ *
  * Output paths are {@code <out>/<category>/<project>/<relative path>}.
  * A file is written only when its category applies (e.g. no syntax
  * dump for a file without errors).
@@ -99,6 +102,8 @@ public class CorpusDump {
     private final List<String> timings = new ArrayList<>();
 
     private final List<String> fileList = new ArrayList<>();
+
+    private final List<String> corpus = new ArrayList<>();
 
     private Path project;
 
@@ -150,6 +155,7 @@ public class CorpusDump {
         this.project = project;
         this.projectName = project.getFileName().toString();
         System.err.println("Dumping " + project);
+        corpus.add(projectName + " " + gitRevision(project));
 
         var files = new ArrayList<Path>();
         PathUtils.visitFiles(
@@ -172,6 +178,30 @@ public class CorpusDump {
         dumpGroovy(files);
         var end = System.nanoTime();
         timings.add(String.format("%s files=%d lint=%.1fs groovy=%.1fs", projectName, files.size(), (lintTime - start) / 1e9, (end - lintTime) / 1e9));
+    }
+
+    /**
+     * Get the commit of a project, so that dumps of
+     * different corpus versions can be told apart.
+     */
+    private static String gitRevision(Path project) {
+        var head = git(project, "rev-parse", "HEAD");
+        if( head.isEmpty() )
+            return "unknown";
+        return git(project, "status", "--porcelain").isEmpty() ? head : head + " dirty";
+    }
+
+    private static String git(Path dir, String... args) {
+        var command = new ArrayList<String>(List.of("git", "-C", dir.toString()));
+        command.addAll(List.of(args));
+        try {
+            var process = new ProcessBuilder(command).redirectErrorStream(true).start();
+            var output = new String(process.getInputStream().readAllBytes()).trim();
+            return process.waitFor() == 0 ? output : "";
+        }
+        catch( IOException | InterruptedException e ) {
+            return "";
+        }
     }
 
     // -- syntax errors, AST, lint diagnostics, formatting
@@ -329,7 +359,7 @@ public class CorpusDump {
             var text = new StringBuilder();
             for( var comment : missing )
                 text.append(comment).append('\n');
-            write("format", file.resolveSibling(file.getFileName() + ".missing-comments"), text.toString());
+            write("format", sidecar(file, "missing-comments"), text.toString());
             count("format.files-missing-comments");
         }
     }
@@ -342,9 +372,13 @@ public class CorpusDump {
      * Nextflow-to-Groovy visitors have run.
      *
      * A script is compiled together with the modules that it
-     * includes. Each module is dumped the first time it is compiled
-     * successfully, whether as an entry or as an include, since the
-     * normalized output is the same either way.
+     * includes. Each module is dumped the first time it is compiled,
+     * whether as an entry or as an include, since the normalized
+     * output is the same either way.
+     *
+     * Sidecar files record the process and agent names resolved
+     * from the entry workflow ({@code .names}) and the errors of a
+     * failed compilation ({@code .failed}).
      */
     private void dumpGroovy(List<Path> files) throws IOException {
         var fileSet = new HashSet<URI>();
@@ -356,61 +390,64 @@ public class CorpusDump {
         for( var file : files ) {
             if( done.contains(file.toUri()) )
                 continue;
-            var hook = new ConversionHook();
+            var hook = new ConversionHook(file);
             try {
                 if( isScript(file) ) {
                     var config = ScriptCompiler.getConfig(false, null);
                     config.addCompilationCustomizers(hook);
-                    new ScriptCompiler(config, classLoader, project).compile(file.toFile());
+                    var result = new ScriptCompiler(config, classLoader, project).compile(file.toFile());
+                    var names = names(result);
+                    if( !names.isEmpty() )
+                        write("groovy", sidecar(file, "names"), names);
                 }
                 else {
                     var config = ConfigCompiler.getConfig();
                     config.addCompilationCustomizers(hook);
                     new ConfigCompiler(config, false, false).compile(Files.readString(file), file);
                 }
-                throw new IllegalStateException("Compilation did not stop at the end of the conversion phase");
-            }
-            catch( ConversionComplete e ) {
-                // expected
             }
             catch( CompilationFailedException e ) {
+                write("groovy", sidecar(file, "failed"), AstDumper.normalizeClassNames(e.getMessage()) + "\n");
                 count("groovy.failed");
-                continue;
             }
             catch( Throwable e ) {
-                write("groovy", file.resolveSibling(file.getFileName() + ".crash"), e.getClass().getName() + ": " + oneLine(e.getMessage()) + "\n");
+                write("groovy", sidecar(file, "crash"), e.getClass().getName() + ": " + oneLine(e.getMessage()) + "\n");
                 count("groovy.crashed");
-                continue;
             }
 
-            for( var source : hook.sources ) {
-                var uri = source.getSource().getURI();
-                if( uri == null )
-                    uri = file.toUri();
+            for( var entry : hook.dumps.entrySet() ) {
+                var uri = entry.getKey();
                 if( !fileSet.contains(uri) || !done.add(uri) )
                     continue;
-                write("groovy", Path.of(uri), AstDumper.dumpGroovy(source.getAST()));
+                write("groovy", Path.of(uri), entry.getValue());
                 count("groovy.files");
             }
         }
     }
 
-    private static class ConversionComplete extends RuntimeException {
-        ConversionComplete() {
-            super(null, null, false, false);
-        }
+    private static String names(ScriptCompiler.CompileResult result) {
+        var lines = new ArrayList<String>();
+        for( var name : result.processNames() )
+            lines.add("process\t" + name);
+        for( var name : result.agentNames() )
+            lines.add("agent\t" + name);
+        lines.sort(null);
+        return lines.isEmpty() ? "" : String.join("\n", lines) + "\n";
     }
 
     /**
-     * Capture the source units at the end of the conversion phase
-     * and abort the compilation.
+     * Dump the source units at the end of the conversion phase,
+     * before Groovy's own phases modify them.
      */
     private static class ConversionHook extends CompilationCustomizer implements CompilationUnitAware {
 
-        final List<SourceUnit> sources = new ArrayList<>();
+        final Map<URI,String> dumps = new LinkedHashMap<>();
 
-        ConversionHook() {
+        private final Path file;
+
+        ConversionHook(Path file) {
             super(CompilePhase.CONVERSION);
+            this.file = file;
         }
 
         @Override
@@ -422,13 +459,21 @@ public class CorpusDump {
             unit.setProgressCallback((context, phase) -> {
                 if( phase != Phases.CONVERSION || !(context instanceof CompilationUnit) )
                     return;
-                unit.iterator().forEachRemaining(sources::add);
-                throw new ConversionComplete();
+                // the conversion phase is repeated when a later phase queues
+                // new sources, so keep the first dump of each source
+                unit.iterator().forEachRemaining(source -> {
+                    var uri = source.getSource().getURI();
+                    dumps.computeIfAbsent(uri != null ? uri : file.toUri(), (key) -> AstDumper.dumpGroovy(source.getAST()));
+                });
             });
         }
     }
 
     // -- output
+
+    private static Path sidecar(Path file, String suffix) {
+        return file.resolveSibling(file.getFileName() + "." + suffix);
+    }
 
     private static boolean isScript(Path file) {
         return file.getFileName().toString().endsWith(".nf");
@@ -456,6 +501,7 @@ public class CorpusDump {
             summary.append(entry.getKey()).append(' ').append(entry.getValue()).append('\n');
         Files.writeString(outDir.resolve("summary.txt"), summary.toString());
         Files.writeString(outDir.resolve("files.txt"), String.join("\n", fileList) + "\n");
+        Files.writeString(outDir.resolve("corpus.txt"), String.join("\n", corpus) + "\n");
         Files.writeString(outDir.resolve("timing.txt"), String.join("\n", timings) + "\n");
         System.err.print(summary);
         System.err.println(String.join("\n", timings));

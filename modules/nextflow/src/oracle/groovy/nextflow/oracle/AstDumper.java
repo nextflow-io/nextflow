@@ -284,7 +284,7 @@ public class AstDumper {
     }
 
     private void field(FieldNode node) {
-        open(null, node, " name=" + node.getName() + " mods=" + node.getModifiers() + " type=" + type(node.getType()) + (node.isDynamicTyped() ? " dynamic" : ""));
+        open(null, node, " name=" + node.getName() + " mods=" + node.getModifiers() + " type=" + type(node.getType()) + originType(node.getType(), node.getOriginType()) + (node.isDynamicTyped() ? " dynamic" : ""));
         annotations(node);
         expr("init", node.getInitialExpression());
         close();
@@ -349,6 +349,7 @@ public class AstDumper {
     private void param(String label, Parameter node) {
         var desc = (node.getName() != null && !node.getName().isEmpty() ? " name=" + node.getName() : "")
             + " type=" + type(node.getType())
+            + originType(node.getType(), node.getOriginType())
             + (node.isDynamicTyped() ? " dynamic" : "")
             + (node.getModifiers() != 0 ? " mods=" + node.getModifiers() : "");
         open(label, node, desc);
@@ -526,7 +527,7 @@ public class AstDumper {
             : "";
 
         if( node instanceof BinaryExpression be ) {
-            open(label, node, " op=" + quote(be.getOperation().getText()) + desc);
+            open(label, node, " op=" + quote(be.getOperation().getText()) + desc + flags("safe", be.isSafe()));
             expr("left", be.getLeftExpression());
             expr("right", be.getRightExpression());
             close();
@@ -599,7 +600,9 @@ public class AstDumper {
         else if( node instanceof ClosureExpression ce ) {
             // includes LambdaExpression
             var params = ce.getParameters();
-            open(label, node, desc + (params == null ? " params=implicit" : " params=" + params.length));
+            // null is `{ -> ...}`, empty is an implicit `it` parameter (see Groovy's ClosureWriter)
+            var arity = params == null ? "none" : params.length == 0 ? "it" : String.valueOf(params.length);
+            open(label, node, desc + " params=" + arity);
             if( params != null ) {
                 for( var param : params )
                     param("param", param);
@@ -620,8 +623,8 @@ public class AstDumper {
         }
         else if( node instanceof VariableExpression ve ) {
             var accessed = ve.getAccessedVariable();
-            var target = accessed != null && accessed != ve ? " target=" + typeName(accessed) : "";
-            open(label, node, " name=" + ve.getName() + desc + (ve.isDynamicTyped() ? " dynamic" : "") + (ve.getModifiers() != 0 ? " mods=" + ve.getModifiers() : "") + target);
+            var target = accessed != null && accessed != ve ? " target=(" + value(accessed) + ")" : "";
+            open(label, node, " name=" + ve.getName() + desc + originType(ve.getType(), ve.getOriginType()) + (ve.isDynamicTyped() ? " dynamic" : "") + (ve.getModifiers() != 0 ? " mods=" + ve.getModifiers() : "") + target);
             close();
         }
         else if( node instanceof ClassExpression ce ) {
@@ -788,9 +791,9 @@ public class AstDumper {
         if( value instanceof ClassNode cn )
             return type(cn);
         if( value instanceof MethodNode mn )
-            return typeName(mn) + " " + mn.getName();
+            return methodRef(mn);
         if( value instanceof Variable v )
-            return typeName(v) + " " + v.getName();
+            return typeName(v) + " " + v.getName() + (v instanceof ASTNode n ? position(n) : "");
         if( value instanceof ASTNode n )
             return typeName(n) + position(n);
         if( value instanceof Groovydoc doc )
@@ -799,6 +802,8 @@ public class AstDumper {
             var items = new ArrayList<String>();
             for( var item : c )
                 items.add(value(item));
+            if( value instanceof Set )
+                items.sort(null);
             return items.toString();
         }
         if( value instanceof Map<?,?> m ) {
@@ -810,6 +815,22 @@ public class AstDumper {
         }
         var c = value.getClass();
         return c.isSynthetic() || c.getName().contains("$$") ? "<lambda>" : c.getSimpleName();
+    }
+
+    private String methodRef(MethodNode mn) {
+        var owner = mn.getDeclaringClass() != null ? className(mn.getDeclaringClass().getName()) + "." : "";
+        var params = new ArrayList<String>();
+        if( mn.getParameters() != null ) {
+            for( var param : mn.getParameters() )
+                params.add(className(param.getType().getName()));
+        }
+        return typeName(mn) + " " + owner + mn.getName() + "(" + String.join(", ", params) + ")" + position(mn);
+    }
+
+    private String originType(ClassNode type, ClassNode originType) {
+        if( originType == null || originType == type || (type != null && originType.getName().equals(type.getName())) )
+            return "";
+        return " originType=" + type(originType);
     }
 
     private String type(ClassNode cn) {
@@ -852,7 +873,11 @@ public class AstDumper {
     private String className(String name) {
         if( mainClassName != null && (name.equals(mainClassName) || name.startsWith(mainClassName + ".")) )
             name = "$SCRIPT" + name.substring(mainClassName.length());
-        return SCRIPT_CLASS_NAME.matcher(name).replaceAll("_nf_$1_HASH");
+        return normalizeClassNames(name);
+    }
+
+    static String normalizeClassNames(String s) {
+        return SCRIPT_CLASS_NAME.matcher(s).replaceAll("_nf_$1_HASH");
     }
 
     private static String constant(Object value) {
