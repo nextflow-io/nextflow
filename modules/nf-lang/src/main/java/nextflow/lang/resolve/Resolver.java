@@ -46,6 +46,8 @@ public final class Resolver {
 
     private final Predicate<String> runtimeClasses;
 
+    private final PluginFunctions plugins;
+
     private final Map<Module,Exports> exports = new IdentityHashMap<>();
 
     private final Map<Module,ScriptResolver> resolvers = new IdentityHashMap<>();
@@ -63,10 +65,22 @@ public final class Resolver {
      *     a class of the runtime, or null if the runtime classes are not known
      */
     public Resolver(Stdlib stdlib, ModuleGraph graph, Predicate<String> libClasses, Predicate<String> runtimeClasses) {
+        this(stdlib, graph, libClasses, runtimeClasses, PluginFunctions.NONE);
+    }
+
+    /**
+     * @param stdlib
+     * @param graph
+     * @param libClasses
+     * @param runtimeClasses
+     * @param plugins the functions of the plugins that scripts include
+     */
+    public Resolver(Stdlib stdlib, ModuleGraph graph, Predicate<String> libClasses, Predicate<String> runtimeClasses, PluginFunctions plugins) {
         this.stdlib = stdlib;
         this.graph = graph;
         this.libClasses = libClasses;
         this.runtimeClasses = runtimeClasses;
+        this.plugins = plugins;
     }
 
     public Stdlib stdlib() {
@@ -85,10 +99,14 @@ public final class Resolver {
         return runtimeClasses;
     }
 
+    PluginFunctions plugins() {
+        return plugins;
+    }
+
     /**
      * The resolver of a module, created on first use.
      *
-     * @param module a well-formed module
+     * @param module
      */
     public ScriptResolver resolver(Module module) {
         return resolvers.computeIfAbsent(module, m -> new ScriptResolver(this, m));

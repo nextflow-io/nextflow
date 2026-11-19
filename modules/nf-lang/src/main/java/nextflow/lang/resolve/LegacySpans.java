@@ -101,7 +101,8 @@ public final class LegacySpans {
         var start = skipTrivia(s.span().start() + 2, true);
         var end = skipTrivia(s.cond().span().end(), true);
         end = end < text.length() && text.charAt(end) == ')' ? end + 1 : s.cond().span().end();
-        return new Span(start, end);
+        // the condition may be missing because of a syntax error
+        return new Span(start, Math.max(start, end));
     }
 
     private int skipTrivia(int offset, boolean newlines) {

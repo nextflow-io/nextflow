@@ -19,13 +19,16 @@ import java.net.URI;
 import java.nio.file.Path;
 
 import nextflow.lang.ast.ScriptFile;
+import nextflow.lang.parse.Lexer;
 import nextflow.lang.parse.ParseResult;
+import nextflow.lang.parse.Parser;
 import nextflow.lang.parse.Tokens;
 import nextflow.lang.source.SourceFile;
 
 /**
  * A script of a program: its path, source, tokens and parse result.
- * Compared by identity.
+ * Immutable, and compared by identity: the results of an analysis are
+ * stored by the analysis, so the same module can be analyzed again.
  *
  * @author Ben Sherman <bentshermann@gmail.com>
  */
@@ -41,6 +44,19 @@ public final class Module {
         this.source = source;
         this.tokens = tokens;
         this.parse = parse;
+    }
+
+    /**
+     * Parse the text of a script. Safe to call from any thread.
+     *
+     * @param path the path of the script, which need not exist
+     * @param text
+     */
+    public static Module parse(Path path, String text) {
+        var normal = path.toAbsolutePath().normalize();
+        var source = new SourceFile(normal.toString(), text);
+        var tokens = Lexer.lex(source, true);
+        return new Module(normal, source, tokens, Parser.parseScript(tokens));
     }
 
     /** The absolute, normalized path. */

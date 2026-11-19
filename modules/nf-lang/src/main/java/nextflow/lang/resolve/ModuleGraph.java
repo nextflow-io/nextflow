@@ -29,9 +29,6 @@ import java.util.Map;
 import java.util.Set;
 
 import nextflow.lang.ast.Decl;
-import nextflow.lang.parse.Lexer;
-import nextflow.lang.parse.Parser;
-import nextflow.lang.source.SourceFile;
 
 /**
  * The scripts of a program: the scripts that are added, and the scripts
@@ -81,10 +78,28 @@ public final class ModuleGraph {
         var normal = normalize(path);
         var result = modules.get(normal);
         if( result == null ) {
-            result = parse(normal, text);
+            result = Module.parse(normal, text);
             modules.put(normal, result);
         }
         return addIncludes(result);
+    }
+
+    /**
+     * Add scripts that were parsed already, then parse the scripts that they
+     * include, unless they were added or parsed already.
+     *
+     * @param parsed scripts parsed with {@link Module#parse}
+     * @throws IllegalArgumentException if another script with the same path
+     *     was added or parsed already
+     */
+    public void add(Collection<Module> parsed) {
+        for( var module : parsed ) {
+            var existing = modules.putIfAbsent(module.path(), module);
+            if( existing != null && existing != module )
+                throw new IllegalArgumentException("Another script with the same path was added: " + module.path());
+        }
+        for( var module : parsed )
+            addIncludes(module);
     }
 
     private Module addIncludes(Module result) {
@@ -126,15 +141,9 @@ public final class ModuleGraph {
         }
         if( text == null )
             return null;
-        var result = parse(path, text);
+        var result = Module.parse(path, text);
         modules.put(path, result);
         return result;
-    }
-
-    private static Module parse(Path path, String text) {
-        var source = new SourceFile(path.toString(), text);
-        var tokens = Lexer.lex(source, true);
-        return new Module(path, source, tokens, Parser.parseScript(tokens));
     }
 
     /**

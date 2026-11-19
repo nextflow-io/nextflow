@@ -30,6 +30,7 @@ import nextflow.lang.resolve.CallArity;
 import nextflow.lang.resolve.LibIndex;
 import nextflow.lang.resolve.Module;
 import nextflow.lang.resolve.ModuleGraph;
+import nextflow.lang.resolve.PluginFunctions;
 import nextflow.lang.resolve.Resolution;
 import nextflow.lang.resolve.Resolver;
 import nextflow.lang.resolve.SourceLoader;
@@ -50,8 +51,23 @@ import nextflow.lang.types.Typing;
  * analysis.diagnostics(module);
  * </pre>
  *
+ * <p>The language server parses scripts itself, possibly in parallel, and
+ * analyzes them with a new analysis for each build:
+ *
+ * <pre>
+ * var module = Module.parse(path, text);   // thread-safe
+ * analysis.add(List.of(module, ...));     // parse missing includes through the loader
+ * analysis.analyze();
+ * </pre>
+ *
  * <p>Typed modules without errors are type-checked, after the modules they
- * include.
+ * include. A module with syntax errors is not checked: only its syntax errors
+ * are reported, but its names are resolved as far as possible, on demand
+ * (see {@link #resolution}), and the types of its expressions can be queried.
+ *
+ * <p>An analysis is not thread-safe. It does not change the modules, so the
+ * same modules analyzed again give the same results, in which nodes and
+ * declarations have the same ids.
  *
  * @author Ben Sherman <bentshermann@gmail.com>
  */
@@ -78,7 +94,18 @@ public final class ScriptAnalysis {
     }
 
     public ScriptAnalysis(Stdlib stdlib, SourceLoader loader, Path projectDir, LibIndex lib) {
-        this(stdlib, loader, projectDir, lib, null, false);
+        this(stdlib, loader, projectDir, lib, PluginFunctions.NONE);
+    }
+
+    /**
+     * @param stdlib
+     * @param loader
+     * @param projectDir
+     * @param lib the classes declared in {@code lib/}
+     * @param plugins the functions of the plugins that scripts include
+     */
+    public ScriptAnalysis(Stdlib stdlib, SourceLoader loader, Path projectDir, LibIndex lib, PluginFunctions plugins) {
+        this(stdlib, loader, projectDir, lib, null, false, plugins);
     }
 
     /**
@@ -96,6 +123,10 @@ public final class ScriptAnalysis {
      *     {@code lib/} may declare is an opaque class
      */
     public ScriptAnalysis(Stdlib stdlib, SourceLoader loader, Path projectDir, LibIndex lib, ClassResolver runtimeClasses, boolean includesLib) {
+        this(stdlib, loader, projectDir, lib, runtimeClasses, includesLib, PluginFunctions.NONE);
+    }
+
+    private ScriptAnalysis(Stdlib stdlib, SourceLoader loader, Path projectDir, LibIndex lib, ClassResolver runtimeClasses, boolean includesLib, PluginFunctions plugins) {
         Predicate<String> libClasses = lib::mayDeclareSimple;
         Predicate<String> classes = null;
         if( runtimeClasses != null && includesLib ) {
@@ -109,7 +140,7 @@ public final class ScriptAnalysis {
             classes = name -> runtimeClasses.resolveQualified(name) != null || lib.mayDeclare(name);
         }
         this.graph = new ModuleGraph(loader, projectDir);
-        this.resolver = new Resolver(stdlib, graph, libClasses, classes);
+        this.resolver = new Resolver(stdlib, graph, libClasses, classes, plugins);
         this.typeChecker = new TypeChecker(resolver);
     }
 
@@ -136,6 +167,20 @@ public final class ScriptAnalysis {
         if( analyzed )
             throw new IllegalStateException("Scripts cannot be added after the analysis");
         return graph.add(path, text);
+    }
+
+    /**
+     * Add scripts that were parsed already, then parse the scripts that they
+     * include and that were not added, through the loader.
+     *
+     * @param modules scripts parsed with {@link Module#parse}
+     * @throws IllegalArgumentException if another script with the same path
+     *     was added already
+     */
+    public void add(Collection<Module> modules) {
+        if( analyzed )
+            throw new IllegalStateException("Scripts cannot be added after the analysis");
+        graph.add(modules);
     }
 
     /** The modules, including the included modules, in the order in which they were parsed. */
@@ -199,13 +244,21 @@ public final class ScriptAnalysis {
     }
 
     /**
-     * The resolved names of a well-formed module, or null.
+     * The resolved names of a module. The names of a module with syntax
+     * errors are resolved on first use, as far as possible; their
+     * diagnostics are not reported.
      *
      * @param module
      */
     public Resolution resolution(Module module) {
         requireAnalyzed();
-        return module.isWellFormed() ? resolver.resolver(module).resolution() : null;
+        var result = resolver.resolver(module);
+        if( result.resolution() == null ) {
+            // only a module with syntax errors is not resolved by analyze()
+            result.resolve();
+            result.finish();
+        }
+        return result.resolution();
     }
 
     /**
@@ -219,15 +272,15 @@ public final class ScriptAnalysis {
     }
 
     /**
-     * The type of an expression of a well-formed module. The expressions of
-     * a module that was not type-checked have the types that can be computed
-     * without checking it.
+     * The type of an expression of a module. The expressions of a module
+     * that was not type-checked (an untyped module, or one with errors) have
+     * the types that can be computed without checking it.
      *
      * @param module
      * @param expr
      */
     public Type typeOf(Module module, Expr expr) {
-        requireAnalyzed();
+        resolution(module);
         return typeChecker.typeOf(module, expr);
     }
 

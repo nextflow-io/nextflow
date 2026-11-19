@@ -221,9 +221,15 @@ public final class ScriptResolver {
 
     private void resolveInclude(Decl.Include include) {
         var target = resolver.graph().target(module, include);
-        if( target instanceof IncludeTarget.Plugin ) {
-            for( var entry : include.names() )
-                includeTargets.put(entry, new Symbol.Unknown(nameOrAlias(entry)));
+        if( target instanceof IncludeTarget.Plugin plugin ) {
+            for( var entry : include.names() ) {
+                if( entry.name().isMissing() )
+                    continue;
+                var overloads = resolver.plugins().lookup(module, plugin.id(), entry.name().text());
+                includeTargets.put(entry, overloads.isEmpty()
+                    ? new Symbol.Unknown(nameOrAlias(entry))
+                    : Symbol.Builtin.methods(nameOrAlias(entry), overloads));
+            }
             return;
         }
         if( target instanceof IncludeTarget.Invalid invalid ) {
@@ -1473,6 +1479,9 @@ public final class ScriptResolver {
             return !tl.isType();
         if( symbol instanceof Symbol.PipelinePart pp )
             return pp.isWorkflow();
+        // a plugin function
+        if( symbol instanceof Symbol.Builtin b )
+            return !b.methods().isEmpty();
         return symbol instanceof Symbol.Unknown;
     }
 

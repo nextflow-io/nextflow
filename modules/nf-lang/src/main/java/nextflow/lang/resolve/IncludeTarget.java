@@ -27,7 +27,7 @@ public sealed interface IncludeTarget {
     /** A script, which may not exist. */
     record Script(URI uri) implements IncludeTarget {}
 
-    /** {@code plugin/<id>}: the functions of a plugin, which are not resolved. */
+    /** {@code plugin/<id>}: the functions of a plugin, see {@link PluginFunctions}. */
     record Plugin(String id) implements IncludeTarget {}
 
     /** A source that cannot be resolved, such as a malformed remote module reference. */

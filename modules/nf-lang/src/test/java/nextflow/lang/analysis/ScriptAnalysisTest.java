@@ -18,12 +18,18 @@ package nextflow.lang.analysis;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 
+import nextflow.lang.ast.Expr;
+import nextflow.lang.ast.Node;
+import nextflow.lang.ast.Nodes;
 import nextflow.lang.diag.Diagnostic;
 import nextflow.lang.diag.ErrorCode;
 import nextflow.lang.diag.Severity;
 import nextflow.lang.resolve.FileSourceLoader;
+import nextflow.lang.resolve.Module;
+import nextflow.lang.resolve.Symbol;
 import nextflow.lang.types.Stdlib;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -69,13 +75,145 @@ class ScriptAnalysisTest {
     }
 
     @Test
-    void doNotResolveScriptWithSyntaxErrors() throws IOException {
-        var main = file("main.nf", "workflow { println x ; foo( }\n");
+    void resolveScriptWithSyntaxErrorsOnDemand() throws IOException {
+        var main = file("main.nf", """
+            nextflow.enable.types = true
+            workflow {
+                def s: String = 'hello'
+                println s.length()
+                println y
+                foo(
+            }
+            """);
         var analysis = analysis();
         var module = analysis.add(main);
         analysis.analyze();
-        assertThat(analysis.resolution(module)).isNull();
-        assertThat(analysis.diagnostics(module)).isNotEmpty().allMatch(d -> d.code().name().startsWith("E01") || d.code().name().startsWith("E00"));
+        assertThat(module.isWellFormed()).isFalse();
+        // only the syntax errors are reported, not the undefined `y`;
+        // the types of variables are the declared types, as the module is not checked
+        assertThat(analysis.diagnostics(module)).isNotEmpty().allMatch(module.parse()::isSyntaxError);
+        assertThat(analysis.analysisDiagnostics(module)).isEmpty();
+        assertThat(analysis.typing(module)).isNull();
+
+        var resolution = analysis.resolution(module);
+        assertThat(resolution).isNotNull();
+        var s = find(module, Expr.Ident.class, "s");
+        assertThat(resolution.refs().get(s)).isInstanceOf(Symbol.Local.class);
+        var length = find(module, Expr.Call.class, "length");
+        assertThat(analysis.typeOf(module, length).display()).isEqualTo("Integer");
+        assertThat(analysis.typeOf(module, s).display()).isEqualTo("String");
+    }
+
+    @Test
+    void reportIncludeOfScriptWithSyntaxErrors() throws IOException {
+        var main = file("main.nf", "include { A } from './a'\nworkflow { A() }\n");
+        file("a.nf", "workflow A { foo( }\n");
+        var analysis = analysis();
+        var module = analysis.add(main);
+        analysis.analyze();
+        assertThat(codes(analysis.diagnostics(module))).containsExactly("E0202", "E0220");
+        assertThat(analysis.resolution(analysis.module(root.resolve("a.nf")))).isNotNull();
+    }
+
+    @Test
+    void analyzeParsedScripts() throws IOException {
+        // the text given to the analysis is not the text on disk
+        file("main.nf", "workflow { }\n");
+        file("a.nf", "workflow A { }\n");
+        file("b.nf", "workflow B { }\n");
+        var main = Module.parse(root.resolve("main.nf"), "include { A } from './a'\nworkflow { A() }\n");
+        var a = Module.parse(root.resolve("sub/../a.nf"), "include { B } from './b'\nworkflow A { B() }\n");
+        var analysis = analysis();
+        analysis.add(List.of(main, a));
+        // b.nf is loaded through the loader
+        assertThat(analysis.modules()).extracting(m -> root.relativize(m.path()).toString())
+            .containsExactly("main.nf", "a.nf", "b.nf");
+        assertThat(analysis.module(root.resolve("main.nf"))).isSameAs(main);
+        assertThat(analysis.module(root.resolve("a.nf"))).isSameAs(a);
+        analysis.analyze();
+        for( var module : analysis.modules() )
+            assertThat(analysis.diagnostics(module)).isEmpty();
+        assertThatThrownBy(() -> analysis().add(List.of(main, Module.parse(main.path(), "")))).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void reanalyzeParsedScripts() throws IOException {
+        var main = Module.parse(root.resolve("main.nf"), """
+            nextflow.enable.types = true
+            include { HELLO ; greet } from './hello'
+            workflow {
+                ch = channel.of('a', 'b').map { s -> greet(s) }
+                HELLO(ch)
+                println undefined
+            }
+            """);
+        var hello = Module.parse(root.resolve("hello.nf"), """
+            nextflow.enable.types = true
+            def greet(name: String) -> String {
+                return "Hello ${name}!"
+            }
+            process HELLO {
+                input:
+                msg: String
+                output:
+                result: String = msg.toUpperCase()
+                exec:
+                println msg
+            }
+            """);
+        var broken = Module.parse(root.resolve("broken.nf"), "workflow { def x = 1 ; println x.\n");
+        var modules = List.of(main, hello, broken);
+        var first = fingerprint(modules);
+        assertThat(first).anyMatch(line -> line.contains("E0220"));
+        assertThat(first).anyMatch(line -> line.contains("TopLevel greet"));
+        assertThat(fingerprint(modules)).isEqualTo(first);
+    }
+
+    /**
+     * The results of a new analysis of the given modules, with each symbol
+     * described by the ids of its nodes rather than its identity.
+     */
+    private List<String> fingerprint(List<Module> modules) {
+        var analysis = analysis();
+        analysis.add(modules);
+        analysis.analyze();
+        var result = new ArrayList<String>();
+        for( var module : modules ) {
+            for( var d : analysis.diagnostics(module) )
+                result.add(module + ": " + d.code() + " " + d.span() + " " + d.message());
+            var resolution = analysis.resolution(module);
+            Nodes.walk(module.root(), node -> {
+                var ref = resolution.refs().get(node);
+                if( ref != null )
+                    result.add(node.id() + " ref " + describe(ref));
+                var decl = resolution.decls().get(node);
+                if( decl != null )
+                    result.add(node.id() + " decl " + describe(decl));
+                if( node instanceof Expr expr )
+                    result.add(node.id() + " type " + analysis.typeOf(module, expr).display());
+                return true;
+            });
+        }
+        return result;
+    }
+
+    private static String describe(Symbol symbol) {
+        if( symbol instanceof Symbol.Local l )
+            return "Local " + l.name() + " " + l.binder().id();
+        if( symbol instanceof Symbol.TopLevel tl )
+            return "TopLevel " + tl.name() + " " + tl.module() + " " + tl.decl().id();
+        return symbol.toString();
+    }
+
+    private static <T extends Node> T find(Module module, Class<T> type, String name) {
+        var result = new ArrayList<T>();
+        Nodes.walk(module.root(), node -> {
+            if( type.isInstance(node) && (node instanceof Expr.Ident i && i.name().equals(name) || node instanceof Expr.Call c && c.name().text().equals(name)) )
+                result.add(type.cast(node));
+            return true;
+        });
+        assertThat(result).isNotEmpty();
+        return result.get(0);
     }
 
     @Test

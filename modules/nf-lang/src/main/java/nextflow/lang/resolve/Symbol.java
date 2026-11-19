@@ -134,7 +134,8 @@ public sealed interface Symbol {
     /**
      * A name of the standard library: a constant or namespace (property),
      * the overloads of a function, operator or directive (methods), or a
-     * type.
+     * type. A function included from a plugin is a built-in function, if
+     * its overloads are known (see {@link PluginFunctions}).
      */
     record Builtin(String name, PropertyDecl property, List<MethodDecl> methods, TypeDecl type) implements Symbol {
 
@@ -165,8 +166,8 @@ public sealed interface Symbol {
     }
 
     /**
-     * A name whose meaning is not known: a function included from a plugin,
-     * which is not resolved.
+     * A name whose meaning is not known: a function included from a plugin
+     * whose overloads are not known (see {@link PluginFunctions}).
      */
     record Unknown(String name) implements Symbol {}
 }
