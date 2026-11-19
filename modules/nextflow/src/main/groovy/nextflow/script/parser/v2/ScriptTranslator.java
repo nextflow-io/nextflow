@@ -46,6 +46,7 @@ import nextflow.lang.ast.TypeRef;
 import nextflow.lang.resolve.Module;
 import nextflow.lang.resolve.Symbol;
 import nextflow.lang.source.Span;
+import nextflow.lang.types.Stdlib;
 import nextflow.lang.types.Type;
 import nextflow.lang.types.TypeDecl;
 import nextflow.script.dsl.Nullable;
@@ -1151,8 +1152,9 @@ public class ScriptTranslator extends GroovyTranslator {
         if( type instanceof Type.ClassType ct ) {
             var decl = ct.decl();
             var c = decl.javaClass();
-            if( c != null && STANDARD_CLASSES.containsKey(c) )
-                return ClassHelper.make(STANDARD_CLASSES.get(c));
+            // a standard type stands for a Java class
+            if( c != null && Stdlib.canonicalClass(c) != c )
+                return classNode(Stdlib.standard().decl(Stdlib.canonicalClass(c)));
             return classNode(decl);
         }
         if( type instanceof Type.RecordType )
@@ -1163,22 +1165,6 @@ public class ScriptTranslator extends GroovyTranslator {
             return ClassHelper.CLOSURE_TYPE;
         return null;
     }
-
-    // the classes that the standard types of the type checker stand for
-    private static final Map<Class<?>,Class<?>> STANDARD_CLASSES = Map.ofEntries(
-        Map.entry(nextflow.script.types.shim.Bag.class, nextflow.script.types.Bag.class),
-        Map.entry(nextflow.script.types.shim.Duration.class, nextflow.script.types.Duration.class),
-        Map.entry(nextflow.script.types.shim.Float.class, Float.class),
-        Map.entry(nextflow.script.types.shim.Integer.class, Integer.class),
-        Map.entry(nextflow.script.types.shim.Iterable.class, Iterable.class),
-        Map.entry(nextflow.script.types.shim.List.class, List.class),
-        Map.entry(nextflow.script.types.shim.Map.class, Map.class),
-        Map.entry(nextflow.script.types.shim.Map.Entry.class, Map.Entry.class),
-        Map.entry(nextflow.script.types.shim.MemoryUnit.class, nextflow.script.types.MemoryUnit.class),
-        Map.entry(nextflow.script.types.shim.Path.class, java.nio.file.Path.class),
-        Map.entry(nextflow.script.types.shim.Set.class, Set.class),
-        Map.entry(nextflow.script.types.shim.String.class, String.class)
-    );
 
     /**
      * Lower the unstaging directives in an output: {@code env(name)},

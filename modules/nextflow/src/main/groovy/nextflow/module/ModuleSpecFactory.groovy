@@ -22,18 +22,22 @@ import java.nio.file.Path
 import groovy.transform.CompileStatic
 import groovy.util.logging.Slf4j
 import nextflow.exception.AbortOperationException
-import nextflow.script.ast.ProcessNode
-import nextflow.script.ast.ProcessNodeV1
-import nextflow.script.ast.ProcessNodeV2
-import nextflow.script.ast.ScriptNode
-import nextflow.script.ast.WorkflowNode
-import nextflow.script.control.ScriptParser
-import nextflow.script.control.SeverityAware
+import nextflow.lang.analysis.ScriptAnalysis
+import nextflow.lang.ast.Decl
+import nextflow.lang.ast.Expr
+import nextflow.lang.ast.ScriptFile
+import nextflow.lang.ast.Section
+import nextflow.lang.diag.Diagnostic
+import nextflow.lang.parse.Lexer
+import nextflow.lang.parse.Parser
+import nextflow.lang.resolve.FileSourceLoader
 import nextflow.lang.resolve.IncludePaths
+import nextflow.lang.resolve.Module
+import nextflow.lang.source.SourceFile
+import nextflow.lang.types.Stdlib
 import org.yaml.snakeyaml.Yaml
 
 import static nextflow.module.ModuleSpec.ModuleParam
-import static nextflow.script.ast.ASTUtils.asBlockStatements
 
 /**
  * Factory methods for module specs.
@@ -89,9 +93,10 @@ class ModuleSpecFactory {
      */
     static ModuleSpec fromScript(Map opts = [:], Path path, ModuleSpec oldSpec) {
         // parse process or workflow definition from script
-        final scriptNode = parseScript(path)
-        final processes = scriptNode.getProcesses()
-        final workflows = scriptNode.getWorkflows().findAll { WorkflowNode w -> !w.isEntry() }
+        final script = analyzeScript(path)
+        final decls = script.module.root().decls()
+        final processes = decls.findAll { it instanceof Decl.Process } as List<Decl.Process>
+        final workflows = decls.findAll { it instanceof Decl.Workflow } as List<Decl.Workflow>
 
         if( processes.size() + workflows.size() != 1 )
             throw new AbortOperationException("Module script should define a single process or workflow: ${path}")
@@ -114,22 +119,22 @@ class ModuleSpecFactory {
 
         // infer remaining properties from module script
         return kind == ModuleSpec.KIND_PROCESS
-            ? fromProcessScript(opts, oldSpec, spec, processes[0])
-            : fromWorkflowScript(opts, oldSpec, spec, workflows[0])
+            ? fromProcessScript(opts, oldSpec, spec, script, processes[0])
+            : fromWorkflowScript(opts, oldSpec, spec, script, workflows[0])
     }
 
-    private static ModuleSpec fromProcessScript(Map opts, ModuleSpec oldSpec, ModuleSpec spec, ProcessNode process) {
-        spec.name = opts.name ?: "${opts.namespace}/${process.name.toLowerCase()}"
+    private static ModuleSpec fromProcessScript(Map opts, ModuleSpec oldSpec, ModuleSpec spec, AnalyzedScript script, Decl.Process process) {
+        spec.name = opts.name ?: "${opts.namespace}/${process.name().text().toLowerCase()}"
         spec.tools = oldSpec.tools
 
-        if( process instanceof ProcessNodeV1 ) {
+        if( !isTyped(script.module.root(), process) ) {
             final visitor = new ModuleSpecVisitorV1(oldSpec)
             spec.inputs = visitor.visitInputs(process)
             spec.outputs = visitor.visitOutputs(process)
             spec.topics = visitor.visitTopics(process)
         }
-        else if( process instanceof ProcessNodeV2 ) {
-            final visitor = new ModuleSpecVisitorV2(oldSpec)
+        else {
+            final visitor = new ModuleSpecVisitorV2(oldSpec, script.analysis, script.module)
             spec.inputs = visitor.visitInputs(process)
             spec.outputs = visitor.visitOutputs(process)
             spec.topics = visitor.visitTopics(process)
@@ -138,14 +143,28 @@ class ModuleSpecFactory {
         return spec
     }
 
-    private static ModuleSpec fromWorkflowScript(Map opts, ModuleSpec oldSpec, ModuleSpec spec, WorkflowNode workflow) {
-        spec.name = opts.name ?: "${opts.namespace}/${workflow.name.toLowerCase()}"
+    private static ModuleSpec fromWorkflowScript(Map opts, ModuleSpec oldSpec, ModuleSpec spec, AnalyzedScript script, Decl.Workflow workflow) {
+        spec.name = opts.name ?: "${opts.namespace}/${workflow.name().text().toLowerCase()}"
 
-        final visitor = new ModuleSpecVisitorV2(oldSpec)
+        final visitor = new ModuleSpecVisitorV2(oldSpec, script.analysis, script.module)
         spec.inputs = visitor.visitTakes(workflow)
         spec.outputs = visitor.visitEmits(workflow)
 
         return spec
+    }
+
+    /**
+     * Whether a declaration comes after a feature flag that enables static
+     * typing, i.e. a process is a typed process.
+     */
+    private static boolean isTyped(ScriptFile root, Decl decl) {
+        for( final d : root.decls() ) {
+            if( d.is(decl) )
+                return false
+            if( d instanceof Decl.FeatureFlag && ((Decl.FeatureFlag) d).name().text() == 'nextflow.enable.types' && ((Decl.FeatureFlag) d).value() instanceof Expr.BoolLit && ((Expr.BoolLit) ((Decl.FeatureFlag) d).value()).value() )
+                return true
+        }
+        return false
     }
 
     /**
@@ -169,8 +188,10 @@ class ModuleSpecFactory {
     static ScriptIncludes includes(Path path) {
         final remote = new LinkedHashSet<String>()
         final local = new LinkedHashSet<String>()
-        for( final include : parseScript(path, false).getIncludes() ) {
-            final source = include.source.getText()
+        for( final decl : parseScript(path).decls() ) {
+            if( decl !instanceof Decl.Include )
+                continue
+            final source = ((Decl.Include) decl).source().value()
             // a plugin extension is not a module and is resolved by the plugin system, so it is
             // neither a local include nor a registry dependency
             if( source.startsWith('plugin/') )
@@ -230,28 +251,57 @@ class ModuleSpecFactory {
     }
 
     /**
-     * Parse a module script and return its AST root, failing on parse errors.
-     *
-     * @param path    the module script
-     * @param analyze whether to run semantic analysis (include resolution etc.); disable it when
-     *                only the syntactic structure is needed, so that includes of not-yet-installed
-     *                modules do not cause a failure
+     * A module script, analyzed with the scripts that it includes.
      */
-    private static ScriptNode parseScript(Path path, boolean analyze = true) {
-        final parser = new ScriptParser()
-        final sourceUnit = parser.parse(path.toFile())
-        if( analyze )
-            parser.analyze()
+    private static class AnalyzedScript {
+        final ScriptAnalysis analysis
+        final Module module
 
-        final scriptNode = sourceUnit.getAST()
-        if( scriptNode !instanceof ScriptNode )
+        AnalyzedScript(ScriptAnalysis analysis, Module module) {
+            this.analysis = analysis
+            this.module = module
+        }
+    }
+
+    /**
+     * Parse and analyze a module script (incl. include resolution), failing
+     * on errors.
+     *
+     * @param path the module script
+     */
+    private static AnalyzedScript analyzeScript(Path path) {
+        final analysis = new ScriptAnalysis(Stdlib.standard(), new FileSourceLoader(), null)
+        final module = analysis.add(path)
+        if( module == null )
+            throw new AbortOperationException("Module script not found: ${path}")
+        analysis.analyze()
+        if( !module.isWellFormed() || analysis.diagnostics(module).any { Diagnostic d -> d.isError() } )
             throw new AbortOperationException("Error parsing module script -- run `nextflow lint ${path}` to check for errors")
+        return new AnalyzedScript(analysis, module)
+    }
 
-        final errors = sourceUnit.getErrorCollector().getErrors()
-        if( errors != null && errors.any(e -> !SeverityAware.isSoftError(e)) )
+    /**
+     * Parse a module script, failing on parse errors. Parsing is syntactic
+     * only, so that includes of not-yet-installed modules do not cause a
+     * failure.
+     *
+     * @param path the module script
+     */
+    private static ScriptFile parseScript(Path path) {
+        final source = new SourceFile(path.toString(), Files.readString(path))
+        final parse = Parser.parseScript(Lexer.lex(source, true))
+        final hasErrors = parse.diagnostics().any { Diagnostic d -> d.isError() && (parse.wellFormed() || parse.isSyntaxError(d)) }
+        if( hasErrors )
             throw new AbortOperationException("Error parsing module script -- run `nextflow lint ${path}` to check for errors")
+        return parse.root()
+    }
 
-        return (ScriptNode) scriptNode
+    /**
+     * The workflows of a script: its named workflows, its entry workflow, or
+     * its statements if it has no declarations.
+     */
+    private static List<Decl> workflows(ScriptFile root) {
+        return root.decls().findAll { Decl d -> d instanceof Decl.Workflow || d instanceof Decl.UnnamedWorkflow || d instanceof Decl.Snippet }
     }
 
     /**
@@ -259,7 +309,7 @@ class ModuleSpecFactory {
      * syntactic only, so a workflow that includes not-yet-installed modules still validates.
      */
     static boolean definesWorkflow(Path path) {
-        return !parseScript(path, false).getWorkflows().isEmpty()
+        return !workflows(parseScript(path)).isEmpty()
     }
 
     /**
@@ -282,10 +332,19 @@ class ModuleSpecFactory {
      */
     static List<WorkflowInterface> workflowInterfaces(Path path) {
         final List<WorkflowInterface> result = []
-        for( final WorkflowNode wf : parseScript(path, false).getWorkflows() ) {
-            final takes = wf.getParameters() != null ? wf.getParameters().length : 0
-            final emits = asBlockStatements(wf.emits).size()
-            result.add(new WorkflowInterface(takes, emits))
+        for( final decl : workflows(parseScript(path)) ) {
+            if( decl instanceof Decl.Workflow ) {
+                final wf = (Decl.Workflow) decl
+                final takes = wf.take() != null ? wf.take().params().size() : 0
+                final emits =
+                    wf.emit() instanceof Section.EmitValue ? 1 :
+                    wf.emit() instanceof Section.EmitNamed ? ((Section.EmitNamed) wf.emit()).outputs().size() :
+                    0
+                result.add(new WorkflowInterface(takes, emits))
+            }
+            else {
+                result.add(new WorkflowInterface(0, 0))
+            }
         }
         return result
     }

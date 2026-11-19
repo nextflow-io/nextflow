@@ -13,14 +13,17 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package nextflow.script.parser;
+package nextflow.lang.analysis;
 
 import java.util.List;
 
-import nextflow.script.ast.ScriptNode;
-import nextflow.script.control.ScriptParser;
+import nextflow.lang.ast.Decl;
+import nextflow.lang.ast.Param;
+import nextflow.lang.ast.ScriptFile;
+import nextflow.lang.parse.Lexer;
+import nextflow.lang.parse.Parser;
+import nextflow.lang.source.SourceFile;
 import nextflow.test.TestUtils;
-import org.codehaus.groovy.control.SourceUnit;
 import org.codehaus.groovy.syntax.SyntaxException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -33,30 +36,22 @@ import static org.assertj.core.api.Assertions.tuple;
 
 /**
  * Specifies the parsing and analysis of agent definitions.
- *
- * @see ScriptAstConverter
  */
-class AgentParserTest {
+class AgentSyntaxTest {
 
     private static List<SyntaxException> check(String contents) {
-        return TestUtils.check(new ScriptParser(), contents);
+        return TestUtils.check(contents);
     }
 
-    private static SourceUnit parse(String contents) {
-        var parser = new ScriptParser();
-        var source = parser.parse("main.nf", contents);
-        parser.analyze();
-        assertThat(TestUtils.getErrors(source)).isEmpty();
-        return source;
-    }
-
-    private static ScriptNode ast(SourceUnit source) {
-        return (ScriptNode) source.getAST();
+    private static ScriptFile parse(String contents) {
+        assertThat(check(contents)).isEmpty();
+        var source = new SourceFile("main.nf", contents);
+        return Parser.parseScript(Lexer.lex(source, true)).root();
     }
 
     @Test
     void parseMinimalAgentDefinition() {
-        var script = ast(parse("""
+        var script = parse("""
             nextflow.enable.types = true
 
             record Question {
@@ -84,13 +79,14 @@ class AgentParserTest {
                 Question: ${question.text}
                 \"""
             }
-            """));
+            """);
 
-        assertThat(script.getAgents()).hasSize(1);
-        var node = script.getAgents().get(0);
-        assertThat(node.getName()).isEqualTo("eval_agent");
-        assertThat(node.inputs).hasSize(1);
-        assertThat(node.inputs[0].getName()).isEqualTo("question");
+        var agents = script.decls().stream().filter(d -> d instanceof Decl.Agent).map(d -> (Decl.Agent) d).toList();
+        assertThat(agents).hasSize(1);
+        var node = agents.get(0);
+        assertThat(node.name().text()).isEqualTo("eval_agent");
+        assertThat(node.input().inputs()).hasSize(1);
+        assertThat(((Param) node.input().inputs().get(0)).name().text()).isEqualTo("question");
     }
 
     @Test

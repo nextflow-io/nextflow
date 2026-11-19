@@ -27,23 +27,6 @@ import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
 import groovy.lang.groovydoc.Groovydoc;
-import nextflow.script.ast.ASTNodeMarker;
-import nextflow.script.ast.AgentNode;
-import nextflow.script.ast.FeatureFlagNode;
-import nextflow.script.ast.IncludeEntryNode;
-import nextflow.script.ast.IncludeNode;
-import nextflow.script.ast.IncompleteNode;
-import nextflow.script.ast.OutputBlockNode;
-import nextflow.script.ast.OutputNode;
-import nextflow.script.ast.ParamBlockNode;
-import nextflow.script.ast.ParamNodeV1;
-import nextflow.script.ast.ProcessNodeV1;
-import nextflow.script.ast.ProcessNodeV2;
-import nextflow.script.ast.ScriptNode;
-import nextflow.script.ast.TupleParameter;
-import nextflow.script.ast.WorkflowNode;
-import nextflow.lang.format.Comments;
-import nextflow.lang.format.Comments.Comment;
 import org.codehaus.groovy.ast.ASTNode;
 import org.codehaus.groovy.ast.AnnotatedNode;
 import org.codehaus.groovy.ast.AnnotationNode;
@@ -60,8 +43,7 @@ import org.codehaus.groovy.ast.expr.*;
 import org.codehaus.groovy.ast.stmt.*;
 
 /**
- * Render a Groovy-based AST (including the Nextflow script and
- * config nodes) as deterministic indented text.
+ * Render a Groovy AST as deterministic indented text.
  *
  * Each node is rendered as one line with its type, attributes,
  * source range and node metadata, followed by its children.
@@ -104,18 +86,6 @@ public class AstDumper {
     }
 
     /**
-     * Dump the AST as produced by the AST builder, i.e. the
-     * Nextflow declarations of a script or config file.
-     */
-    public static String dumpNextflow(ModuleNode module) {
-        // resolve the script class so that its name can be normalized
-        module.getClasses();
-        var dumper = new AstDumper(module.getMainClassName());
-        dumper.nextflowModule(module);
-        return dumper.sb.toString();
-    }
-
-    /**
      * Dump the AST as Groovy classes, i.e. after code generation.
      */
     public static String dumpGroovy(ModuleNode module) {
@@ -126,31 +96,6 @@ public class AstDumper {
     }
 
     // -- modules
-
-    private void nextflowModule(ModuleNode module) {
-        open(null, module, "");
-        if( module instanceof ScriptNode sn ) {
-            attr("shebang", sn.getShebang());
-            list("featureFlags", sn.getFeatureFlags(), this::featureFlag);
-            list("includes", sn.getIncludes(), this::include);
-            if( sn.getParams() != null )
-                paramBlock(sn.getParams());
-            list("paramsV1", sn.getParamsV1(), this::paramV1);
-            list("workflows", sn.getWorkflows(), mn -> method(null, mn));
-            list("processes", sn.getProcesses(), mn -> method(null, mn));
-            list("agents", sn.getAgents(), mn -> method(null, mn));
-            list("functions", sn.getFunctions(), mn -> method(null, mn));
-            if( sn.getOutputs() != null )
-                outputBlock(sn.getOutputs());
-        }
-        imports(module);
-        stmt("block", module.getStatementBlock());
-        list("methods", module.getMethods(), mn -> method(null, mn));
-        var types = module.getClasses().stream().filter(cn -> !cn.isScript()).toList();
-        list("classes", types, cn -> classNode(null, cn));
-        comments(module);
-        close();
-    }
 
     private void groovyModule(ModuleNode module, List<ClassNode> classes) {
         open(null, module, "");
@@ -177,60 +122,6 @@ public class AstDumper {
         if( node.getAlias() != null )
             desc.append(" alias=").append(node.getAlias());
         open(null, node, desc.toString());
-        close();
-    }
-
-    private void comments(ModuleNode module) {
-        if( !(module.getNodeMetaData(ASTNodeMarker.COMMENTS) instanceof Comments comments) )
-            return;
-        list("comments", comments.comments(), this::comment);
-    }
-
-    private void comment(Comment c) {
-        var lastIndex = c.text().lastIndexOf('\n');
-        var lastColumn = lastIndex < 0 ? c.column() + c.text().length() : c.text().length() - lastIndex;
-        line(null, "Comment " + c.line() + ":" + c.column() + "-" + c.lastLine() + ":" + lastColumn
-            + (c.ownLine() ? " own-line " : " ") + quote(c.text()));
-    }
-
-    // -- script declarations
-
-    private void featureFlag(FeatureFlagNode node) {
-        open(null, node, " name=" + node.name);
-        expr("value", node.value);
-        close();
-    }
-
-    private void include(IncludeNode node) {
-        open(null, node, "");
-        expr("source", node.source);
-        list("entries", node.entries, this::includeEntry);
-        close();
-    }
-
-    private void includeEntry(IncludeEntryNode node) {
-        open(null, node, " name=" + node.name + (node.alias != null ? " alias=" + node.alias : ""));
-        close();
-    }
-
-    private void paramBlock(ParamBlockNode node) {
-        open("params", node, "");
-        for( var param : node.declarations )
-            param(null, param);
-        close();
-    }
-
-    private void paramV1(ParamNodeV1 node) {
-        open(null, node, "");
-        expr("target", node.target);
-        expr("value", node.value);
-        close();
-    }
-
-    private void outputBlock(OutputBlockNode node) {
-        open("outputs", node, "");
-        for( var output : node.declarations )
-            param(null, output);
         close();
     }
 
@@ -295,44 +186,12 @@ public class AstDumper {
         var desc = " name=" + node.getName()
             + " mods=" + node.getModifiers()
             + " returns=" + type(node.getReturnType())
-            + (node.isDynamicReturnType() ? " dynamic" : "")
-            + (node instanceof WorkflowNode wn && wn.isEntry() ? " entry" : "");
+            + (node.isDynamicReturnType() ? " dynamic" : "");
         open(label, node, desc);
         annotations(node);
         if( node.getParameters() != null ) {
             for( var param : node.getParameters() )
                 param("param", param);
-        }
-        if( node instanceof WorkflowNode wn ) {
-            stmt("main", wn.main);
-            stmt("emits", wn.emits);
-            stmt("publishers", wn.publishers);
-            stmt("onComplete", wn.onComplete);
-            stmt("onError", wn.onError);
-        }
-        else if( node instanceof ProcessNodeV2 pn ) {
-            stmt("directives", pn.directives);
-            stmt("stagers", pn.stagers);
-            stmt("outputs", pn.outputs);
-            stmt("topics", pn.topics);
-            expr("when", pn.when);
-            attr("type", pn.type);
-            stmt("exec", pn.exec);
-            stmt("stub", pn.stub);
-        }
-        else if( node instanceof ProcessNodeV1 pn ) {
-            stmt("directives", pn.directives);
-            stmt("inputs", pn.inputs);
-            stmt("outputs", pn.outputs);
-            expr("when", pn.when);
-            attr("type", pn.type);
-            stmt("exec", pn.exec);
-            stmt("stub", pn.stub);
-        }
-        else if( node instanceof AgentNode an ) {
-            stmt("directives", an.directives);
-            stmt("outputs", an.outputs);
-            stmt("prompt", an.prompt);
         }
         if( !(node.getCode() instanceof EmptyStatement) || node.getCode().getLineNumber() != -1 )
             stmt("code", node.getCode());
@@ -347,12 +206,6 @@ public class AstDumper {
             + (node.getModifiers() != 0 ? " mods=" + node.getModifiers() : "");
         open(label, node, desc);
         annotations(node);
-        if( node instanceof TupleParameter tp ) {
-            for( var component : tp.components )
-                param("component", component);
-        }
-        if( node instanceof OutputNode on )
-            stmt("body", on.body);
         if( node.hasInitialExpression() )
             expr("default", node.getInitialExpression());
         close();
@@ -370,11 +223,6 @@ public class AstDumper {
             open(label, node, desc);
             for( var s : bs.getStatements() )
                 stmt(null, s);
-            close();
-        }
-        else if( node instanceof IncompleteNode in ) {
-            open(label, node, desc + (in.text != null ? " text=" + quote(in.text) : ""));
-            expr("expr", in.getExpression());
             close();
         }
         else if( node instanceof ExpressionStatement es ) {
@@ -722,8 +570,6 @@ public class AstDumper {
             return "";
         var entries = new ArrayList<String>();
         for( var entry : map.entrySet() ) {
-            if( entry.getKey() == ASTNodeMarker.COMMENTS )
-                continue;
             var key = entry.getKey();
             var name = key instanceof CharSequence || key instanceof Enum ? key.toString() : value(key);
             entries.add(name + "=" + value(entry.getValue()));

@@ -530,6 +530,33 @@ public final class Stdlib {
         return c;
     }
 
+    /** The Java classes that the standard types stand for. */
+    private static final Map<Class<?>,Class<?>> CANONICAL_CLASSES = Map.ofEntries(
+        Map.entry(nextflow.script.types.shim.Bag.class,         nextflow.script.types.Bag.class),
+        Map.entry(nextflow.script.types.shim.Duration.class,    nextflow.script.types.Duration.class),
+        Map.entry(nextflow.script.types.shim.Float.class,       java.lang.Float.class),
+        Map.entry(nextflow.script.types.shim.Integer.class,     java.lang.Integer.class),
+        Map.entry(nextflow.script.types.shim.Iterable.class,    java.lang.Iterable.class),
+        Map.entry(nextflow.script.types.shim.List.class,        List.class),
+        Map.entry(nextflow.script.types.shim.Map.class,         Map.class),
+        Map.entry(nextflow.script.types.shim.Map.Entry.class,   Map.Entry.class),
+        Map.entry(nextflow.script.types.shim.MemoryUnit.class,  nextflow.script.types.MemoryUnit.class),
+        Map.entry(nextflow.script.types.shim.Path.class,        Path.class),
+        Map.entry(nextflow.script.types.shim.Set.class,         java.util.Set.class),
+        Map.entry(nextflow.script.types.shim.String.class,      String.class)
+    );
+
+    /**
+     * The Java class that a class stands for: the canonical class of a
+     * standard type (e.g. {@code java.nio.file.Path} for the standard type
+     * {@code Path}), otherwise the class itself.
+     *
+     * @param c
+     */
+    public static Class<?> canonicalClass(Class<?> c) {
+        return CANONICAL_CLASSES.getOrDefault(c, c);
+    }
+
     private static Class<?> alias(Class<?> c) {
         var result = TYPE_ALIASES.get(c);
         if( result == null && GSTRING.equals(c.getName()) )

@@ -22,10 +22,7 @@ import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
 
-import nextflow.script.control.Compiler;
-import nextflow.script.control.PhaseAware;
-import nextflow.script.control.Phases;
-import nextflow.script.control.ScriptParser;
+import nextflow.script.control.ScriptLinter;
 import nextflow.script.control.SeverityAware;
 import org.assertj.core.groups.Tuple;
 import org.codehaus.groovy.control.SourceUnit;
@@ -42,19 +39,28 @@ public final class TestUtils {
     private TestUtils() {}
 
     /**
-     * Parse and analyze a script and return its errors.
+     * Parse and analyze a script as lint does, and return its errors.
      */
-    public static List<SyntaxException> check(ScriptParser parser, String contents) {
-        var source = parser.parse("main.nf", contents);
-        parser.analyze();
-        return getErrors(source);
+    public static List<SyntaxException> check(String contents) {
+        var linter = new ScriptLinter(null);
+        var path = Path.of("main.nf").toAbsolutePath();
+        linter.analysis().add(path, contents);
+        linter.analyze();
+        return getErrors(linter.source(path.toUri()));
     }
 
-    public static List<SyntaxException> check(ScriptParser parser, List<Path> files) {
+    /**
+     * Parse and analyze the given scripts as lint does, and return their
+     * errors, in the order of the files.
+     */
+    public static List<SyntaxException> check(List<Path> files) {
+        var linter = new ScriptLinter(null);
         for( var path : files )
-            parser.parse(path.toFile());
-        parser.analyze();
-        return getErrors(files, parser.compiler());
+            linter.add(path.toFile());
+        linter.analyze();
+        return files.stream()
+            .flatMap(file -> getErrors(linter.source(file.toUri())).stream())
+            .toList();
     }
 
     public static final Comparator<SyntaxException> ERROR_COMPARATOR = Comparator
@@ -77,28 +83,12 @@ public final class TestUtils {
             .toList();
     }
 
-    public static List<SyntaxException> getErrors(List<Path> files, Compiler compiler) {
-        return files.stream()
-            .map(file -> compiler.getSources().get(file.toUri()))
-            .flatMap(source -> getErrors(source).stream())
-            .toList();
-    }
-
     public static List<String> getWarnings(SourceUnit source) {
         var errorCollector = source.getErrorCollector();
         if( !errorCollector.hasWarnings() )
             return List.of();
         return errorCollector.getWarnings().stream()
             .map(w -> w.getMessage())
-            .toList();
-    }
-
-    /**
-     * Get the errors of a source file that were reported during parsing.
-     */
-    public static List<SyntaxException> getSyntaxErrors(SourceUnit source) {
-        return getErrors(source).stream()
-            .filter(error -> !(error instanceof PhaseAware pa) || pa.getPhase() == Phases.SYNTAX)
             .toList();
     }
 

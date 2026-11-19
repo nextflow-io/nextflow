@@ -13,11 +13,10 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package nextflow.script.parser;
+package nextflow.lang.analysis;
 
 import java.util.List;
 
-import nextflow.script.control.ScriptParser;
 import nextflow.test.TestUtils;
 import org.codehaus.groovy.syntax.SyntaxException;
 import org.junit.jupiter.api.Nested;
@@ -30,14 +29,13 @@ import static org.assertj.core.api.Assertions.tuple;
 /**
  * Specifies the syntax errors reported when building the AST of a process.
  *
- * @see ScriptAstConverter
  *
  * @author Ben Sherman <bentshermann@gmail.com>
  */
-class ScriptAstConverterProcessTest {
+class ProcessSyntaxTest {
 
     private static List<SyntaxException> check(String contents) {
-        return TestUtils.check(new ScriptParser(), contents);
+        return TestUtils.check(contents);
     }
 
     @Nested

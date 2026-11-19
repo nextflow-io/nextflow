@@ -13,12 +13,11 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package nextflow.script.parser;
+package nextflow.lang.analysis;
 
 import java.nio.file.Path;
 import java.util.List;
 
-import nextflow.script.control.ScriptParser;
 import nextflow.test.TestUtils;
 import org.codehaus.groovy.syntax.SyntaxException;
 import org.junit.jupiter.api.Nested;
@@ -34,16 +33,15 @@ import static org.assertj.core.api.Assertions.tuple;
  * Specifies the syntax errors reported for string literals: unexpected
  * characters in gstrings and invalid escape sequences.
  *
- * @see ScriptAstConverter
  *
  * @author Ben Sherman <bentshermann@gmail.com>
  */
-class ScriptAstConverterStringTest {
+class StringSyntaxTest {
 
     private static final String INVALID_ESCAPE = "invalid escape sequence '%s' -- valid escapes are \\b \\t \\n \\f \\r \\s \\\" \\' \\\\ \\$ \\uXXXX and octal \\0 to \\377; write a literal backslash as '\\\\'";
 
     private static List<SyntaxException> check(String contents) {
-        return TestUtils.check(new ScriptParser(), contents);
+        return TestUtils.check(contents);
     }
 
     @Nested
@@ -165,7 +163,7 @@ class ScriptAstConverterStringTest {
             // a line continuation followed by CRLF spans only one line
             var main = tempFile(root, "main.nf", "x = '''a\\" + "\r\n" + "b\\.c'''" + "\r\n");
 
-            assertErrors(TestUtils.check(new ScriptParser(), List.of(main)),
+            assertErrors(TestUtils.check(List.of(main)),
                 tuple(2, 2, INVALID_ESCAPE.formatted("\\.")));
         }
     }

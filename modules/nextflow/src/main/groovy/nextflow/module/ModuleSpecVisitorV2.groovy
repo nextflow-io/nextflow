@@ -16,28 +16,30 @@
 
 package nextflow.module
 
+import java.nio.file.Path
+
 import groovy.transform.CompileStatic
 import groovy.util.logging.Slf4j
-import nextflow.script.ast.AssignmentExpression
-import nextflow.script.ast.ProcessNodeV2
-import nextflow.script.ast.TupleParameter
-import nextflow.script.ast.WorkflowNode
-import org.codehaus.groovy.ast.ClassHelper
-import org.codehaus.groovy.ast.ClassNode
-import org.codehaus.groovy.ast.Parameter
-import org.codehaus.groovy.ast.expr.BinaryExpression
-import org.codehaus.groovy.ast.expr.Expression
-import org.codehaus.groovy.ast.expr.MethodCallExpression
-import org.codehaus.groovy.ast.expr.VariableExpression
-import org.codehaus.groovy.ast.stmt.ExpressionStatement
-import org.codehaus.groovy.ast.stmt.Statement
+import nextflow.lang.analysis.ScriptAnalysis
+import nextflow.lang.ast.Decl
+import nextflow.lang.ast.Expr
+import nextflow.lang.ast.Param
+import nextflow.lang.ast.Section
+import nextflow.lang.ast.TypeRef
+import nextflow.lang.resolve.Module
+import nextflow.lang.types.Stdlib
+import nextflow.lang.types.Type
+import nextflow.lang.types.TypeDecl
+import nextflow.script.types.Channel
+import nextflow.script.types.Record
+import nextflow.script.types.Value
 
 import static nextflow.module.ModuleSpec.ModuleParam
-import static nextflow.script.ast.ASTUtils.*
-import static nextflow.script.types.TypeCheckingUtils.getType
 
 /**
- * AST visitor to extract inputs/outputs from a typed process.
+ * Extract the inputs/outputs of a typed process, or the takes/emits of a
+ * workflow, with the types of the analysis: the declared type, or else the
+ * inferred type.
  *
  * @author Jorge Ejarque <jorge.ejarque@seqera.io>
  * @author Ben Sherman <bentshermann@gmail.com>
@@ -48,58 +50,112 @@ class ModuleSpecVisitorV2 {
 
     private ModuleSpec oldSpec
 
-    ModuleSpecVisitorV2(ModuleSpec oldSpec) {
+    private ScriptAnalysis analysis
+
+    private Module module
+
+    ModuleSpecVisitorV2(ModuleSpec oldSpec, ScriptAnalysis analysis, Module module) {
         this.oldSpec = oldSpec
+        this.analysis = analysis
+        this.module = module
     }
 
-    List<ModuleParam> visitInputs(ProcessNodeV2 node) {
-        return moduleInputs(node.inputs, oldSpec.inputs)
+    List<ModuleParam> visitInputs(Decl.Process node) {
+        final inputs = node.input() instanceof Section.Input ? ((Section.Input) node.input()).inputs() : List.<Section.InputDecl>of()
+        return moduleInputs(inputs, oldSpec.inputs)
     }
 
-    List<ModuleParam> visitOutputs(ProcessNodeV2 node) {
-        return moduleOutputs(asBlockStatements(node.outputs), oldSpec.outputs)
+    List<ModuleParam> visitOutputs(Decl.Process node) {
+        return moduleOutputs(outputs(node.output()), oldSpec.outputs)
     }
 
-    List<ModuleParam> visitTopics(ProcessNodeV2 node) {
-        return moduleTopics(asBlockStatements(node.topics), oldSpec.topics)
+    List<ModuleParam> visitTopics(Decl.Process node) {
+        final topics = node.topic() != null ? node.topic().topics() : List.<Expr.Binary>of()
+        final result = new ArrayList<ModuleParam>(topics.size())
+        for( int i = 0; i < topics.size(); i++ ) {
+            final oldParam = oldSpec.topics && i < oldSpec.topics.size() ? oldSpec.topics[i] : null
+            result << moduleOutput(new Output(null, null, topics[i].left()), oldParam)
+        }
+        return result
     }
 
     /**
      * Extract the module inputs from a workflow's {@code take:} parameters. An untyped take
      * yields a null type, which is rendered as a {@code TODO: Add type} placeholder.
      */
-    List<ModuleParam> visitTakes(WorkflowNode node) {
-        return moduleInputs(node.getParameters(), oldSpec.inputs)
+    List<ModuleParam> visitTakes(Decl.Workflow node) {
+        final takes = node.take() != null ? node.take().params() : List.<Param>of()
+        return moduleInputs(new ArrayList<Section.InputDecl>(takes), oldSpec.inputs)
     }
 
     /**
      * Extract the module outputs from a workflow's {@code emit:} statements. An untyped emit
      * yields a null type, which is rendered as a {@code TODO: Add type} placeholder.
      */
-    List<ModuleParam> visitEmits(WorkflowNode node) {
-        return moduleOutputs(asBlockStatements(node.emits), oldSpec.outputs)
+    List<ModuleParam> visitEmits(Decl.Workflow node) {
+        final emit = node.emit()
+        final outputs = new ArrayList<Output>()
+        if( emit instanceof Section.EmitValue )
+            outputs << outputValue(((Section.EmitValue) emit).value())
+        else if( emit instanceof Section.EmitNamed )
+            ((Section.EmitNamed) emit).outputs().each { Param p -> outputs << namedOutput(p) }
+        return moduleOutputs(outputs, oldSpec.outputs)
     }
 
-    private static List<ModuleParam> moduleInputs(Parameter[] params, List<ModuleParam> oldParams) {
-        final result = new ArrayList<ModuleParam>(params.length)
-        for( int i = 0; i < params.length; i++ ) {
-            final param = params[i]
+    /**
+     * An output: a name (or null) with a declared type (or null), and a
+     * value.
+     */
+    private static class Output {
+        final String name
+        final TypeRef type
+        final Expr value
+
+        Output(String name, TypeRef type, Expr value) {
+            this.name = name
+            this.type = type
+            this.value = value
+        }
+    }
+
+    private static List<Output> outputs(Section.Output output) {
+        final result = new ArrayList<Output>()
+        if( output instanceof Section.OutputValue )
+            result << outputValue(((Section.OutputValue) output).value())
+        else if( output instanceof Section.OutputNamed )
+            ((Section.OutputNamed) output).outputs().each { Param p -> result << namedOutput(p) }
+        return result
+    }
+
+    private static Output outputValue(Expr value) {
+        return value instanceof Expr.Ident
+            ? new Output(((Expr.Ident) value).name(), null, value)
+            : new Output(null, null, value)
+    }
+
+    private static Output namedOutput(Param p) {
+        return new Output(p.name().text(), p.type(), p.value())
+    }
+
+    private List<ModuleParam> moduleInputs(List<Section.InputDecl> inputs, List<ModuleParam> oldParams) {
+        final result = new ArrayList<ModuleParam>(inputs.size())
+        for( int i = 0; i < inputs.size(); i++ ) {
+            final input = inputs[i]
             final oldParam = oldParams && i < oldParams.size() ? oldParams[i] : null
-            if( param instanceof TupleParameter ) {
-                result << moduleTupleInput(param, oldParam)
-            } else {
-                result << moduleInput(param, oldParam)
-            }
+            if( input instanceof Section.Destructure )
+                result << moduleTupleInput((Section.Destructure) input, oldParam)
+            else
+                result << moduleInput((Param) input, oldParam)
         }
         return result
     }
 
-    private static ModuleParam moduleTupleInput(TupleParameter tp, ModuleParam oldParam) {
-        final components = new ArrayList<ModuleParam>(tp.components.length)
-        for( int i = 0; i < tp.components.length; i++ ) {
-            final el = tp.components[i]
+    private ModuleParam moduleTupleInput(Section.Destructure input, ModuleParam oldParam) {
+        final fields = input.fields()
+        final components = new ArrayList<ModuleParam>(fields.size())
+        for( int i = 0; i < fields.size(); i++ ) {
             final oldComponent = oldParam?.isTuple() && i < oldParam.components.size() ? oldParam.components[i] : null
-            components << moduleInput(el, oldComponent)
+            components << moduleInput(fields[i], oldComponent)
         }
         return new ModuleParam(
             name: null,
@@ -108,172 +164,150 @@ class ModuleSpecVisitorV2 {
         )
     }
 
-    private static ModuleParam moduleInput(Parameter param, ModuleParam oldParam) {
+    private ModuleParam moduleInput(Param param, ModuleParam oldParam) {
         return new ModuleParam(
-            name: param.getName(),
-            type: paramType(param.getType()) ?: oldParam?.type,
+            name: param.name().text(),
+            type: declaredType(param.type()) ?: oldParam?.type,
             description: oldParam?.description,
             _passthrough: oldParam?._passthrough
         )
     }
 
-    private static List<ModuleParam> moduleOutputs(List<Statement> statements, List<ModuleParam> oldParams) {
-        final result = new ArrayList<ModuleParam>(statements.size())
-
-        for( int i = 0; i < statements.size(); i++ ) {
-            final output = ((ExpressionStatement) statements[i]).getExpression()
+    private List<ModuleParam> moduleOutputs(List<Output> outputs, List<ModuleParam> oldParams) {
+        final result = new ArrayList<ModuleParam>(outputs.size())
+        for( int i = 0; i < outputs.size(); i++ ) {
             final oldParam = oldParams && i < oldParams.size() ? oldParams[i] : null
-            if( isRecordOutput(output) )
-                result << moduleRecordOutput((MethodCallExpression) output, oldParam)
-            else if( isTupleOutput(output) )
-                result << moduleTupleOutput((MethodCallExpression) output, oldParam)
-            else
-                result << moduleOutput(output, oldParam)
+            result << moduleOutput(outputs[i], oldParam)
         }
-
         return result
     }
 
-    private static boolean isRecordOutput(Expression output) {
-        return output instanceof MethodCallExpression
-            && output.getMethodAsString() == 'record'
-    }
-
-    private static ModuleParam moduleRecordOutput(MethodCallExpression output, ModuleParam oldParam) {
-        final namedArgs = asNamedArgs(output)
-        final components = new ArrayList<ModuleParam>(namedArgs.size())
-        for( int i = 0; i < namedArgs.size(); i++ ) {
-            final entry = namedArgs[i]
-            final oldComponent = oldParam?.isTuple() && i < oldParam.components.size() ? oldParam.components[i] : null
-            final name = entry.getKeyExpression().getText()
-            final type = paramType(entry.getValueExpression())
-
-            final component = new ModuleParam(
-                name: name ?: oldParam?.name,
-                type: type ?: oldParam?.type,
-                description: oldParam?.description,
-                _passthrough: oldParam?._passthrough
-            )
-            components << component
-        }
+    /**
+     * An output without a name that is a {@code record(...)} or
+     * {@code tuple(...)} call has a component per argument.
+     */
+    private ModuleParam moduleOutput(Output output, ModuleParam oldParam) {
+        if( output.name == null && isCall(output.value, 'record') )
+            return moduleRecordOutput((Expr.Call) output.value, oldParam)
+        if( output.name == null && isCall(output.value, 'tuple') )
+            return moduleTupleOutput((Expr.Call) output.value, oldParam)
+        final type = output.type != null ? declaredType(output.type) : inferredType(output.value)
         return new ModuleParam(
-            name: null,
-            type: null,
-            components: components
-        )
-    }
-
-    private static boolean isTupleOutput(Expression output) {
-        return output instanceof MethodCallExpression
-            && output.getMethodAsString() == 'tuple'
-    }
-
-    private static ModuleParam moduleTupleOutput(MethodCallExpression output, ModuleParam oldParam) {
-        final arguments = asMethodCallArguments(output)
-        final components = new ArrayList<ModuleParam>(arguments.size())
-        for( int i = 0; i < arguments.size(); i++ ) {
-            final el = arguments[i]
-            final oldComponent = oldParam?.isTuple() && i < oldParam.components.size() ? oldParam.components[i] : null
-            components << moduleOutput(el, oldComponent)
-        }
-        return new ModuleParam(
-            name: null,
-            type: null,
-            components: components
-        )
-    }
-
-    private static ModuleParam moduleOutput(Expression output, ModuleParam oldParam) {
-        final target =
-            output instanceof AssignmentExpression ? (VariableExpression) output.getLeftExpression() :
-            output instanceof VariableExpression ? output : null
-
-        final name = target?.getName()
-        final type = paramType(target ?: output)
-
-        return new ModuleParam(
-            name: name ?: oldParam?.name,
+            name: output.name ?: oldParam?.name,
             type: type ?: oldParam?.type,
             description: oldParam?.description,
             _passthrough: oldParam?._passthrough
         )
     }
 
-    private static List<ModuleParam> moduleTopics(List<Statement> statements, List<ModuleParam> oldTopics) {
-        final result = new ArrayList<ModuleParam>(statements.size())
-
-        for( int i = 0; i < statements.size(); i++ ) {
-            final expr = ((ExpressionStatement) statements[i]).getExpression()
-            final be = (BinaryExpression) expr
-            final source = be.getLeftExpression()
-            final oldParam = oldTopics && i < oldTopics.size() ? oldTopics[i] : null
-            if( isRecordOutput(source) )
-                result << moduleRecordOutput((MethodCallExpression) source, oldParam)
-            else if( isTupleOutput(source) )
-                result << moduleTupleOutput((MethodCallExpression) source, oldParam)
-            else
-                result << moduleOutput(source, oldParam)
-        }
-
-        return result
+    private static boolean isCall(Expr expr, String name) {
+        return expr instanceof Expr.Call && ((Expr.Call) expr).receiver() == null && ((Expr.Call) expr).name().text() == name
     }
 
-    private static final ClassNode CHANNEL_TYPE = ClassHelper.makeCached(nextflow.script.types.Channel)
-    private static final ClassNode PATH_TYPE = ClassHelper.makeCached(java.nio.file.Path)
-    private static final ClassNode RECORD_TYPE = ClassHelper.makeCached(nextflow.script.types.Record)
-    private static final ClassNode VALUE_TYPE = ClassHelper.makeCached(nextflow.script.types.Value)
-
-    private static String paramType(ClassNode type) {
-        if( !type )
-            return null
-
-        // a record declared in the module script is not resolved yet
-        if( isRecordType(type) )
-            return 'record'
-
-        if( !type.isResolved() )
-            return null
-
-        if( type.implementsInterface(ClassHelper.ITERABLE_TYPE) && !type.equals(PATH_TYPE) ) {
-            final gts = type.getGenericsTypes()
-            final elementType = gts ? gts[0].getType() : null
-            return PATH_TYPE.equals(elementType) ? 'file' : 'list'
+    private ModuleParam moduleRecordOutput(Expr.Call output, ModuleParam oldParam) {
+        final namedArgs = output.args().findAll { it instanceof Expr.NamedArg } as List<Expr.NamedArg>
+        final components = new ArrayList<ModuleParam>(namedArgs.size())
+        for( int i = 0; i < namedArgs.size(); i++ ) {
+            final entry = namedArgs[i]
+            final type = inferredType(entry.value())
+            components << new ModuleParam(
+                name: entry.name().text() ?: oldParam?.name,
+                type: type ?: oldParam?.type,
+                description: oldParam?.description,
+                _passthrough: oldParam?._passthrough
+            )
         }
-
-        switch( type ) {
-            case ClassHelper.Boolean_TYPE:
-                return 'boolean'
-            case PATH_TYPE:
-                return 'file'
-            case ClassHelper.Float_TYPE:
-                return 'float'
-            case ClassHelper.Integer_TYPE:
-                return 'integer'
-            case ClassHelper.MAP_TYPE:
-                return 'map'
-            case ClassHelper.STRING_TYPE:
-            case ClassHelper.GSTRING_TYPE:
-                return 'string'
-            case CHANNEL_TYPE:
-                return 'channel'
-            case VALUE_TYPE:
-                return 'value'
-            default:
-                return null
-        }
+        return new ModuleParam(
+            name: null,
+            type: null,
+            components: components
+        )
     }
 
-    private static boolean isRecordType(ClassNode type) {
-        return type.equals(RECORD_TYPE) || type.implementsInterface(RECORD_TYPE)
+    private ModuleParam moduleTupleOutput(Expr.Call output, ModuleParam oldParam) {
+        final arguments = output.args()
+        final components = new ArrayList<ModuleParam>(arguments.size())
+        for( int i = 0; i < arguments.size(); i++ ) {
+            final oldComponent = oldParam?.isTuple() && i < oldParam.components.size() ? oldParam.components[i] : null
+            final arg = arguments[i]
+            final value = arg instanceof Expr.NamedArg ? ((Expr.NamedArg) arg).value() : (Expr) arg
+            components << moduleOutput(outputValue(value), oldComponent)
+        }
+        return new ModuleParam(
+            name: null,
+            type: null,
+            components: components
+        )
     }
 
     /**
-     * The type of an output expression. Typed scripts are type checked before the
-     * spec is extracted, so an output without a type annotation still has an
-     * inferred type.
+     * The spec type of a type annotation: the class as written, with the
+     * element type of a collection.
      */
-    private static String paramType(Expression node) {
-        return paramType(getType(node))
+    private String declaredType(TypeRef ref) {
+        if( ref == null )
+            return null
+        final resolution = analysis.resolution(module)
+        final decl = resolution.typeDecls().get(ref)
+        if( decl == null )
+            return null
+        return paramType(decl, resolution.typeRefs().get(ref))
+    }
+
+    /**
+     * The spec type of an expression, from the type checker. Typed scripts are
+     * type checked before the spec is extracted, so an output without a type
+     * annotation still has an inferred type.
+     */
+    private String inferredType(Expr expr) {
+        final type = analysis.typeOf(module, expr)
+        if( type instanceof Type.RecordType )
+            return 'record'
+        if( type instanceof Type.ClassType )
+            return paramType(((Type.ClassType) type).decl(), type)
+        return null
+    }
+
+    private static String paramType(TypeDecl decl, Type type) {
+        // a record type of the script, or a record
+        if( decl.kind() == TypeDecl.Kind.RECORD )
+            return 'record'
+        final c = decl.javaClass() != null ? Stdlib.canonicalClass(decl.javaClass()) : null
+        if( c == null )
+            return null
+        if( Record.isAssignableFrom(c) )
+            return 'record'
+
+        if( Iterable.isAssignableFrom(c) && c != Path ) {
+            final args = type instanceof Type.ClassType ? ((Type.ClassType) type).args() : List.<Type>of()
+            final elementType = args ? args[0] : null
+            return isPath(elementType) ? 'file' : 'list'
+        }
+
+        if( c == Boolean )
+            return 'boolean'
+        if( c == Path )
+            return 'file'
+        if( c == Float )
+            return 'float'
+        if( c == Integer )
+            return 'integer'
+        if( c == Map )
+            return 'map'
+        if( c == String )
+            return 'string'
+        if( c == Channel )
+            return 'channel'
+        if( c == Value )
+            return 'value'
+        return null
+    }
+
+    private static boolean isPath(Type type) {
+        if( !(type instanceof Type.ClassType) )
+            return false
+        final c = ((Type.ClassType) type).decl().javaClass()
+        return c != null && Stdlib.canonicalClass(c) == Path
     }
 
 }

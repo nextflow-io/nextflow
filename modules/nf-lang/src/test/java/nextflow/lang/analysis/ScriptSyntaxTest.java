@@ -13,11 +13,10 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package nextflow.script.parser;
+package nextflow.lang.analysis;
 
 import java.util.List;
 
-import nextflow.script.control.ScriptParser;
 import nextflow.test.TestUtils;
 import org.assertj.core.groups.Tuple;
 import org.codehaus.groovy.syntax.SyntaxException;
@@ -29,20 +28,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
 /**
- * Specifies the syntax errors reported when building the AST of a script:
+ * Specifies the syntax errors reported for a script:
  * invalid syntax, script declarations, workflows and records.
  *
- * Process sections are specified in {@link ScriptAstConverterProcessTest},
- * string literals in {@link ScriptAstConverterStringTest}.
+ * Process sections are specified in {@link ProcessSyntaxTest},
+ * string literals in {@link StringSyntaxTest}.
  *
- * @see ScriptAstConverter
  *
  * @author Ben Sherman <bentshermann@gmail.com>
  */
-class ScriptAstConverterTest {
+class ScriptSyntaxTest {
 
     private static List<SyntaxException> check(String contents) {
-        return TestUtils.check(new ScriptParser(), contents);
+        return TestUtils.check(contents);
     }
 
     private static void assertErrorRanges(List<SyntaxException> errors, Tuple... expected) {

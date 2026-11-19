@@ -44,7 +44,6 @@ import nextflow.lang.types.ClassResolver;
 import nextflow.lang.types.Stdlib;
 import nextflow.script.control.ParanoidWarning;
 import nextflow.script.control.ScriptLinter;
-import nextflow.script.control.ScriptParser;
 import nextflow.script.control.SeverityAware;
 import nextflow.script.parser.v2.ScriptCompiler;
 import nextflow.util.ClassLoaderFactory;
@@ -72,9 +71,7 @@ import org.slf4j.LoggerFactory;
  * Walk a set of Nextflow projects and dump, for each script
  * and config file, one text file per category:
  *
- *   syntax/  errors reported by the parser and AST builder
- *   ast/     the Groovy-based AST of scripts produced by the AST builder
- *            (config files are translated to Groovy directly, see groovy/)
+ *   syntax/  errors reported by the parser
  *   lint/    errors and warnings reported by `nextflow lint`
  *   format/  the output of `nextflow lint -format` (`*.unstable` when
  *            formatting the output again changes it, `*.missing-comments`
@@ -220,35 +217,27 @@ public class CorpusDump {
      * does when it is launched from the project directory.
      */
     private void dumpLint(List<Path> files) throws IOException {
-        var classLoader = ClassLoaderFactory.create(List.of(project.resolve("lib")));
-        // the Groovy AST of scripts is only dumped, lint uses the new analysis
-        var scriptParser = new ScriptParser(project, classLoader);
         var scriptLinter = new ScriptLinter(project, ClassResolver.of(CorpusDump.class.getClassLoader()));
-        // config files have no intermediate Groovy AST, so only their syntax errors are dumped
         var configLinter = new ConfigLinter(ClassResolver.of(CorpusDump.class.getClassLoader()));
 
+        // there is no intermediate Groovy AST, so only the syntax errors are dumped
         for( var file : files ) {
-            SourceUnit source;
+            var source = new SourceUnit(file.toFile(), new CompilerConfiguration(), null, null);
             if( isScript(file) ) {
-                source = scriptParser.parse(file.toFile());
                 scriptLinter.add(file.toFile());
+                var module = scriptLinter.analysis().module(file);
+                ScriptLinter.reportParse(source, module.parse(), module.source());
             }
             else {
                 configLinter.add(file.toFile());
                 var config = configLinter.analysis().config(file);
-                source = new SourceUnit(file.toFile(), new CompilerConfiguration(), null, null);
                 ScriptLinter.reportParse(source, config.parse(), config.source());
             }
 
-            // the analysis mutates the AST, so dump it first
             var errors = source.getErrorCollector().getErrors();
             if( errors != null && !errors.isEmpty() ) {
                 write("syntax", file, syntaxErrors(errors));
                 count("syntax.files");
-            }
-            if( source.getAST() != null ) {
-                write("ast", file, AstDumper.dumpNextflow(source.getAST()));
-                count("ast.files");
             }
         }
 

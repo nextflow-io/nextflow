@@ -18,19 +18,16 @@ package nextflow.module
 
 import groovy.transform.CompileStatic
 import groovy.util.logging.Slf4j
-import nextflow.script.ast.ProcessNodeV1
-import org.codehaus.groovy.ast.ClassHelper
-import org.codehaus.groovy.ast.expr.Expression
-import org.codehaus.groovy.ast.expr.MethodCallExpression
-import org.codehaus.groovy.ast.expr.NamedArgumentListExpression
-import org.codehaus.groovy.ast.expr.VariableExpression
-import org.codehaus.groovy.ast.stmt.Statement
+import nextflow.lang.ast.Arg
+import nextflow.lang.ast.Decl
+import nextflow.lang.ast.Directive
+import nextflow.lang.ast.Expr
+import nextflow.lang.ast.Section
 
 import static nextflow.module.ModuleSpec.ModuleParam
-import static nextflow.script.ast.ASTUtils.*
 
 /**
- * AST visitor to extract inputs/outputs from a legacy process.
+ * Extract the inputs/outputs of a legacy process.
  *
  * @author Jorge Ejarque <jorge.ejarque@seqera.io>
  * @author Ben Sherman <bentshermann@gmail.com>
@@ -45,76 +42,75 @@ class ModuleSpecVisitorV1 {
         this.oldSpec = oldSpec
     }
 
-    List<ModuleParam> visitInputs(ProcessNodeV1 node) {
-        return moduleInputs(asBlockStatements(node.inputs), oldSpec.inputs)
+    List<ModuleParam> visitInputs(Decl.Process node) {
+        final inputs = node.input() instanceof Section.LegacyInput ? ((Section.LegacyInput) node.input()).inputs() : List.<Directive>of()
+        return moduleInputs(inputs, oldSpec.inputs)
     }
 
-    List<ModuleParam> visitOutputs(ProcessNodeV1 node) {
-        return moduleOutputs(asBlockStatements(node.outputs), oldSpec.outputs)
+    List<ModuleParam> visitOutputs(Decl.Process node) {
+        return moduleOutputs(outputs(node), oldSpec.outputs)
     }
 
-    List<ModuleParam> visitTopics(ProcessNodeV1 node) {
-        return moduleTopics(asBlockStatements(node.outputs), oldSpec.topics)
+    List<ModuleParam> visitTopics(Decl.Process node) {
+        return moduleTopics(outputs(node), oldSpec.topics)
     }
 
-    private static List<ModuleParam> moduleInputs(List<Statement> statements, List<ModuleParam> oldParams) {
-        final result = new ArrayList<ModuleParam>(statements.size())
-        for( int i = 0; i < statements.size(); i++ ) {
-            final call = asMethodCallX(statements[i])
+    private static List<Directive> outputs(Decl.Process node) {
+        return node.output() instanceof Section.OutputLegacy ? ((Section.OutputLegacy) node.output()).outputs() : List.<Directive>of()
+    }
+
+    private static List<ModuleParam> moduleInputs(List<Directive> directives, List<ModuleParam> oldParams) {
+        final result = new ArrayList<ModuleParam>(directives.size())
+        for( int i = 0; i < directives.size(); i++ ) {
+            final directive = directives[i]
             final oldParam = oldParams && i < oldParams.size() ? oldParams[i] : null
-            result << moduleParam(call, null, oldParam)
+            result << moduleParam(directive.name().text(), directive.args(), null, oldParam)
         }
         return result
     }
 
-    private static List<ModuleParam> moduleOutputs(List<Statement> statements, List<ModuleParam> oldParams) {
-        final result = new ArrayList<ModuleParam>(statements.size())
-        for( int i = 0; i < statements.size(); i++ ) {
-            final call = asMethodCallX(statements[i])
-            final emitName = outputName(call, 'emit')
-            final topicName = outputName(call, 'topic')
+    private static List<ModuleParam> moduleOutputs(List<Directive> directives, List<ModuleParam> oldParams) {
+        final result = new ArrayList<ModuleParam>(directives.size())
+        for( final directive : directives ) {
+            final emitName = outputName(directive.args(), 'emit')
+            final topicName = outputName(directive.args(), 'topic')
             if( !emitName && topicName )
                 continue
             final j = result.size()
             final oldParam = oldParams && j < oldParams.size() ? oldParams[j] : null
-            result << moduleParam(call, emitName, oldParam)
+            result << moduleParam(directive.name().text(), directive.args(), emitName, oldParam)
         }
         return result
     }
 
-    private static List<ModuleParam> moduleTopics(List<Statement> statements, List<ModuleParam> oldTopics) {
-        final result = new ArrayList<ModuleParam>(statements.size())
-        for( int i = 0; i < statements.size(); i++ ) {
-            final call = asMethodCallX(statements[i])
-            final topicName = outputName(call, 'topic')
+    private static List<ModuleParam> moduleTopics(List<Directive> directives, List<ModuleParam> oldTopics) {
+        final result = new ArrayList<ModuleParam>(directives.size())
+        for( final directive : directives ) {
+            final topicName = outputName(directive.args(), 'topic')
             if( !topicName )
                 continue
             final j = result.size()
             final oldParam = oldTopics && j < oldTopics.size() ? oldTopics[j] : null
-            result << moduleParam(call, null, oldParam)
+            result << moduleParam(directive.name().text(), directive.args(), null, oldParam)
         }
         return result
     }
 
-    private static String outputName(MethodCallExpression output, String type) {
-        return Optional.of(output)
-            .flatMap(call -> Optional.ofNullable(asNamedArgs(call)))
-            .flatMap(namedArgs ->
-                namedArgs.stream()
-                    .filter(entry -> entry.getKeyExpression().getText() == type)
-                    .findFirst()
-            )
-            .flatMap(entry -> Optional.ofNullable(
-                entry.getValueExpression() instanceof VariableExpression
-                    ? entry.getValueExpression().getName()
-                    : null
-            ))
-            .orElse(null)
+    /**
+     * The name of an output channel (e.g. {@code emit: bam}) or topic.
+     */
+    private static String outputName(List<Arg> args, String type) {
+        for( final arg : args ) {
+            if( arg instanceof Expr.NamedArg && ((Expr.NamedArg) arg).name().text() == type ) {
+                final value = ((Expr.NamedArg) arg).value()
+                return value instanceof Expr.Ident ? ((Expr.Ident) value).name() : null
+            }
+        }
+        return null
     }
 
-    private static ModuleParam moduleParam(MethodCallExpression call, String emitName, ModuleParam oldParam) {
-        final qualifier = call.getMethodAsString()
-        final arguments = positionalArgs(call)
+    private static ModuleParam moduleParam(String qualifier, List<Arg> args, String emitName, ModuleParam oldParam) {
+        final arguments = positionalArgs(args)
         if( qualifier == 'tuple' )
             return moduleTupleParam(arguments, oldParam)
         final paramName = paramName(arguments) ?: emitName
@@ -127,19 +123,28 @@ class ModuleSpecVisitorV1 {
         )
     }
 
-    private static List<Expression> positionalArgs(MethodCallExpression call) {
-        def arguments = asMethodCallArguments(call)
-        return arguments[0] instanceof NamedArgumentListExpression
-            ? arguments.tail()
-            : arguments
+    private static List<Expr> positionalArgs(List<Arg> args) {
+        final result = new ArrayList<Expr>(args.size())
+        for( final arg : args ) {
+            if( arg instanceof Expr )
+                result << (Expr) arg
+        }
+        return result
     }
 
-    private static ModuleParam moduleTupleParam(List<Expression> arguments, ModuleParam oldParam) {
+    /**
+     * A component of a tuple is a qualifier call (e.g. {@code val(id)}), or
+     * a bare qualifier (e.g. {@code stdin}).
+     */
+    private static ModuleParam moduleTupleParam(List<Expr> arguments, ModuleParam oldParam) {
         final components = new ArrayList<ModuleParam>(arguments.size())
         for( int i = 0; i < arguments.size(); i++ ) {
-            final arg = (MethodCallExpression) arguments[i]
+            final arg = arguments[i]
             final oldComponent = oldParam?.isTuple() && i < oldParam.components.size() ? oldParam.components[i] : null
-            components << moduleParam(arg, null, oldComponent)
+            final component = arg instanceof Expr.Call
+                ? moduleParam(((Expr.Call) arg).name().text(), callArgs((Expr.Call) arg), null, oldComponent)
+                : moduleParam(arg instanceof Expr.Ident ? ((Expr.Ident) arg).name() : null, List.<Arg>of(), null, oldComponent)
+            components << component
         }
         return new ModuleParam(
             name: null,
@@ -148,19 +153,27 @@ class ModuleSpecVisitorV1 {
         )
     }
 
-    private static String paramName(List<Expression> arguments) {
+    private static List<Arg> callArgs(Expr.Call call) {
+        if( call.trailing() == null )
+            return call.args()
+        final result = new ArrayList<Arg>(call.args())
+        result << (Arg) call.trailing()
+        return result
+    }
+
+    private static String paramName(List<Expr> arguments) {
         if( arguments.isEmpty() )
             return null
         final lastArg = arguments.last()
-        return lastArg instanceof VariableExpression
-            ? lastArg.getName()
+        return lastArg instanceof Expr.Ident
+            ? ((Expr.Ident) lastArg).name()
             : null
     }
 
-    private static String paramType(String qualifier, List<Expression> arguments) {
+    private static String paramType(String qualifier, List<Expr> arguments) {
         switch( qualifier ) {
             case 'val':
-                return valType(arguments.last())
+                return arguments ? valType(arguments.last()) : null
             case 'file':
             case 'path':
                 return 'file'
@@ -174,26 +187,24 @@ class ModuleSpecVisitorV1 {
         }
     }
 
-    private static String valType(Expression arg) {
-        if( arg instanceof VariableExpression && arg.getName() == 'meta' )
+    /**
+     * The type of a value input or output, from its literal value. A number
+     * literal has no type here (it was a primitive constant).
+     */
+    private static String valType(Expr arg) {
+        while( arg instanceof Expr.Paren )
+            arg = ((Expr.Paren) arg).expr()
+        if( arg instanceof Expr.Ident && ((Expr.Ident) arg).name() == 'meta' )
             return 'map'
-        switch( arg.getType() ) {
-            case ClassHelper.Boolean_TYPE:
-                return 'boolean'
-            case ClassHelper.Float_TYPE:
-                return 'float'
-            case ClassHelper.Integer_TYPE:
-                return 'integer'
-            case ClassHelper.LIST_TYPE:
-                return 'list'
-            case ClassHelper.MAP_TYPE:
-                return 'map'
-            case ClassHelper.STRING_TYPE:
-            case ClassHelper.GSTRING_TYPE:
-                return 'string'
-            default:
-                return null
-        }
+        if( arg instanceof Expr.BoolLit )
+            return 'boolean'
+        if( arg instanceof Expr.ListLit )
+            return 'list'
+        if( arg instanceof Expr.MapLit )
+            return 'map'
+        if( arg instanceof Expr.StrLit || arg instanceof Expr.InterpStr )
+            return 'string'
+        return null
     }
 
 }

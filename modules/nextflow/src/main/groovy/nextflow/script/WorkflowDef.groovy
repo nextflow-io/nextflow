@@ -233,7 +233,7 @@ class WorkflowParamsDsl {
      *
      * @param name     the parameter name
      * @param clazz    the hidden class holding the declared take types,
-     *                 or null for an untyped workflow (see ScriptToGroovyVisitor)
+     *                 or null for an untyped workflow (see ScriptTranslator)
      * @param optional whether the parameter type is nullable
      */
     void _take_(String name, Class clazz = null, boolean optional = false) {
