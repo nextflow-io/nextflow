@@ -96,6 +96,16 @@ public final class ScriptAnalysis {
     }
 
     /**
+     * Order the given modules so that a module appears after every module
+     * it includes.
+     *
+     * @param modules
+     */
+    public List<Module> orderByDependencies(Collection<Module> modules) {
+        return graph.orderByDependencies(modules);
+    }
+
+    /**
      * Resolve the names of every well-formed module, then check the call
      * arity of each untyped module without errors.
      */

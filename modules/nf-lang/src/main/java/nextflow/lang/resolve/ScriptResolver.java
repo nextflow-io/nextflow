@@ -1937,7 +1937,8 @@ public final class ScriptResolver {
     /**
      * The class named by a property chain {@code p1.p2...pn.C}, if any.
      *
-     * <p>A JDK class is found by its qualified name. Any other qualified name
+     * <p>A JDK class is found by its qualified name, and a name in a
+     * {@code java} package must be one. Any other qualified name
      * is an opaque class (such as {@code nextflow.util.Duration} or a class in
      * {@code lib/}), unless {@code p1} is a variable or another declared
      * name, so that {@code params.FOO} and {@code meta.ID} are properties. A
@@ -1974,6 +1975,8 @@ public final class ScriptResolver {
             dynamic.clear(first.id());
             return Symbol.Builtin.type(jdk);
         }
+        if( isJdkPackage(name) )
+            return null;
         var second = segments.peekFirst();
         if( rootSymbol == null ) {
             if( segments.size() < 2 || !isPackageName(first.name()) )
@@ -1988,6 +1991,14 @@ public final class ScriptResolver {
         }
         dynamic.clear(first.id());
         return Symbol.Builtin.type(TypeDecl.opaque(name));
+    }
+
+    /**
+     * True for a name in a {@code java} package, which only the JDK can
+     * declare, so a class that the JDK does not have does not exist.
+     */
+    private static boolean isJdkPackage(String name) {
+        return name.startsWith("java.");
     }
 
     private static boolean isPackageName(String name) {
@@ -2034,7 +2045,7 @@ public final class ScriptResolver {
             decl = stdlib.resolveClass(name);
             // a class that is not in the JDK, such as a class of the runtime or
             // of a dependency, is opaque
-            if( decl == null )
+            if( decl == null && !isJdkPackage(name) )
                 decl = TypeDecl.opaque(name);
         }
         else {

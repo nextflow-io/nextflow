@@ -17,8 +17,10 @@ package nextflow.script.control;
 
 import java.io.File;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 import groovy.lang.GroovyClassLoader;
 import nextflow.lang.analysis.ScriptAnalysis;
@@ -26,6 +28,7 @@ import nextflow.lang.diag.Diagnostic;
 import nextflow.lang.diag.ErrorCode;
 import nextflow.lang.diag.Severity;
 import nextflow.lang.resolve.FileSourceLoader;
+import nextflow.lang.resolve.Module;
 import nextflow.lang.types.Stdlib;
 import nextflow.script.ast.ScriptNode;
 import nextflow.script.dsl.Types;
@@ -53,6 +56,8 @@ public class HybridScriptParser extends ScriptParser {
 
     private final ScriptAnalysis analysis;
 
+    private final Map<Module,SourceUnit> sources = new LinkedHashMap<>();
+
     public HybridScriptParser(Path projectDir, GroovyClassLoader classLoader) {
         super(projectDir, classLoader);
         this.projectDir = projectDir;
@@ -66,7 +71,9 @@ public class HybridScriptParser extends ScriptParser {
     @Override
     public SourceUnit parse(File file) {
         var result = super.parse(file);
-        analysis.add(file.toPath());
+        var module = analysis.add(file.toPath());
+        if( module != null )
+            sources.putIfAbsent(module, result);
         return result;
     }
 
@@ -77,37 +84,54 @@ public class HybridScriptParser extends ScriptParser {
 
     @Override
     public void analyze() {
+        // parse the included scripts into the Groovy AST, following the
+        // includes resolved by the new analysis (an invalid include is a
+        // diagnostic there, whereas ModuleResolver throws)
         var compiler = compiler();
-        var moduleResolver = new ModuleResolver(projectDir, compiler);
-        var sources = new ArrayList<>(compiler.getSources().values());
-        for( var source : sources )
-            moduleResolver.resolve(source, (uri) -> compiler.createSourceUnit(new File(uri)));
+        for( var module : analysis.modules() ) {
+            if( sources.containsKey(module) )
+                continue;
+            var source = compiler.getSource(module.uri());
+            if( source == null ) {
+                source = compiler.createSourceUnit(new File(module.uri()));
+                compiler.addSource(source);
+                compiler.compile(source);
+            }
+            sources.put(module, source);
+        }
 
         // resolve names in the Groovy AST, for the type checker and the
         // formatter, and drop the diagnostics
+        var oldErrors = new HashSet<SourceUnit>();
         for( var source : compiler.getSources().values() ) {
             var errors = (LazyErrorCollector) source.getErrorCollector();
             var errorCount = errors.getErrorCount();
             var warningCount = errors.getWarningCount();
             new ResolveIncludeVisitor(source, projectDir, compiler).visit();
             new ScriptResolveVisitor(source, compiler.compilationUnit(), Types.DEFAULT_SCRIPT_IMPORTS, Collections.emptyList()).visit();
+            if( errors.getErrorCount() > errorCount )
+                oldErrors.add(source);
             errors.truncate(errorCount, warningCount);
         }
 
         // report the diagnostics of the new analysis
         analysis.analyze();
-        for( var source : compiler.getSources().values() ) {
-            var module = analysis.module(Path.of(source.getSource().getURI()));
-            if( module == null || !module.isWellFormed() )
+        for( var entry : sources.entrySet() ) {
+            var module = entry.getKey();
+            if( !module.isWellFormed() )
                 continue;
             for( var d : analysis.analysisDiagnostics(module) )
-                report(source, d);
+                report(entry.getValue(), d);
         }
 
         // type checking -- included modules must be checked before the files
-        // that include them
-        for( var source : moduleResolver.orderByDependencies(compiler.getSources().values()) ) {
-            if( source.getErrorCollector().hasErrors() )
+        // that include them. A module whose names the Groovy-based resolution
+        // could not resolve (e.g. a lib/ class in a subdirectory, which the new
+        // analysis finds) is not checked, since the type checker would report
+        // errors on the unresolved names.
+        for( var module : analysis.orderByDependencies(sources.keySet()) ) {
+            var source = sources.get(module);
+            if( source.getErrorCollector().hasErrors() || oldErrors.contains(source) )
                 continue;
             if( source.getAST() instanceof ScriptNode sn && sn.isTypingEnabled() )
                 new TypeCheckingVisitor(source).visit();

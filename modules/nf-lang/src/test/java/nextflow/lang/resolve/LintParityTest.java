@@ -443,6 +443,26 @@ class LintParityTest {
             "error 9:13-9:16 `Foo` is not defined");
     }
 
+    /** Only the JDK declares classes in a {@code java} package, so these are not opaque. */
+    @Test
+    void qualifiedNamesInJavaPackages() {
+        assertLint("""
+            def f() {
+                def a = java.lang.Strin
+                def b = java.util.Lst.of()
+                def c: java.util.Lst = null
+                def d: List<java.lang.Strin> = null
+                def e = new java.util.Lst()
+                return [a, b, c, d, e]
+            }
+            """,
+            "error 2:13-2:17 `java` is not defined",
+            "error 3:13-3:17 `java` is not defined",
+            "error 4:9-4:25 `java.util.Lst` is not defined",
+            "error 5:9-5:33 `java.lang.Strin` is not defined",
+            "error 6:13-6:32 `java.util.Lst` is not defined");
+    }
+
     /** Undefined types in every position. */
     @Test
     void typeNames() {
