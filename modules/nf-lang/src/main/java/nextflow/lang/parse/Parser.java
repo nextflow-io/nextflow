@@ -249,7 +249,7 @@ public final class Parser {
                 if (atWord("record"))
                     yield !peek(1).isName();
                 if (atWord("params") || atWord("output"))
-                    yield peek(1) != LBRACE;
+                    yield !braceAt(1);
                 if (atWord("agent") && peek(1).isName())
                     yield false;
                 yield !(atWord("import") && atLineStart()) && !atLegacyFunction(pos);
@@ -351,9 +351,9 @@ public final class Parser {
                     return workflow();
                 if (atWord("record"))
                     return recordType();
-                if (atWord("params") && peek(1) == LBRACE)
+                if (atWord("params") && braceAt(1))
                     return paramsBlock();
-                if (atWord("output") && peek(1) == LBRACE)
+                if (atWord("output") && braceAt(1))
                     return outputBlock();
                 if (atWord("agent") && peek(1).isName())
                     return agent();
@@ -391,7 +391,7 @@ public final class Parser {
         return switch (cur()) {
             case INCLUDE, DEF, PROCESS, ENUM -> true;
             case IDENT -> (atWord("workflow") || atWord("record") || atWord("agent")) && peek(1) == IDENT
-                || (atWord("workflow") || atWord("params") || atWord("output")) && peek(1) == LBRACE
+                || (atWord("workflow") || atWord("params") || atWord("output")) && braceAt(1)
                 || atWord("nextflow") && peek(1) == DOT
                 || atLegacyFunction(pos);
             default -> false;
@@ -454,6 +454,7 @@ public final class Parser {
         var start = start();
         advance();
         var names = new ArrayList<Decl.IncludeName>();
+        skipNlBeforeBrace();
         var open = pos;
         if (expectOpenBrace()) {
             skipNls();
@@ -538,6 +539,7 @@ public final class Parser {
         advance();
         var name = expectName("a record name");
         var fields = new ArrayList<Param>();
+        skipNlBeforeBrace();
         var open = pos;
         if (expectOpenBrace()) {
             skipNls();
@@ -563,6 +565,7 @@ public final class Parser {
         advance();
         var name = expectName("an enum name");
         var constants = new ArrayList<Decl.EnumConstant>();
+        skipNlBeforeBrace();
         var open = pos;
         if (expectOpenBrace()) {
             skipNls();
@@ -596,7 +599,7 @@ public final class Parser {
     private Decl workflow() {
         var start = start();
         advance();
-        var entry = cur() == LBRACE;
+        var entry = braceAt(0);
         var name = entry ? null : expectName("a workflow name");
         Section.Take take = null;
         Section.Main main = null;
@@ -605,6 +608,7 @@ public final class Parser {
         Section.OnComplete onComplete = null;
         Section.OnError onError = null;
         var empty = false;
+        skipNlBeforeBrace();
         var open = pos;
         var opened = expectOpenBrace();
         if (opened) {
@@ -893,6 +897,7 @@ public final class Parser {
         var start = start();
         advance();
         var params = new ArrayList<Param>();
+        skipNlBeforeBrace();
         var open = pos;
         if (expectOpenBrace()) {
             skipNls();
@@ -921,6 +926,7 @@ public final class Parser {
         var start = start();
         advance();
         var outputs = new ArrayList<Decl.WorkflowOutput>();
+        skipNlBeforeBrace();
         var open = pos;
         if (expectOpenBrace()) {
             skipNls();
@@ -993,6 +999,7 @@ public final class Parser {
         var lead = new ArrayList<Stmt>();
         var sections = new ArrayList<RawSection>();
         var empty = false;
+        skipNlBeforeBrace();
         var open = pos;
         var opened = expectOpenBrace();
         if (opened) {
@@ -1372,6 +1379,7 @@ public final class Parser {
         Section.Output output = null;
         Section.Prompt prompt = null;
         var empty = false;
+        skipNlBeforeBrace();
         var open = pos;
         var opened = expectOpenBrace();
         if (opened) {
@@ -1609,6 +1617,7 @@ public final class Parser {
     // ======================================================================
 
     private Block block() {
+        skipNlBeforeBrace();
         var start = start();
         var open = pos;
         if (!expectOpenBrace())
@@ -1765,7 +1774,7 @@ public final class Parser {
         if (op == null) {
             if ((target instanceof Expr.Ident || target instanceof Expr.Property) && commandArgAt(0))
                 target = commandCall(target);
-            else if (cur() == COMMA && syntaxErrors == errorCount && !tooDeep)
+            else if ((cur() == COMMA || cur() == NL && peek(1) == COMMA) && syntaxErrors == errorCount && !tooDeep)
                 target = parenCommand(target, diagnosticCount);
             return new Stmt.ExprStmt(id(), spanFrom(start), target);
         }
@@ -1791,6 +1800,13 @@ public final class Parser {
         return new Stmt.Assign(id(), spanFrom(start), target, op, value);
     }
 
+    /** A ',' between command arguments, which may start the next line, as in Nextflow's grammar. */
+    private boolean acceptArgComma() {
+        if (cur() == NL && peek(1) == COMMA)
+            advance();
+        return accept(COMMA);
+    }
+
     /**
      * A call without parentheses, {@code name args} or {@code a.b args}, as
      * the statement {@code println 'x'}: the same node as {@code name(args)}.
@@ -1798,7 +1814,7 @@ public final class Parser {
     private Expr.Call commandCall(Expr callee) {
         var args = new ArrayList<Arg>();
         args.add(arg());
-        while (accept(COMMA)) {
+        while (acceptArgComma()) {
             skipNls();
             args.add(arg());
         }
@@ -1840,7 +1856,7 @@ public final class Parser {
         prevEnd = paren;
         var args = new ArrayList<Arg>();
         args.add(arg());
-        while (accept(COMMA)) {
+        while (acceptArgComma()) {
             skipNls();
             args.add(arg());
         }
@@ -2132,8 +2148,7 @@ public final class Parser {
     /**
      * The body of {@code if}, {@code else}, {@code try}, or {@code catch}: a
      * braced block, or a single statement on the same line or the next, as a
-     * block with that statement. A '{' on the next line is reported and
-     * accepted.
+     * block with that statement.
      */
     private Block statementOrBlock() {
         if (cur() == LBRACE || (cur() == NL && peek(1) == LBRACE))
@@ -2405,18 +2420,19 @@ public final class Parser {
             case AMP -> 6;
             case REGEX_FIND, REGEX_MATCH -> 7;
             case EQ, NE, SPACESHIP -> 8;
-            case LT, LE, GT, GE, IN, NOT_IN, INSTANCEOF, NOT_INSTANCEOF -> 9;
-            case AS -> 10;
-            case RANGE, RANGE_EXCLUSIVE, SHL -> 11;
-            case PLUS, MINUS -> 12;
-            case STAR, SLASH, PERCENT -> 13;
+            case LT, LE, GT, GE, IN, NOT_IN -> 9;
+            case INSTANCEOF, NOT_INSTANCEOF -> 10;
+            case AS -> 11;
+            case RANGE, RANGE_EXCLUSIVE, SHL -> 12;
+            case PLUS, MINUS -> 13;
+            case STAR, SLASH, PERCENT -> 14;
             case POWER -> POWER_LEVEL;
             default -> 0;
         };
     }
 
     private static boolean isNonAssociative(int level) {
-        return level == 7 || level == 8 || level == 9 || level == 11;
+        return level == 7 || level == 8 || level == 9 || level == Expr.BinaryOp.RANGE.precedence;
     }
 
     private static Expr.BinaryOp binaryOp(TokenKind kind) {
@@ -3299,6 +3315,16 @@ public final class Parser {
         return typeFrom(start, new Name(span, text(span)), use);
     }
 
+    /** A type argument, whose nesting is limited. */
+    private TypeRef typeArgument() {
+        try {
+            return enter() ? type(TypeUse.ANNOTATION) : new TypeRef.Error(id(), Span.at(prevEnd));
+        }
+        finally {
+            nesting--;
+        }
+    }
+
     /** Reports a type name whose last segment is not capitalized (cold). */
     private void notAClassName(int i) {
         error(ErrorCode.E0100, new Span(starts[i], ends[i]), "expected a class name, found '" + text(new Span(starts[i], ends[i])) + "'",
@@ -3308,7 +3334,7 @@ public final class Parser {
     /** The rest of a type after its name. */
     private TypeRef typeFrom(int start, Name name, TypeUse use) {
         var args = new ArrayList<TypeRef>();
-        if (cur() == LT && use != TypeUse.CATCH) {
+        if (cur() == LT && use != TypeUse.CATCH && (use != TypeUse.CAST || typeArgsAhead())) {
             advance();
             while (true) {
                 if (cur() == QUESTION && (peek(1) == COMMA || peek(1) == GT || peek(1) == GE)) {
@@ -3320,7 +3346,7 @@ public final class Parser {
                     args.add(new TypeRef.Wildcard(id(), span));
                 }
                 else {
-                    args.add(type(TypeUse.ANNOTATION));
+                    args.add(typeArgument());
                 }
                 if (!accept(COMMA))
                     break;
@@ -3347,6 +3373,28 @@ public final class Parser {
             nullable = true;
         }
         return new TypeRef.Named(id(), spanFrom(start), name, args, nullable);
+    }
+
+    /**
+     * After {@code as T} or {@code instanceof T}, whether the '<' at the
+     * current token opens type arguments rather than a comparison, as in
+     * {@code a as T < b}.
+     */
+    private boolean typeArgsAhead() {
+        var depth = 0;
+        for (int i = 0; ; i++) {
+            switch (peek(i)) {
+                case LT -> depth++;
+                case GT -> {
+                    if (--depth == 0)
+                        return true;
+                }
+                case IDENT, DOT, COMMA, QUESTION -> { }
+                default -> {
+                    return false;
+                }
+            }
+        }
     }
 
     /** {@code x: T} in a config file, best effort: Nextflow's config grammar has no typed declarations. */
@@ -3418,7 +3466,7 @@ public final class Parser {
                 // `cpus (2) * x`: the parentheses start the first argument
                 var paren = new Expr.Paren(id(), spanFrom(parenStart), first);
                 args.add(binaryFrom(selectors(paren), 1));
-                while (accept(COMMA)) {
+                while (acceptArgComma()) {
                     skipNls();
                     args.add(arg());
                 }
@@ -3435,7 +3483,7 @@ public final class Parser {
         }
         else {
             args.add(arg());
-            while (accept(COMMA)) {
+            while (acceptArgComma()) {
                 skipNls();
                 args.add(arg());
             }
@@ -3584,6 +3632,7 @@ public final class Parser {
     private ConfigStmt.Plugins plugins(int start) {
         var name = name();
         var body = new ArrayList<Directive>();
+        skipNlBeforeBrace();
         var open = pos;
         if (expectOpenBrace()) {
             skipNls();
@@ -3617,6 +3666,7 @@ public final class Parser {
     }
 
     private List<ConfigStmt> configBlockBody() {
+        skipNlBeforeBrace();
         var open = pos;
         if (!expectOpenBrace())
             return List.of();
@@ -3674,22 +3724,20 @@ public final class Parser {
         return false;
     }
 
-    /**
-     * Expect
-     * '{' on the same line. A '{' on the next line is reported and accepted.
-     */
+    /** Whether a '{' is at {@code offset}, or on the next line. */
+    private boolean braceAt(int offset) {
+        return peek(offset) == LBRACE || peek(offset) == NL && peek(offset + 1) == LBRACE;
+    }
+
+    /** A '{' may be on the next line, as Nextflow's grammars allow. */
+    private void skipNlBeforeBrace() {
+        if (cur() == NL && peek(1) == LBRACE)
+            advance();
+    }
+
     private boolean expectOpenBrace() {
         if (accept(LBRACE))
             return true;
-        if (cur() == NL && peek(1) == LBRACE) {
-            advance();
-            // Nextflow's config grammar allows it
-            if (!config)
-                error(ErrorCode.E0102, curSpan(), "opening brace must be on the same line", null,
-                    "move '{' to the end of the previous line");
-            advance();
-            return true;
-        }
         unexpected("'{'", null);
         return false;
     }

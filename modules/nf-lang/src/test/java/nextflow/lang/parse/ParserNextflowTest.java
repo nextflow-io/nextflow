@@ -211,6 +211,8 @@ class ParserNextflowTest {
             var result = rawScript("workflow {\n    x = " + "[".repeat(depth) + "]".repeat(depth) + "\n}\n");
             assertThat(messages(result)).containsExactly("the code is nested too deeply");
             assertThat(rawScript("workflow {\n    x = " + "[".repeat(400) + "]".repeat(400) + "\n}\n").diagnostics()).isEmpty();
+            var generics = rawScript("workflow {\n    x = y as " + "List<".repeat(depth) + "T" + ">".repeat(depth) + "\n}\n");
+            assertThat(messages(generics)).containsExactly("the code is nested too deeply");
         }
     }
 

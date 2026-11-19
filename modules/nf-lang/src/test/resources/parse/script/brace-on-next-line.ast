@@ -1,0 +1,33 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Params
+    Param x: Integer
+      Int 1
+  Function f
+    Param a
+    Block
+      If
+        Ident a
+        Block
+          ExprStmt
+            Call g
+        else: Block
+          Try
+            Block
+              ExprStmt
+                Call h
+            Catch
+              Param e
+              Block
+  Process P
+    Script
+      ExprStmt
+        Str "echo"
+  UnnamedWorkflow
+    Main
+      ExprStmt
+        Call f
+          Property .x
+            Ident params
+  OutputBlock

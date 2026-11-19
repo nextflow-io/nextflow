@@ -1,7 +1,0 @@
-ScriptFile
-  FeatureFlag "nextflow.enable.types"
-    Bool true
-  Function f
-    Block
-      ExprStmt
-        Call g

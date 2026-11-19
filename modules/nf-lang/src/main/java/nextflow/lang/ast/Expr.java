@@ -161,10 +161,10 @@ public sealed interface Expr extends Arg {
         FIND("=~", 7), MATCH("==~", 7),
         EQ("==", 8), NE("!=", 8), COMPARE("<=>", 8),
         LT("<", 9), LE("<=", 9), GT(">", 9), GE(">=", 9), IN("in", 9), NOT_IN("!in", 9),
-        RANGE("..", 11), RANGE_EXCLUSIVE("..<", 11), LEFT_SHIFT("<<", 11), RIGHT_SHIFT(">>", 11),
-        UNSIGNED_RIGHT_SHIFT(">>>", 11),
-        ADD("+", 12), SUB("-", 12),
-        MUL("*", 13), DIV("/", 13), MOD("%", 13),
+        RANGE("..", 12), RANGE_EXCLUSIVE("..<", 12), LEFT_SHIFT("<<", 12), RIGHT_SHIFT(">>", 12),
+        UNSIGNED_RIGHT_SHIFT(">>>", 12),
+        ADD("+", 13), SUB("-", 13),
+        MUL("*", 14), DIV("/", 14), MOD("%", 14),
         POWER("**", 15);
 
         public final String text;

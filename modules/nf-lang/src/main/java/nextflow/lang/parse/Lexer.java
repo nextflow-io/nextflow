@@ -19,6 +19,7 @@ import static nextflow.lang.parse.TokenKind.*;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import nextflow.lang.diag.Diagnostic;
 import nextflow.lang.diag.ErrorCode;
@@ -102,6 +103,28 @@ public final class Lexer {
             }
         }
         emit(EOF, length, length);
+        bareCarriageReturns();
+    }
+
+    /**
+     * Report the first carriage return outside comments that is not followed
+     * by a newline. Groovy counts it as a line ending, which would shift the
+     * line numbers of the generated code.
+     */
+    private void bareCarriageReturns() {
+        var comment = 0;
+        for (int i = text.indexOf('\r'); i >= 0; i = text.indexOf('\r', i + 1)) {
+            if (i + 1 < length && text.charAt(i + 1) == '\n')
+                continue;
+            while (comment < comments.size() && comments.get(comment).span().end() <= i)
+                comment++;
+            if (comment < comments.size() && comments.get(comment).span().start() <= i)
+                continue;
+            error(ErrorCode.E0001, "unexpected carriage return", new Span(i, i + 1), "carriage return",
+                "only LF and CRLF line endings are supported");
+            diagnostics.sort(Comparator.comparingInt(d -> d.span().start()));
+            return;
+        }
     }
 
     /** Skip spaces, tabs, and line continuations (a '\\' at the end of a line). */
@@ -317,6 +340,10 @@ public final class Lexer {
             pos = end + 2;
         }
         comments.add(new Comment(new Span(start, pos), Comment.Kind.BLOCK));
+        // a comment over several lines ends the line, as in Nextflow's grammar
+        var newline = text.indexOf('\n', start);
+        if (newline >= 0 && newline < pos && newlinesEmitted() && count > 0 && kinds[count - 1] != NL)
+            emit(NL, newline, newline + 1);
     }
 
     private int lineEnd(int from) {

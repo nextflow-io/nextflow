@@ -1,0 +1,17 @@
+ScriptFile untyped
+  Process P
+    Directive publishDir
+      Str "results"
+      NamedArg mode
+        Str "copy"
+    OutputLegacy
+      Directive tuple
+        Call val
+          Ident meta
+        Call path
+          Str "*.json"
+        NamedArg emit
+          Ident json
+    Script
+      ExprStmt
+        Str "echo"

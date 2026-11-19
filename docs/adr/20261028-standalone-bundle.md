@@ -115,7 +115,7 @@ The Nextflow modules and Groovy are 14 MB of the 38 MB jar (raw, Groovy 5). The 
 
 The possible reductions, which also apply to the jar of the other distributions:
 
-- **A hand-written parser for nf-lang** (under consideration) removes ANTLR entirely. Otherwise, excluding the `antlr` configuration from `api` drops the tool and keeps the runtime.
+- **A hand-written parser for nf-lang** removes ANTLR entirely. Done: see [20261118-handwritten-parser](20261118-handwritten-parser.md).
 - **Woodstox** could move to nf-amazon, if the plugin sets the thread context classloader around SDK calls (`XMLInputFactory.newInstance()` looks it up there). Dropping it would bring back the heap growth.
 - **javax.mail and jsoup** (1.3 MB) are only used by notifications, which could move to a plugin.
 - **json-schema-validator** saves only 0.6 MB: Jackson is also needed by npr-api, lib-httpx and groovy-yaml.

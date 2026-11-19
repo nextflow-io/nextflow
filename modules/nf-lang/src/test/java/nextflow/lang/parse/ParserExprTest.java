@@ -148,7 +148,7 @@ class ParserExprTest {
 
         @ParameterizedTest
         @ValueSource(strings = {"a == b == c", "a != b == c", "a < b < c", "a <= b in c", "1..2..3", "a =~ b =~ c", "a ==~ b =~ c",
-            "a <=> b == c", "a !in b < c", "a < b instanceof T", "1..<2..3", "a << 1..2", "1..2 >> a"})
+            "a <=> b == c", "a !in b < c", "1..<2..3", "a << 1..2", "1..2 >> a"})
         void comparisonsAndRangesCannotBeChained(String source) {
             assertThat(errors(source)).containsExactly(ErrorCode.E0103);
         }
@@ -421,10 +421,17 @@ class ParserExprTest {
             assertThat(parse(source)).isEqualTo(parsed);
         }
 
-        @Test
-        void lessThanAfterACastTypeOpensTypeArguments() {
-            assertThat(parse("(x as T) < c")).isEqualTo("(< (() (as x T)) c)");
-            assertThat(errors("x as T < c")).containsExactly(ErrorCode.E0100);
+        @ParameterizedTest
+        @CsvSource(delimiterString = "=>", textBlock = """
+            x as T < c                   => (< (as x T) c)
+            x as T<U> < c                => (< (as x T<U>) c)
+            x instanceof T < c           => (< (instanceof x T) c)
+            a < b instanceof T           => (< a (instanceof b T))
+            a instanceof T as U          => (as (instanceof a T) U)
+            a as T instanceof U          => (instanceof (as a T) U)
+            """)
+        void lessThanOpensTypeArgumentsOnlyIfTheyAreClosed(String source, String parsed) {
+            assertThat(parse(source)).isEqualTo(parsed);
         }
 
         @Test

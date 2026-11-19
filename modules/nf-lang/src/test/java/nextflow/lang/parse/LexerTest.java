@@ -558,6 +558,14 @@ class LexerTest {
         @Test
         void carriageReturnIsWhitespace() {
             assertThat(lex("a\r\nb")).isEqualTo("IDENT(a) NL IDENT(b)");
+            assertThat(errors("a\r\nb\r\n")).isEmpty();
+        }
+
+        @Test
+        void carriageReturnWithoutNewlineIsReportedOnce() {
+            assertThat(errors("a\rb\rc")).containsExactly(ErrorCode.E0001);
+            assertThat(errors("x = 'a\rb'")).containsExactly(ErrorCode.E0001);
+            assertThat(errors("// a\rb\nc /* \r */")).isEmpty();
         }
     }
 
@@ -577,6 +585,14 @@ class LexerTest {
         void lineCommentDoesNotIncludeTheNewline() {
             assertThat(lex("a // c\nb")).isEqualTo("IDENT(a) NL IDENT(b)");
             assertThat(tokens("a // c\r\nb").comments().get(0).span()).isEqualTo(new Span(2, 6));
+        }
+
+        @Test
+        void blockCommentOverSeveralLinesEndsTheLine() {
+            assertThat(lex("a /* b */ c")).isEqualTo("IDENT(a) IDENT(c)");
+            assertThat(lex("a /* b\n */ c")).isEqualTo("IDENT(a) NL IDENT(c)");
+            assertThat(lex("a /* b\n */\nc")).isEqualTo("IDENT(a) NL IDENT(c)");
+            assertThat(lex("(a /* b\n */ c)")).isEqualTo("LPAREN IDENT(a) IDENT(c) RPAREN");
         }
 
         @Test
