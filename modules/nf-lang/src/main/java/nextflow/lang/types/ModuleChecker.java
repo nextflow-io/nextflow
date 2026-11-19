@@ -176,6 +176,8 @@ final class ModuleChecker {
         this.floatType = stdlib.typeOf(Double.class);
         this.booleanType = stdlib.typeOf(Boolean.class);
         this.pathType = stdlib.typeOf(java.nio.file.Path.class);
+        if( module != null )
+            this.paramsType = paramsType(module);
     }
 
     /** The results so far, which other modules read while this module is checked. */
@@ -257,10 +259,6 @@ final class ModuleChecker {
             if( !hasDeclarations )
                 entry = snippet;
         }
-        if( params != null && entry != null )
-            paramsType = paramsType(params);
-        else if( entry != null )
-            paramsType = checker.declaredParams(module);
 
         if( params != null ) {
             for( var param : params.params() ) {
@@ -288,6 +286,32 @@ final class ModuleChecker {
                 visitOutput(output);
         }
         return typing();
+    }
+
+    /**
+     * The type of {@code params} in the entry workflow and output block of a
+     * script: the params block, or else the declared params, if any. Known
+     * before the module is checked, for on-demand queries on a module that
+     * is not checked.
+     */
+    private Type paramsType(Module module) {
+        Decl.Params params = null;
+        Decl entry = null;
+        var hasSnippet = false;
+        var hasDeclarations = false;
+        for( var decl : module.root().decls() ) {
+            if( decl instanceof Decl.Params d )
+                params = d;
+            else if( decl instanceof Decl.UnnamedWorkflow d )
+                entry = d;
+            else if( decl instanceof Decl.Snippet )
+                hasSnippet = true;
+            if( !(decl instanceof Decl.Snippet || decl instanceof Decl.Error) )
+                hasDeclarations = true;
+        }
+        if( entry == null && !(hasSnippet && !hasDeclarations) )
+            return null;
+        return params != null ? paramsType(params) : checker.declaredParams(module);
     }
 
     /**

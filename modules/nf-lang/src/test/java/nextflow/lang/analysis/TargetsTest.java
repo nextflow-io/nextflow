@@ -256,4 +256,31 @@ class TargetsTest {
         var greet = call(module, "greet");
         assertThat(analysis.methodTarget(module, greet)).isSameAs(analysis.methodTarget(module, greet));
     }
+
+    @Test
+    void paramsOfScriptThatIsNotCheckedHaveTheTypesOfTheParamsBlock() {
+        var a = analyze("""
+            nextflow.enable.types = true
+
+            params {
+                input: Path
+                count: Integer = 3
+            }
+
+            workflow {
+                main:
+                println params.input.name
+                println params.count
+                println(
+            }
+            """);
+        var analysis = a.analysis();
+        var module = a.module();
+        assertThat(module.isWellFormed()).isFalse();
+        var input = property(module, "input");
+        assertThat(analysis.typeOf(module, input.receiver()).display()).isEqualTo("ParamsMap");
+        assertThat(analysis.typeOf(module, input).display()).isEqualTo("Path");
+        assertThat(analysis.typeOf(module, property(module, "name")).display()).isEqualTo("String");
+        assertThat(analysis.typeOf(module, property(module, "count")).display()).isEqualTo("Integer");
+    }
 }
