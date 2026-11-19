@@ -157,7 +157,12 @@ public enum ErrorCode {
 
     // structural errors
     E0406("agent with several outputs"),
-    W0400("process with several outputs");
+    W0400("process with several outputs"),
+
+    // config files (names in config closures use the codes of scripts)
+    E0500("config include source not found"),
+    E0501("config include outside the top level or a profile"),
+    W0500("workflow handler in a config file");
 
     private final String description;
 

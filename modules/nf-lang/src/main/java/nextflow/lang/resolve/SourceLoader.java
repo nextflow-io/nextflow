@@ -16,6 +16,7 @@
 package nextflow.lang.resolve;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 
 /**
@@ -32,4 +33,13 @@ public interface SourceLoader {
      * @param path an absolute, normalized path
      */
     String read(Path path) throws IOException;
+
+    /**
+     * Whether a file or directory exists.
+     *
+     * @param path an absolute, normalized path
+     */
+    default boolean exists(Path path) {
+        return Files.exists(path);
+    }
 }

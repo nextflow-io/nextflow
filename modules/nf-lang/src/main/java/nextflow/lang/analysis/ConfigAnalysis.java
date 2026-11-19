@@ -1,0 +1,161 @@
+/*
+ * Copyright 2013-2026, Seqera Labs
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package nextflow.lang.analysis;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import nextflow.lang.diag.Diagnostic;
+import nextflow.lang.parse.Parser;
+import nextflow.lang.resolve.ConfigModule;
+import nextflow.lang.resolve.ConfigResolver;
+import nextflow.lang.resolve.Resolution;
+import nextflow.lang.resolve.SourceLoader;
+import nextflow.lang.source.SourceFile;
+import nextflow.lang.types.Stdlib;
+
+/**
+ * The analysis of config files, for lint and the language server.
+ *
+ * <pre>
+ * var analysis = new ConfigAnalysis(Stdlib.standard(), new FileSourceLoader());
+ * var config = analysis.add(path);
+ * analysis.analyze();
+ * analysis.diagnostics(config);
+ * </pre>
+ *
+ * <p>Each config file is analyzed on its own: the files that it includes are
+ * not loaded, only checked to exist.
+ *
+ * @author Ben Sherman <bentshermann@gmail.com>
+ */
+public final class ConfigAnalysis {
+
+    private final Stdlib stdlib;
+
+    private final SourceLoader loader;
+
+    private final Map<Path,ConfigModule> configs = new LinkedHashMap<>();
+
+    private final Map<ConfigModule,Resolution> resolutions = new IdentityHashMap<>();
+
+    private boolean analyzed;
+
+    public ConfigAnalysis(Stdlib stdlib, SourceLoader loader) {
+        this.stdlib = stdlib;
+        this.loader = loader;
+    }
+
+    /**
+     * Parse a config file.
+     *
+     * @param path
+     * @return the config file, or null if it does not exist
+     */
+    public ConfigModule add(Path path) {
+        if( analyzed )
+            throw new IllegalStateException("Config files cannot be added after the analysis");
+        var key = path.toAbsolutePath().normalize();
+        var existing = configs.get(key);
+        if( existing != null )
+            return existing;
+        String text;
+        try {
+            text = loader.read(key);
+        }
+        catch( IOException e ) {
+            throw new UncheckedIOException(e);
+        }
+        if( text == null )
+            return null;
+        var source = new SourceFile(key.toString(), text);
+        var config = new ConfigModule(key, source, Parser.parseConfig(source));
+        configs.put(key, config);
+        return config;
+    }
+
+    /** The config files, in the order in which they were added. */
+    public Collection<ConfigModule> configs() {
+        return Collections.unmodifiableCollection(configs.values());
+    }
+
+    public ConfigModule config(Path path) {
+        return configs.get(path.toAbsolutePath().normalize());
+    }
+
+    /**
+     * Resolve the names of every well-formed config file.
+     */
+    public void analyze() {
+        if( analyzed )
+            return;
+        analyzed = true;
+        for( var config : configs.values() ) {
+            if( config.isWellFormed() )
+                resolutions.put(config, new ConfigResolver(stdlib, loader, config).resolve());
+        }
+    }
+
+    /**
+     * The resolved names of a well-formed config file, or null.
+     *
+     * @param config
+     */
+    public Resolution resolution(ConfigModule config) {
+        requireAnalyzed();
+        return resolutions.get(config);
+    }
+
+    /**
+     * The diagnostics of the analysis of a config file (not of the parser),
+     * in the order of the checks.
+     *
+     * @param config
+     */
+    public List<Diagnostic> analysisDiagnostics(ConfigModule config) {
+        requireAnalyzed();
+        var resolution = resolutions.get(config);
+        return resolution != null ? resolution.diagnostics() : List.of();
+    }
+
+    /**
+     * All diagnostics of a config file, sorted by position: those of the
+     * parser and those of the analysis.
+     *
+     * @param config
+     */
+    public List<Diagnostic> diagnostics(ConfigModule config) {
+        requireAnalyzed();
+        var result = new ArrayList<>(config.parse().diagnostics());
+        result.addAll(analysisDiagnostics(config));
+        result.sort(Comparator.comparingInt(d -> d.span().start()));
+        return result;
+    }
+
+    private void requireAnalyzed() {
+        if( !analyzed )
+            throw new IllegalStateException("The config files are not analyzed yet");
+    }
+}

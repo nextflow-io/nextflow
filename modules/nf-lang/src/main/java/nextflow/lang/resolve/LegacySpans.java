@@ -15,6 +15,7 @@
  */
 package nextflow.lang.resolve;
 
+import nextflow.lang.ast.ConfigFile;
 import nextflow.lang.ast.Expr;
 import nextflow.lang.ast.Node;
 import nextflow.lang.ast.NodeMap;
@@ -45,8 +46,16 @@ public final class LegacySpans {
     private final NodeMap<Span> spans;
 
     public LegacySpans(ScriptFile root) {
-        this.text = root.source().text();
-        this.spans = new NodeMap<>(root.nodeCount());
+        this(root, root.source().text(), root.nodeCount());
+    }
+
+    public LegacySpans(ConfigFile root) {
+        this(root, root.source().text(), root.nodeCount());
+    }
+
+    private LegacySpans(Node root, String text, int nodeCount) {
+        this.text = text;
+        this.spans = new NodeMap<>(nodeCount);
         visit(root);
     }
 

@@ -24,6 +24,7 @@ import java.util.List;
 import nextflow.config.ast.ConfigIncludeNode;
 import nextflow.config.ast.ConfigNode;
 import nextflow.config.ast.ConfigVisitorSupport;
+import nextflow.lang.resolve.ConfigResolver;
 import nextflow.script.control.PhaseAware;
 import nextflow.script.control.Phases;
 import org.codehaus.groovy.ast.ASTNode;
@@ -79,21 +80,11 @@ public class ResolveIncludeVisitor extends ConfigVisitorSupport {
     }
 
     protected static URI getIncludeUri(URI uri, String source) {
-        // return source URI if it is already an absolute URI (e.g. http URL)
-        try {
-            var sourceUri = new URI(source);
-            if( sourceUri.getScheme() != null )
-                return sourceUri;
-        }
-        catch( Exception e ) {
-            // ignore
-        }
-        // otherwise, resolve the source path against the including URI
-        return Path.of(uri).getParent().resolve(source).normalize().toUri();
+        return ConfigResolver.includeUri(uri, source);
     }
 
     protected static boolean isIncludeLocal(URI includeUri) {
-        return "file".equals(includeUri.getScheme());
+        return ConfigResolver.isLocal(includeUri);
     }
 
     @Override

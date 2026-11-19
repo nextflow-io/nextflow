@@ -30,8 +30,10 @@ import nextflow.lang.analysis.ScriptAnalysis;
 import nextflow.lang.diag.Diagnostic;
 import nextflow.lang.diag.ErrorCode;
 import nextflow.lang.diag.Severity;
+import nextflow.lang.parse.ParseResult;
 import nextflow.lang.resolve.FileSourceLoader;
 import nextflow.lang.resolve.Module;
+import nextflow.lang.source.SourceFile;
 import nextflow.lang.types.Stdlib;
 import nextflow.script.dsl.Types;
 import org.codehaus.groovy.control.CompilerConfiguration;
@@ -97,7 +99,7 @@ public class ScriptLinter {
         for( var module : analysis.modules() ) {
             var source = new SourceUnit(new File(module.uri()), CONFIG, classLoader, new LazyErrorCollector(CONFIG));
             sources.put(module, source);
-            reportParse(source, module);
+            reportParse(source, module.parse(), module.source());
             if( module.isWellFormed() ) {
                 for( var d : analysis.analysisDiagnostics(module) )
                     report(source, d);
@@ -150,14 +152,16 @@ public class ScriptLinter {
 
     /**
      * Report the diagnostics of the parser: only the syntax errors if the
-     * script is not well-formed, as the Groovy AST builder did.
+     * file is not well-formed, as the Groovy AST builder did.
+     *
+     * @param source
+     * @param parse
+     * @param file
      */
-    private static void reportParse(SourceUnit source, Module module) {
-        var parse = module.parse();
-        var file = module.source();
+    public static void reportParse(SourceUnit source, ParseResult<?> parse, SourceFile file) {
         var errors = source.getErrorCollector();
         for( var d : parse.diagnostics() ) {
-            if( !module.isWellFormed() && !parse.isSyntaxError(d) )
+            if( !parse.wellFormed() && !parse.isSyntaxError(d) )
                 continue;
             var span = d.span();
             if( !d.isError() ) {
@@ -173,8 +177,11 @@ public class ScriptLinter {
     /**
      * Report a diagnostic of the analysis: an error, a warning, or a hint,
      * which lint drops (a paranoid warning).
+     *
+     * @param source
+     * @param d
      */
-    private static void report(SourceUnit source, Diagnostic d) {
+    public static void report(SourceUnit source, Diagnostic d) {
         var file = d.source();
         var span = d.span();
         var startLine = file.line(span.start());

@@ -32,6 +32,7 @@ import java.util.TreeMap;
 import ch.qos.logback.classic.Level;
 import groovy.lang.GroovyClassLoader;
 import groovy.transform.CompilationUnitAware;
+import nextflow.config.control.ConfigLinter;
 import nextflow.config.control.ConfigParser;
 import nextflow.config.formatter.ConfigFormattingVisitor;
 import nextflow.config.parser.v2.ConfigCompiler;
@@ -216,9 +217,10 @@ public class CorpusDump {
         // the Groovy AST of scripts is only dumped, lint uses the new analysis
         var scriptParser = new ScriptParser(project, classLoader);
         var scriptLinter = new ScriptLinter(project, classLoader);
+        // the Groovy AST of config files is only dumped, lint uses the new analysis
         var configParser = new ConfigParser();
+        var configLinter = new ConfigLinter();
 
-        var sources = new LinkedHashMap<Path,SourceUnit>();
         for( var file : files ) {
             SourceUnit source;
             if( isScript(file) ) {
@@ -227,7 +229,7 @@ public class CorpusDump {
             }
             else {
                 source = configParser.parse(file.toFile());
-                sources.put(file, source);
+                configLinter.add(file.toFile());
             }
 
             // the analysis mutates the AST, so dump it first
@@ -243,10 +245,10 @@ public class CorpusDump {
         }
 
         scriptLinter.analyze();
-        configParser.analyze();
+        configLinter.analyze();
 
         for( var file : files ) {
-            var source = isScript(file) ? scriptLinter.source(file.toUri()) : sources.get(file);
+            var source = isScript(file) ? scriptLinter.source(file.toUri()) : configLinter.source(file.toUri());
             var errors = errorsOf(source);
             var warnings = warningsOf(source);
             if( !errors.isEmpty() || !warnings.isEmpty() )
@@ -258,7 +260,7 @@ public class CorpusDump {
             if( !warnings.isEmpty() )
                 count("lint.files-with-warnings");
             if( errors.isEmpty() )
-                format(file, isScript(file) ? scriptLinter.formattingSource(file.toUri()) : source);
+                format(file, isScript(file) ? scriptLinter.formattingSource(file.toUri()) : configLinter.formattingSource(file.toUri()));
         }
     }
 

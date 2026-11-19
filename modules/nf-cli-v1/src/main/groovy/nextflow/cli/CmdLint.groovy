@@ -29,7 +29,7 @@ import groovy.json.JsonOutput
 import groovy.transform.CompileStatic
 import groovy.util.logging.Slf4j
 import nextflow.BuildInfo
-import nextflow.config.control.ConfigParser
+import nextflow.config.control.ConfigLinter
 import nextflow.config.formatter.ConfigFormattingVisitor
 import nextflow.exception.AbortOperationException
 import nextflow.script.control.ScriptLinter
@@ -114,7 +114,7 @@ class CmdLint extends CmdBase {
 
     private ScriptLinter scriptLinter
 
-    private ConfigParser configParser
+    private ConfigLinter configLinter
 
     private ErrorListener errorListener
 
@@ -147,7 +147,7 @@ class CmdLint extends CmdBase {
         final classLoader = ClassLoaderFactory.create([ libDir ])
 
         scriptLinter = new ScriptLinter(baseDir, classLoader)
-        configParser = new ConfigParser()
+        configLinter = new ConfigLinter()
         errorListener = switch( outputMode ) {
             case 'json' -> new JsonErrorListener()
             case 'markdown' -> new MarkdownErrorListener()
@@ -173,11 +173,11 @@ class CmdLint extends CmdBase {
             parse(file)
 
         scriptLinter.analyze()
-        configParser.analyze()
+        configLinter.analyze()
 
         // report errors
         checkErrors(scriptLinter.sources())
-        checkErrors(configParser.compiler().getSources().values())
+        checkErrors(configLinter.sources())
 
         // format files if specified
         if( formatting ) {
@@ -228,7 +228,7 @@ class CmdLint extends CmdBase {
     private void parseConfig(File file) {
         log.debug "Linting config ${file}"
         errorListener.beforeFile(file)
-        configParser.parse(file)
+        configLinter.add(file)
     }
 
     private void checkErrors(Collection<SourceUnit> sources) {
@@ -424,7 +424,7 @@ class CmdLint extends CmdBase {
     }
 
     private String formatConfig(File file) {
-        final source = configParser.compiler().getSource(file.toURI())
+        final source = configLinter.source(file.toURI())
         if( !errorsOf(source).isEmpty() ) {
             printErrors(source)
             return null
@@ -433,7 +433,7 @@ class CmdLint extends CmdBase {
         log.debug "Formatting config ${file}"
         errorListener.beforeFormat(file)
 
-        final formatter = new ConfigFormattingVisitor(source, formattingOptions)
+        final formatter = new ConfigFormattingVisitor(configLinter.formattingSource(file.toURI()), formattingOptions)
         formatter.visit()
 
         // refuse to format a file whose comments would not be preserved
