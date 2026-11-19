@@ -21,6 +21,7 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 import nextflow.lang.ast.Arg;
 import nextflow.lang.ast.Block;
@@ -31,12 +32,12 @@ import nextflow.lang.ast.Node;
 import nextflow.lang.ast.NodeMap;
 import nextflow.lang.ast.Nodes;
 import nextflow.lang.ast.Param;
-import nextflow.lang.ast.ScriptFile;
 import nextflow.lang.ast.Section;
 import nextflow.lang.ast.Stmt;
 import nextflow.lang.ast.TypeRef;
 import nextflow.lang.diag.Diagnostic;
 import nextflow.lang.diag.ErrorCode;
+import nextflow.lang.resolve.ConfigModule;
 import nextflow.lang.resolve.LegacySpans;
 import nextflow.lang.resolve.Module;
 import nextflow.lang.resolve.Resolution;
@@ -73,6 +74,9 @@ import static nextflow.lang.types.Inference.makeType;
  * to a function declared later in the module sees its declared return type,
  * and closures whose call is not resolved are not checked.
  *
+ * <p>The expressions of a config file are typed by a checker without a
+ * module (see {@link ConfigTypes}), which never meets script declarations.
+ *
  * @author Ben Sherman <bentshermann@gmail.com>
  */
 final class ModuleChecker {
@@ -80,7 +84,8 @@ final class ModuleChecker {
     private final TypeChecker checker;
     private final Stdlib stdlib;
     private final Module module;
-    private final ScriptFile root;
+    private final Node root;
+    private final int nodeCount;
     private final SourceFile source;
     private final Resolution resolution;
     private final LegacySpans spans;
@@ -121,15 +126,35 @@ final class ModuleChecker {
     private Type paramsType;
     private Decl.Output outputBlock;
 
+    // the type of `params` in a config file, or null
+    private final Function<Expr.Ident,Type> configParams;
+
     ModuleChecker(TypeChecker checker, Module module, Resolution resolution) {
+        this(checker.stdlib(), checker, module, module.root(), module.root().nodeCount(), module.source(), new LegacySpans(module.root()), resolution, null);
+    }
+
+    /**
+     * A checker of the expressions of a config file.
+     *
+     * @param stdlib
+     * @param config
+     * @param resolution
+     * @param params the type of a reference to {@code params}, or null for the default type
+     */
+    ModuleChecker(Stdlib stdlib, ConfigModule config, Resolution resolution, Function<Expr.Ident,Type> params) {
+        this(stdlib, null, null, config.root(), config.root().nodeCount(), config.source(), new LegacySpans(config.root()), resolution, params);
+    }
+
+    private ModuleChecker(Stdlib stdlib, TypeChecker checker, Module module, Node root, int n, SourceFile source, LegacySpans spans, Resolution resolution, Function<Expr.Ident,Type> configParams) {
         this.checker = checker;
-        this.stdlib = checker.stdlib();
+        this.stdlib = stdlib;
         this.module = module;
-        this.root = module.root();
-        this.source = module.source();
+        this.root = root;
+        this.nodeCount = n;
+        this.source = source;
         this.resolution = resolution;
-        this.spans = new LegacySpans(root);
-        var n = root.nodeCount();
+        this.spans = spans;
+        this.configParams = configParams;
         this.types = new NodeMap<>(n);
         this.targets = new NodeMap<>(n);
         this.properties = new NodeMap<>(n);
@@ -164,7 +189,7 @@ final class ModuleChecker {
         var agents = new ArrayList<Decl.Agent>();
         var workflows = new ArrayList<Decl>();
         var hasDeclarations = false;
-        for( var decl : root.decls() ) {
+        for( var decl : module.root().decls() ) {
             // TODO(java21): pattern switch
             if( decl instanceof Decl.FeatureFlag d )
                 visitFeatureFlag(d);
@@ -2278,6 +2303,24 @@ final class ModuleChecker {
     }
 
     /**
+     * Visit an expression on its own, e.g. the value of a config setting,
+     * to infer the types of its parts.
+     */
+    void visit(Expr expr) {
+        visitExpr(expr);
+    }
+
+    /**
+     * The type of the values that a visited closure returns, inferred without
+     * an expected return type, or the unknown type.
+     */
+    Type inferReturnType(Expr.Closure closure) {
+        var visitor = new ReturnChecker(Type.UNKNOWN, false);
+        visitor.visit(closure.span(), closure.body());
+        return visitor.inferredReturnType != null ? unbound(visitor.inferredReturnType) : Type.UNKNOWN;
+    }
+
+    /**
      * The type of a local variable or param: its inferred type, or else its
      * declared type.
      */
@@ -2385,7 +2428,7 @@ final class ModuleChecker {
 
     private NodeMap<Node> parents() {
         if( parents == null )
-            parents = Nodes.parents(root, root.nodeCount());
+            parents = Nodes.parents(root, nodeCount);
         return parents;
     }
 
@@ -2473,6 +2516,11 @@ final class ModuleChecker {
             if( b.property() != null ) {
                 if( "params".equals(b.name()) && paramsType != null && isParams(b.property().type()) )
                     return paramsType;
+                if( "params".equals(b.name()) && configParams != null ) {
+                    var type = configParams.apply(node);
+                    if( type != null )
+                        return type;
+                }
                 return b.property().type();
             }
             return Type.UNKNOWN;
@@ -2528,7 +2576,10 @@ final class ModuleChecker {
 
     /** The resolved type of a type annotation of a module. */
     Type typeRef(Module m, TypeRef type) {
-        return qualify(type, checker.typeRef(m, type));
+        if( m != module )
+            return qualify(type, checker.typeRef(m, type));
+        var result = type != null ? resolution.typeRefs().get(type) : null;
+        return qualify(type, result != null ? result : Type.UNKNOWN);
     }
 
     /**

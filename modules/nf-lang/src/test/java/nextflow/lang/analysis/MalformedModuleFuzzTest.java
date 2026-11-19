@@ -34,6 +34,7 @@ import nextflow.lang.resolve.ConfigResolver;
 import nextflow.lang.resolve.LibIndex;
 import nextflow.lang.resolve.Module;
 import nextflow.lang.resolve.Symbol;
+import nextflow.lang.types.ConfigTypes;
 import nextflow.lang.types.Stdlib;
 import org.junit.jupiter.api.Test;
 
@@ -126,8 +127,13 @@ class MalformedModuleFuzzTest {
         var config = ConfigModule.parse(ROOT.resolve("nextflow.config"), text);
         var resolution = new ConfigResolver(Stdlib.standard(), path -> null, config).resolve();
         var parents = Nodes.parents(config.root(), config.root().nodeCount());
+        var types = new ConfigTypes(Stdlib.standard(), config, resolution, ident -> null);
         Nodes.walk(config.root(), node -> {
             assertThat(resolution.scopeAt(parents, node)).isNotNull();
+            if( node instanceof Expr.Closure closure )
+                types.returnType(closure);
+            if( node instanceof Expr expr )
+                types.typeOf(expr);
             return true;
         });
     }

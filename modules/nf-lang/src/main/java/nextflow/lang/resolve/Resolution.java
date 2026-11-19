@@ -43,8 +43,8 @@ import nextflow.lang.types.TypeDecl;
  * @param topLevel the declarations of the module by name (functions may be
  *     overloaded), and its includes
  * @param scopes the scope that each node opens: the root ({@code ScriptFile}
- *     or {@code ConfigFile}), a definition ({@code Decl}), a braced
- *     {@code Block}, an {@code Expr.Closure} (its params), a
+ *     or {@code ConfigFile}), a definition ({@code Decl}), a {@code Block}
+ *     with a scope of its own, an {@code Expr.Closure} (its params), a
  *     {@code Stmt.Catch}, and the parts of a definition with a DSL scope of
  *     their own (a {@code Directive}, the stage, input, output and topic
  *     sections, a config setting whose value is a closure, a config
