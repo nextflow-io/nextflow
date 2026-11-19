@@ -24,6 +24,10 @@ import nextflow.lang.resolve.Symbol;
 /**
  * The types of one module, inferred by the type checker.
  *
+ * <p>The tables are shared with the checker: {@link TypeChecker#typeOf}
+ * adds the type of an expression that was not computed during the check, so
+ * they are not safe to read while another thread calls it.
+ *
  * @param types the type of each expression whose type was computed, of each
  *     binder whose type was inferred from its value (a {@code Param} of a
  *     variable declaration, the target {@code Expr.Ident} of an implicit
@@ -33,10 +37,11 @@ import nextflow.lang.resolve.Symbol;
  *     resolved to, with its type parameters bound by the call (a script
  *     function is a method of {@link TypeDecl.Kind#SCRIPT})
  * @param properties the property that each property access resolved to
- * @param callees the script function that each call resolved to, when it is
- *     one of several overloads
+ * @param callees the script function (the overload) that each call to a
+ *     script function resolved to
  * @param returnTypes the inferred return type of each untyped function
- *     ({@code Decl.Function}) and of each closure passed to a function param
+ *     ({@code Decl.Function}), and the inferred (or else expected) return type
+ *     of each closure passed to a function param
  * @param namedParams the named param that each named argument ({@code Expr.NamedArg})
  *     resolved to
  * @param diagnostics in the order of the checks

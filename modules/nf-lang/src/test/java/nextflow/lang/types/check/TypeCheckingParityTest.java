@@ -1018,4 +1018,41 @@ class TypeCheckingParityTest {
             "error 21:15-21:19 Unrecognized method `size` for type String");
     }
 
+    /**
+     * A wildcard type argument written in a script is untyped (unlike a
+     * declared Object), and an enum type has the methods of java.lang.Enum.
+     */
+    @Test
+    void scriptWildcardsAndEnums() {
+        assertLint("""
+            nextflow.enable.types = true
+
+            enum Color { RED, GREEN }
+
+            def f1(xs: List<?>, m: Map<String,?>, ys: List<Object>) {
+                def a: Integer = xs[0]
+                def b = m.x.y
+                def c = xs.first().foo()
+                def d: Integer = ys[0]
+                println(a + b + c + d)
+            }
+
+            def f2(c: Color) -> String {
+                def i: Integer = c.ordinal()
+                def n: Integer = c.name()
+                def o = c.compareTo(Color.GREEN)
+                def v = Color.valueOf('RED')
+                def w = Color.values()
+                c.foo()
+                println(i + n + o + v + w)
+                return c.name()
+            }
+            """, Map.of(),
+            "error 15:5-15:30 Assignment target with type Integer cannot be assigned to value with type String",
+            "error 17:19-17:26 Function `valueOf` expects 2 argument(s) but received 1",
+            "error 18:19-18:25 Unrecognized method `values` for type Color",
+            "error 19:7-19:10 Unrecognized method `foo` for type Color",
+            "error 9:5-9:27 Assignment target with type Integer cannot be assigned to value with type ?");
+    }
+
 }

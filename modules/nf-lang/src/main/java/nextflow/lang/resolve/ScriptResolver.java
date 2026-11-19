@@ -2072,8 +2072,9 @@ public final class ScriptResolver {
         if( decl == null && special == null )
             unresolved.add(null);
         var args = new ArrayList<Type>();
+        // a `?` type argument is untyped, as in the Groovy AST (not a wildcard)
         for( var arg : type.args() )
-            args.add(arg instanceof TypeRef.Named n ? resolveNamed(n, unresolved) : Type.OBJECT);
+            args.add(arg instanceof TypeRef.Named n ? resolveNamed(n, unresolved) : Type.UNKNOWN);
         // the name is shown with the type arguments, which are resolved by now
         if( decl == null && special == null )
             unresolved.set(index, groovyName(type));

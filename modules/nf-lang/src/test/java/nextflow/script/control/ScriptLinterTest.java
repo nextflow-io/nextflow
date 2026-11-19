@@ -147,6 +147,28 @@ class ScriptLinterTest {
     }
 
     @Test
+    void reportsDiagnosticsOfIncludedScripts() throws IOException {
+        Files.writeString(projectDir.resolve("mod.nf"), """
+            nextflow.enable.types = true
+
+            def f(x: Integer) -> String {
+                return x
+            }
+            """);
+        var linter = linter("""
+            include { f } from './mod.nf'
+
+            workflow {
+                println(f(1))
+            }
+            """);
+        assertThat(errors(source(linter))).isEmpty();
+        assertThat(linter.sources()).hasSize(2);
+        var included = linter.source(projectDir.resolve("mod.nf").toUri());
+        assertThat(errors(included)).containsExactly("4:5 Return value with type Integer does not match the declared return type (String)");
+    }
+
+    @Test
     void reportsAnInvalidRemoteInclude() throws IOException {
         var errors = errors("""
             include { X } from 'nf-core/missing'

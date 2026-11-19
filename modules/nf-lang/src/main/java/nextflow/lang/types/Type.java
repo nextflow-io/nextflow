@@ -55,7 +55,8 @@ public sealed interface Type permits Type.Special, Type.ClassType, Type.TypeVar,
 
     /**
      * {@code ?}: the type {@code Object} as declared (e.g. {@code x: Object}, a
-     * stdlib method returning {@code Object}, or a wildcard type argument). Any
+     * stdlib method returning {@code Object}, or a wildcard type argument of a
+     * stdlib declaration; a {@code ?} written in a script is untyped). Any
      * value can be assigned to it, but unlike {@link #UNKNOWN} its members and
      * operators are not known, so using them is an error.
      */

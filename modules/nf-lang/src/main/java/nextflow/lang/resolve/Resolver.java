@@ -188,7 +188,9 @@ public final class Resolver {
                 var properties = new ArrayList<PropertyDecl>();
                 for( var constant : d.constants() )
                     properties.add(new PropertyDecl(decl, constant.name().text(), decl.asType(), null, false));
-                return new TypeDecl.Members(List.of(), List.of(), properties, List.of(), null);
+                // an enum type inherits the methods of java.lang.Enum (e.g. `name()`)
+                var supertypes = List.<Type>of(stdlib.decl(Enum.class).asType());
+                return new TypeDecl.Members(supertypes, List.of(), properties, List.of(), null);
             });
         }
 
