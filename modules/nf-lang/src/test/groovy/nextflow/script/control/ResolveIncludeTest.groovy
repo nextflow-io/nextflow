@@ -79,7 +79,7 @@ class ResolveIncludeTest extends Specification {
         errors[1].getSourceLocator().endsWith('modules/hello/main.nf')
         errors[1].getStartLine() == 1
         errors[1].getStartColumn() == 23
-        errors[1].getOriginalMessage() == "Unexpected input: '2'"
+        errors[1].getOriginalMessage() == "expected newline or ';' after statement, found number '2'"
     }
 
     def 'should report an error for an undefined include' () {

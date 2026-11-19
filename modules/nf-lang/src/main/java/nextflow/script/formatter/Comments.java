@@ -22,22 +22,13 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import nextflow.lang.parse.Lexer;
 import nextflow.lang.parse.TokenKind;
 import nextflow.lang.parse.Tokens;
 import nextflow.lang.source.SourceFile;
-import nextflow.script.parser.ScriptLexer;
-import org.antlr.v4.runtime.CharStreams;
-import org.antlr.v4.runtime.CommonTokenStream;
-import org.antlr.v4.runtime.Token;
 
 /**
- * The comments in a source file, collected from the token stream
- * produced by the parse.
- *
- * Comments are lexed as newline tokens (see {@code ML_COMMENT},
- * {@code SL_COMMENT} and {@code SH_COMMENT} in the lexer grammars),
- * so they are identified by their leading characters -- a newline
- * token is either a line terminator or a comment.
+ * The comments in a source file, collected from the tokens of the lexer.
  *
  * @author Ben Sherman <bentshermann@gmail.com>
  */
@@ -95,57 +86,6 @@ public class Comments {
     }
 
     /**
-     * Collect the comments from the token buffer built by the parse.
-     *
-     * @param tokens
-     * @param commentType the token type of comments (i.e. the lexer's {@code NL} type)
-     */
-    public static Comments collect(List<Token> tokens, int commentType) {
-        var comments = new ArrayList<Comment>();
-        var contentLines = new BitSet();
-        var firstColumns = new HashMap<Integer,Integer>();
-        String shebang = null;
-        boolean first = true;
-        int lastCodeLine = -1;
-
-        for( var token : tokens ) {
-            if( token.getType() == Token.EOF )
-                continue;
-            var text = token.getText();
-            if( text == null || text.isEmpty() )
-                continue;
-            if( text.charAt(0) == '\n' || text.charAt(0) == '\r' )
-                continue;
-
-            text = text.replace("\r\n", "\n").replace('\r', '\n').stripTrailing();
-            var line = token.getLine();
-            var lastLine = line + Comment.countNewLines(text);
-            contentLines.set(line, lastLine + 1);
-            // the tokens are in source order, so the first token seen on a
-            // line is the leftmost one
-            firstColumns.putIfAbsent(line, token.getCharPositionInLine() + 1);
-
-            if( token.getType() == commentType && isComment(text) ) {
-                if( first && text.startsWith("#!") ) {
-                    // the shebang must stay on the first line, so it is not
-                    // subject to comment attachment
-                    shebang = text;
-                }
-                else {
-                    var column = token.getCharPositionInLine() + 1;
-                    comments.add(new Comment(text, line, column, lastCodeLine != line));
-                }
-            }
-            else {
-                lastCodeLine = lastLine;
-            }
-            first = false;
-        }
-
-        return new Comments(comments, contentLines, firstColumns, shebang);
-    }
-
-    /**
      * Collect the comments from the tokens of the hand-written lexer, which
      * keeps comments apart from the tokens.
      *
@@ -158,6 +98,15 @@ public class Comments {
         var contentLines = new BitSet();
         var firstColumns = new HashMap<Integer,Integer>();
         int lastCodeLine = -1;
+
+        String shebang = null;
+        if( tokens.shebang() != null ) {
+            // the shebang must stay on the first line, so it is not
+            // subject to comment attachment
+            shebang = text.substring(tokens.shebang().start(), tokens.shebang().end()).replace("\r\n", "\n").replace('\r', '\n').stripTrailing();
+            contentLines.set(1);
+            firstColumns.put(1, 1);
+        }
 
         var trivia = tokens.comments();
         var t = 0;
@@ -193,7 +142,7 @@ public class Comments {
                 lastCodeLine = lastLine;
         }
 
-        return new Comments(comments, contentLines, firstColumns, null);
+        return new Comments(comments, contentLines, firstColumns, shebang);
     }
 
     /**
@@ -205,17 +154,7 @@ public class Comments {
      * @param config whether the source is a config file rather than a script
      */
     public static List<String> textsOf(String source, boolean config) {
-        Comments comments;
-        if( config ) {
-            comments = collect(nextflow.lang.parse.Lexer.lex(new SourceFile("", source), false));
-        }
-        else {
-            var lexer = new ScriptLexer(CharStreams.fromString(source));
-            lexer.removeErrorListeners();
-            var stream = new CommonTokenStream(lexer);
-            stream.fill();
-            comments = collect(stream.getTokens(), ScriptLexer.NL);
-        }
+        var comments = collect(Lexer.lex(new SourceFile("", source), !config));
         var result = new ArrayList<String>();
         if( comments.getShebang() != null )
             result.add(Comment.normalize(comments.getShebang()));
@@ -225,8 +164,5 @@ public class Comments {
         return result;
     }
 
-    private static boolean isComment(String text) {
-        return text.startsWith("//") || text.startsWith("/*") || text.startsWith("#!");
-    }
 
 }

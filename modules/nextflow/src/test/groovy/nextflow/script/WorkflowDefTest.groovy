@@ -135,7 +135,7 @@ class WorkflowDefTest extends Dsl2Spec {
         loadScript(SCRIPT)
         then:
         def e = thrown(ScriptCompilationException)
-        e.cause.message.contains("Unexpected input: ':' @ line 6, column 19")
+        e.cause.message.contains("section 'take:' is out of order -- workflow sections are 'take:', 'main:', 'emit:', 'publish:', 'onComplete:', and 'onError:', in that order @ line 6, column 15")
 
     }
 

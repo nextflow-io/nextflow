@@ -13,16 +13,11 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-plugins {
-  id 'antlr'
-}
-
 compileJava {
   options.compilerArgs << '-parameters'
 }
 
 dependencies {
-  antlr 'me.sunlan:antlr4:4.13.2.16'
   api "org.apache.groovy:groovy:${groovyVersion}"
   api "org.pf4j:pf4j:${pf4jVersion}"
 
@@ -33,14 +28,6 @@ dependencies {
   testImplementation "org.assertj:assertj-core:${assertjVersion}"
   testImplementation ("org.spockframework:spock-core:${spockVersion}") { exclude group: 'org.apache.groovy' }
   testRuntimeOnly "org.apache.groovy:groovy-json:${groovyVersion}"
-}
-
-generateGrammarSource {
-  arguments += ['-no-listener', '-no-visitor']
-}
-
-tasks.named('sourcesJar') {
-    dependsOn tasks.named('generateGrammarSource')
 }
 
 // golden files of the parser tests: run `./gradlew :nf-lang:test -PupdateGolden` to update them

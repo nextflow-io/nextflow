@@ -22,7 +22,6 @@ import java.util.HashMap;
 import java.util.Map;
 
 import groovy.lang.GroovyClassLoader;
-import org.antlr.v4.runtime.RecognitionException;
 import org.codehaus.groovy.control.CompilationFailedException;
 import org.codehaus.groovy.control.CompilationUnit;
 import org.codehaus.groovy.control.CompilerConfiguration;
@@ -97,8 +96,6 @@ public class Compiler {
         try {
             source.parse();
             source.buildAST();
-        }
-        catch( RecognitionException e ) {
         }
         catch( CompilationFailedException e ) {
         }

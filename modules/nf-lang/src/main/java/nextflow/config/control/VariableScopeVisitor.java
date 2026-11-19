@@ -96,7 +96,7 @@ class VariableScopeVisitor extends ConfigVisitorSupport {
             vsc.popScope();
         }
         else {
-            // invalid config apply block is handled by ScriptAstBuilder
+            // invalid config apply block is handled by the parser
             // addError("Unrecognized config block '" + node.name + "'", node);
         }
         configScopes.pop();

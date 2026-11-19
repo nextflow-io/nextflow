@@ -478,7 +478,7 @@ class ScriptDslTest extends Dsl2Spec {
 
         then:
         def err = thrown(ScriptCompilationException)
-        err.cause.message.contains "Unexpected input: ':' @ line 9, column 16"
+        err.cause.message.contains "unknown section label 'emmit:' -- did you mean `emit`? @ line 9, column 11"
     }
 
 

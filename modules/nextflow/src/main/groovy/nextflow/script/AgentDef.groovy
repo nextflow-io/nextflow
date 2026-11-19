@@ -1227,7 +1227,7 @@ class AgentDef extends BindableDef implements ChainableDef {
      * <ol>
      *   <li><b>Validate, never sanitize.</b> Every wire name must match the OpenAI function-name
      *       charset {@code [a-zA-Z0-9_-]{1,64}}. A Nextflow process name is a
-     *       {@code JavaLetter JavaLetterOrDigit*} (ScriptLexer.g4), so {@code process my$proc},
+     *       Java identifier (see the nf-lang {@code Lexer}), so {@code process my$proc},
      *       {@code process Σ_SORT} and names over 64 characters are all legal Nextflow and illegal
      *       on the wire — reachable here through a glob or a bare {@code nf:module_run}, since an
      *       explicitly-named ref could not carry those characters through the declaration grammar.

@@ -48,6 +48,12 @@ public class ScriptParserPlugin implements ParserPlugin {
 
     @Override
     public ModuleNode buildAST(SourceUnit sourceUnit, ClassLoader classLoader, Reduction cst) {
-        return new ScriptAstBuilder(sourceUnit).buildAST();
+        try {
+            var text = IOGroovyMethods.getText(sourceUnit.getSource().getReader());
+            return new ScriptAstConverter(sourceUnit).buildAST(text);
+        }
+        catch( IOException e ) {
+            throw new GroovyBugError("Failed to read source unit", e);
+        }
     }
 }
