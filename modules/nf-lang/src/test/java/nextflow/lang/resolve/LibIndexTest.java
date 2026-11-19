@@ -134,7 +134,8 @@ class LibIndexTest {
     /**
      * The runtime also finds the lib/ classes that the index does not have,
      * e.g. a class of the default package in a jar, or in a lib directory
-     * given with `-lib`. Lint does not.
+     * given with `-lib`. Lint does not (see simpleNamesMayBeClassesOfAJar
+     * for a jar in lib/).
      */
     @Test
     void findSimpleNamesInRuntimeClasses(@TempDir Path root) {
@@ -158,6 +159,39 @@ class LibIndexTest {
         assertErrors(Scripts.errors(lint.diagnostics(module)),
             tuple(2, 5, "`JarUtil` is not defined"),
             tuple(3, 5, "`Missing` is not defined"));
+    }
+
+    /**
+     * A jar in lib/ may have classes in the default package, which the
+     * runtime finds. Lint does not index jars, so a class-like name that
+     * is not otherwise defined is an opaque class, as a qualified name is.
+     */
+    @Test
+    void simpleNamesMayBeClassesOfAJar(@TempDir Path root) {
+        var main = ScriptResolverTest.tempFile(root, "main.nf", """
+            workflow {
+                JarUtil.hi()
+                def x: JarType = null
+                println(lowercase)
+            }
+            """);
+        assertErrors(check(root, main),
+            tuple(2, 5, "`JarUtil` is not defined"),
+            tuple(3, 9, "`JarType` is not defined"),
+            tuple(4, 13, "`lowercase` is not defined"));
+
+        ScriptResolverTest.tempFile(root, "lib/dep.jar", "");
+        var index = LibIndex.of(root);
+        assertThat(index.mayDeclareSimple("JarUtil")).isTrue();
+        assertThat(index.mayDeclareSimple("lowercase")).isFalse();
+        assertErrors(check(root, main),
+            tuple(4, 13, "`lowercase` is not defined"));
+
+        var lint = new ScriptAnalysis(Stdlib.standard(), new FileSourceLoader(), root, LibIndex.of(root), name -> null, false);
+        var module = lint.add(main);
+        lint.analyze();
+        assertErrors(Scripts.errors(lint.diagnostics(module)),
+            tuple(4, 13, "`lowercase` is not defined"));
     }
 
     @Test

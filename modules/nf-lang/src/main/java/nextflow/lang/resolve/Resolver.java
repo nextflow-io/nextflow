@@ -51,7 +51,7 @@ public final class Resolver {
     private final Map<Module,ScriptResolver> resolvers = new IdentityHashMap<>();
 
     public Resolver(Stdlib stdlib, ModuleGraph graph, LibIndex lib) {
-        this(stdlib, graph, lib::contains, null);
+        this(stdlib, graph, lib::mayDeclareSimple, null);
     }
 
     /**

@@ -96,7 +96,7 @@ public final class ScriptAnalysis {
      *     {@code lib/} may declare is an opaque class
      */
     public ScriptAnalysis(Stdlib stdlib, SourceLoader loader, Path projectDir, LibIndex lib, ClassResolver runtimeClasses, boolean includesLib) {
-        Predicate<String> libClasses = lib::contains;
+        Predicate<String> libClasses = lib::mayDeclareSimple;
         Predicate<String> classes = null;
         if( runtimeClasses != null && includesLib ) {
             // the runtime has the lib/ classes, including those that the index

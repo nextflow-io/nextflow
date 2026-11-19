@@ -35,10 +35,12 @@ import java.util.stream.Stream;
  * {@code enum}, {@code trait}, {@code record}) in the {@code .groovy} and
  * {@code .java} files. Nested classes are indexed too, which can only hide
  * an error. It uses the declared names, not the file names. Classes in a
- * package (or in a jar) can only be named by their qualified name: they are
- * indexed by qualified name, so that lint, which checks qualified names
- * against the runtime classes but not against {@code lib/}, treats them as
- * opaque instead of not defined (see {@link #mayDeclare}).
+ * package can only be named by their qualified name: they are indexed by
+ * qualified name, so that lint, which checks qualified names against the
+ * runtime classes but not against {@code lib/}, treats them as opaque
+ * instead of not defined (see {@link #mayDeclare}). Jar files are not
+ * indexed: if {@code lib/} has one, any class name may be one of its
+ * classes.
  *
  * @author Ben Sherman <bentshermann@gmail.com>
  */
@@ -147,6 +149,19 @@ public final class LibIndex {
 
     public Set<String> names() {
         return names;
+    }
+
+    /**
+     * True if a simple name that is not otherwise defined may name a class
+     * of {@code lib/}: a class declared in the default package of a source
+     * file, or any class-like (not lowercase) name if {@code lib/} has jar
+     * files, which are not indexed and may have classes in the default
+     * package (as for qualified names, see {@link #mayDeclare}).
+     *
+     * @param name
+     */
+    public boolean mayDeclareSimple(String name) {
+        return names.contains(name) || hasJars && !name.isEmpty() && !Character.isLowerCase(name.charAt(0));
     }
 
     /**
