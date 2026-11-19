@@ -337,6 +337,8 @@ final class CommentAttacher {
                 statements(outputItems(d.output()), container);
             if( d.topic() != null )
                 statements(d.topic().topics(), container);
+            if( d.when() != null )
+                statements(List.of(d.when()), container);
             if( d.body() != null )
                 statements(d.body().body().stmts(), container);
             if( d.stub() != null )
@@ -418,6 +420,8 @@ final class CommentAttacher {
             return s.value().span();
         if( item instanceof Section.OutputValue s )
             return s.value().span();
+        if( item instanceof Section.When s )
+            return layout.span(s.condition());
         return item.span();
     }
 
@@ -443,7 +447,7 @@ final class CommentAttacher {
     private void ifElse(Stmt.If s, Container parent) {
         var then = s.then();
         var orElse = s.orElse();
-        var elseSpan = orElse instanceof Stmt.If i ? i.span() : orElse instanceof Block b ? layout.span(b) : null;
+        var elseSpan = orElse instanceof Stmt.If i ? i.span() : orElse instanceof Block b ? blockSpan(b) : null;
         var boundary = elseSpan != null
             ? boundary(then, elseSpan.start())
             : s.span().end();
@@ -477,6 +481,13 @@ final class CommentAttacher {
                 : s.span().end();
             statements(clause.body().stmts(), container(clause.body(), clause.span().start(), end, parent, false));
         }
+    }
+
+    /**
+     * The span of a block, including its braces.
+     */
+    private Span blockSpan(Block block) {
+        return layout.isBraced(block) ? block.span() : layout.span(block);
     }
 
     /**
@@ -689,6 +700,9 @@ final class CommentAttacher {
             else if( node instanceof Section.OutputValue s ) {
                 expr(s.value());
             }
+            else if( node instanceof Section.When s ) {
+                expr(s.condition());
+            }
             else if( node instanceof Expr e ) {
                 expr(e);
             }
@@ -785,11 +799,11 @@ final class CommentAttacher {
          * and the gap before the method name belongs to the method chain.
          */
         private void call(Object key, Span span, Expr receiver, CallArgs args) {
+            if( receiver != null )
+                expr(receiver);
             var prev = current;
             if( !args.isEmpty() )
                 current = container(key, span.start(), span.end(), prev, false);
-            if( receiver != null )
-                expr(receiver);
             for( var na : args.named() ) {
                 addChild(current, na, na.span());
                 expr(na.value());

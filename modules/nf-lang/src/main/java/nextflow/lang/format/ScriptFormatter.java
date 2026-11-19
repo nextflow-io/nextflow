@@ -232,7 +232,7 @@ final class ScriptFormatter {
             aligner.begin();
             fmt.appendIndent();
             fmt.append(param.name().text());
-            if( fmt.hasType(param.type(), false) ) {
+            if( fmt.hasType(param.type()) ) {
                 fmt.append(": ");
                 fmt.visitType(param.type());
             }
@@ -289,7 +289,8 @@ final class ScriptFormatter {
         var main = node.main().body();
         if( !main.stmts().isEmpty() ) {
             if( !takes.isEmpty() || !emits.isEmpty() ) {
-                fmt.appendNewLine();
+                if( !takes.isEmpty() )
+                    fmt.appendNewLine();
                 fmt.appendIndent();
                 fmt.append("main:\n");
             }
@@ -321,7 +322,6 @@ final class ScriptFormatter {
         var main = node.main().body();
         if( !main.stmts().isEmpty() ) {
             if( !publishers.isEmpty() || hasOnComplete || hasOnError ) {
-                fmt.appendNewLine();
                 fmt.appendIndent();
                 fmt.append("main:\n");
             }
@@ -398,7 +398,7 @@ final class ScriptFormatter {
 
     private void visitTypedInput(Param node) {
         fmt.append(node.name().text());
-        if( fmt.hasType(node.type(), false) ) {
+        if( fmt.hasType(node.type()) ) {
             fmt.append(": ");
             fmt.visitType(node.type());
         }
@@ -480,7 +480,7 @@ final class ScriptFormatter {
         return outputs.stream()
             .map(output -> {
                 if( output instanceof Param p )
-                    return fmt.hasType(p.type(), false) ? 0 : p.name().text().length();
+                    return fmt.hasType(p.type()) ? 0 : p.name().text().length();
                 if( outputValue(output) instanceof Expr.Ident i )
                     return i.name().length();
                 return 0;
@@ -490,7 +490,7 @@ final class ScriptFormatter {
 
     private void visitOutputAssignment(Param target, Expr source, int alignmentWidth) {
         var name = target.name().text();
-        var hasType = fmt.hasType(target.type(), false);
+        var hasType = fmt.hasType(target.type());
         fmt.append(name);
         if( !hasType && source != null && alignmentWidth > 0 ) {
             var padding = alignmentWidth - name.length();
@@ -580,9 +580,13 @@ final class ScriptFormatter {
         if( node.when() != null ) {
             fmt.appendIndent();
             fmt.append("when:\n");
+            var condition = node.when().condition();
+            fmt.appendLeadingComments(node.when(), fmt.layout.span(condition).start());
             fmt.appendIndent();
-            fmt.visit(node.when().condition());
-            fmt.append("\n\n");
+            fmt.visit(condition);
+            fmt.appendTrailingComment(node.when());
+            fmt.appendNewLine();
+            fmt.appendNewLine();
         }
         var body = node.body();
         fmt.appendIndent();
@@ -636,9 +640,9 @@ final class ScriptFormatter {
         fmt.append('(');
         fmt.visitParameters(node.params());
         fmt.append(')');
-        if( fmt.hasType(node.returnType(), node.legacyReturnType()) ) {
+        if( fmt.hasType(node.returnType()) ) {
             fmt.append(" -> ");
-            fmt.visitTypeAnnotation(node.returnType(), node.legacyReturnType());
+            fmt.visitType(node.returnType());
         }
         fmt.append(" {\n");
         fmt.incIndent();
@@ -662,7 +666,7 @@ final class ScriptFormatter {
             aligner.begin();
             fmt.appendIndent();
             fmt.append(field.name().text());
-            if( fmt.hasType(field.type(), false) ) {
+            if( fmt.hasType(field.type()) ) {
                 fmt.append(": ");
                 fmt.visitType(field.type());
             }
@@ -717,7 +721,7 @@ final class ScriptFormatter {
         fmt.appendLeadingComments(node);
         fmt.appendIndent();
         fmt.append(node.name().text());
-        if( fmt.hasType(node.type(), false) ) {
+        if( fmt.hasType(node.type()) ) {
             fmt.append(": ");
             fmt.visitType(node.type());
         }

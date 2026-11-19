@@ -51,6 +51,7 @@ final class FormatterTestUtils {
         assertThat(module.parse().diagnostics()).filteredOn(d -> module.parse().isSyntaxError(d)).isEmpty();
         var result = Formatter.format(module.root(), analysis.resolution(module), options);
         assertThat(result.missingComments()).isEmpty();
+        assertThat(result.syntaxErrors()).as("formatted code parses").isEmpty();
         assertThat(Comments.textsOf(result.text(), true)).as("comments are preserved").isEqualTo(Comments.textsOf(contents, true));
         return result.text();
     }
@@ -70,6 +71,7 @@ final class FormatterTestUtils {
         assertThat(config.parse().diagnostics()).filteredOn(d -> d.isError()).isEmpty();
         var result = Formatter.format(config.root(), analysis.resolution(config), options);
         assertThat(result.missingComments()).isEmpty();
+        assertThat(result.syntaxErrors()).as("formatted code parses").isEmpty();
         assertThat(Comments.textsOf(result.text(), false)).as("comments are preserved").isEqualTo(Comments.textsOf(contents, false));
         return result.text();
     }

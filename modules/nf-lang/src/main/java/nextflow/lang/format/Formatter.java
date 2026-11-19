@@ -21,7 +21,10 @@ import java.util.List;
 
 import nextflow.lang.ast.ConfigFile;
 import nextflow.lang.ast.ScriptFile;
+import nextflow.lang.diag.Diagnostic;
 import nextflow.lang.format.Comments.Comment;
+import nextflow.lang.parse.Lexer;
+import nextflow.lang.parse.Parser;
 import nextflow.lang.resolve.Resolution;
 import nextflow.lang.source.SourceFile;
 
@@ -30,9 +33,9 @@ import nextflow.lang.source.SourceFile;
  *
  * The formatter reads the name resolution of a file: a method chain on a
  * namespace (e.g. {@code channel.of(...)}) is not broken after the
- * namespace, and a class is shown by its canonical name. Lint formats only
- * files without errors; a file with analysis errors can be formatted, but
- * not a file with syntax errors.
+ * namespace, and an {@code Object} type annotation is dropped. Lint
+ * formats only files without errors; a file with analysis errors can be
+ * formatted, but not a file with syntax errors.
  *
  * @author Ben Sherman <bentshermann@gmail.com>
  */
@@ -41,12 +44,20 @@ public final class Formatter {
     private Formatter() {}
 
     /**
-     * The formatted text of a file, and the comments that the formatter
-     * failed to print unchanged. The comments should always be empty;
-     * otherwise the text must not replace the source, since it would lose
-     * or alter comments.
+     * The formatted text of a file, the comments that the formatter failed
+     * to print unchanged, and the syntax errors of the text. Both lists
+     * should always be empty; otherwise the text must not replace the
+     * source, since it would lose or alter comments, or break the code.
      */
-    public record Result(String text, List<Comment> missingComments) {}
+    public record Result(String text, List<Comment> missingComments, List<Diagnostic> syntaxErrors) {
+
+        /**
+         * Whether the text can safely replace the source.
+         */
+        public boolean isValid() {
+            return missingComments.isEmpty() && syntaxErrors.isEmpty();
+        }
+    }
 
     public static Result format(ScriptFile file, Resolution resolution, FormattingOptions options) {
         var formatter = new ScriptFormatter(file, resolution, options);
@@ -61,7 +72,7 @@ public final class Formatter {
     }
 
     /**
-     * The result of formatting, verified by lexing the output: a comment is
+     * The result of formatting, verified by parsing the output: a comment is
      * missing if it was not printed, or if the output does not have the same
      * comments as the source, i.e. a comment was altered or duplicated.
      */
@@ -69,7 +80,10 @@ public final class Formatter {
         var text = printer.toString();
         var missing = new ArrayList<>(printer.comments.missingComments());
         var source = printer.layout.comments;
-        var output = Comments.of(new SourceFile("", text), script);
+        var tokens = Lexer.lex(new SourceFile("", text), script);
+        var parse = script ? Parser.parseScript(tokens) : Parser.parseConfig(tokens);
+        var syntaxErrors = parse.diagnostics().stream().filter(parse::isSyntaxError).toList();
+        var output = Comments.collect(tokens);
         var counts = new HashMap<String,Integer>();
         if( output.shebang() != null )
             counts.merge(Comments.normalize(output.shebang()), 1, Integer::sum);
@@ -85,10 +99,14 @@ public final class Formatter {
                 if( n != 0 && !missing.contains(comment) )
                     missing.add(comment);
             }
-            if( missing.isEmpty() )
-                missing.addAll(source.comments());
+            // a comment that is not in the source at all
+            for( var comment : output.comments() ) {
+                var n = counts.get(Comments.normalize(comment.text()));
+                if( n > 0 && missing.stream().noneMatch(c -> c.text().equals(comment.text())) )
+                    missing.add(comment);
+            }
         }
-        return new Result(text, missing);
+        return new Result(text, missing, syntaxErrors);
     }
 
 }

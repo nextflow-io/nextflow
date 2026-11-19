@@ -16,12 +16,14 @@
 package nextflow.lang.format;
 
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import nextflow.lang.ast.ConfigFile;
 import nextflow.lang.ast.ConfigStmt;
 import nextflow.lang.ast.Name;
+import nextflow.lang.parse.GroovyKeywords;
 import nextflow.lang.resolve.Resolution;
 
 /**
@@ -113,14 +115,26 @@ final class ConfigFormatter {
     }
 
     /**
-     * The dotted name of a setting. A name that is not an identifier is
-     * printed as written, i.e. quoted.
+     * The dotted name of a setting. A name that cannot be written as a bare
+     * name is printed as written, i.e. quoted.
      */
     private String name(ConfigStmt.Assign node) {
         return node.path().stream()
-            .map(name -> IDENTIFIER.matcher(name.text()).matches() ? name.text() : fmt.layout.text(name.span()))
+            .map(name -> isBareName(name.text()) ? name.text() : fmt.layout.text(name.span()))
             .collect(Collectors.joining("."));
     }
+
+    /**
+     * Whether a name can be written without quotes: an identifier that is
+     * not a keyword.
+     */
+    private static boolean isBareName(String text) {
+        return IDENTIFIER.matcher(text).matches() && !KEYWORDS.contains(text) && !GroovyKeywords.contains(text);
+    }
+
+    private static final Set<String> KEYWORDS = Set.of(
+        "as", "assert", "catch", "def", "else", "enum", "false", "if", "in", "instanceof",
+        "new", "null", "return", "throw", "true", "try");
 
     private void visitBlock(ConfigStmt node, String kind, Name name, List<ConfigStmt> body) {
         fmt.appendLeadingComments(node);
@@ -129,13 +143,18 @@ final class ConfigFormatter {
             fmt.append(kind);
             fmt.append(": ");
         }
-        if( IDENTIFIER.matcher(name.text()).matches() ) {
-            fmt.append(name.text());
+        var text = name.text();
+        if( isBareName(text) ) {
+            fmt.append(text);
+        }
+        else if( fmt.layout.isQuoted(name.span()) && text.chars().noneMatch(c -> c == '\\' || c == '\'' || c == '\n') ) {
+            fmt.append('\'');
+            fmt.append(text);
+            fmt.append('\'');
         }
         else {
-            fmt.append('\'');
-            fmt.append(name.text());
-            fmt.append('\'');
+            // e.g. a pattern with escapes
+            fmt.append(fmt.layout.text(name.span()));
         }
         fmt.append(" {");
         fmt.appendNewLine();

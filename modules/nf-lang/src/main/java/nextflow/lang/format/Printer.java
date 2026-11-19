@@ -17,7 +17,9 @@ package nextflow.lang.format;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 
 import nextflow.lang.ast.Arg;
 import nextflow.lang.ast.Block;
@@ -31,7 +33,6 @@ import nextflow.lang.format.Comments.Comment;
 import nextflow.lang.resolve.Resolution;
 import nextflow.lang.resolve.Symbol;
 import nextflow.lang.source.Span;
-import nextflow.lang.types.Stdlib;
 import nextflow.lang.types.Type;
 import nextflow.lang.types.TypeDecl;
 
@@ -135,11 +136,24 @@ class Printer {
      * @param start the start offset of the node
      */
     void appendLeadingComments(Object key, int start) {
+        var line = layout.line(start);
+        // the blank lines before a line belong to its first token
+        var blankLines = !layout.startsLine(start);
         for( var comment : leading(key) ) {
-            appendBlankLines(comment.line());
+            // a comment from within the node, or at the end of an earlier
+            // line, has no blank lines of its own
+            if( comment.line() >= line ) {
+                if( !blankLines )
+                    appendBlankLines(line);
+                blankLines = true;
+            }
+            else if( comment.ownLine() ) {
+                appendBlankLines(comment.line());
+            }
             appendComment(comment);
         }
-        appendBlankLines(layout.line(start));
+        if( !blankLines )
+            appendBlankLines(line);
     }
 
     void appendLeadingComments(Node node) {
@@ -162,7 +176,8 @@ class Printer {
      */
     void appendDanglingComments(Object key) {
         for( var comment : dangling(key) ) {
-            appendBlankLines(comment.line());
+            if( comment.ownLine() )
+                appendBlankLines(comment.line());
             appendComment(comment);
         }
     }
@@ -391,7 +406,7 @@ class Printer {
         var cre = currentRootExpr;
         currentRootExpr = node instanceof Stmt.ExprStmt es ? unparen(es.expr()) : null;
         var start = Layout.span(node).start();
-        appendLeadingComments(node, start);
+        appendLeadingComments(node, stmt.span().start());
         appendIndent();
         var sid = beginStatement(start);
         visitStatementLabels(stmt);
@@ -492,7 +507,7 @@ class Printer {
         append(p.name().text());
         if( !config && hasType(p) ) {
             append(": ");
-            visitTypeAnnotation(p);
+            visitType(p.type());
         }
     }
 
@@ -560,7 +575,6 @@ class Printer {
         var name = node.variable().name().text();
         if( type instanceof TypeRef.Named named && !isObject(named) ) {
             var typeName = named.name().text();
-            typeName = typeName.substring(typeName.lastIndexOf('.') + 1);
             // a config file has no type annotations
             if( config ) {
                 append(typeName);
@@ -750,7 +764,12 @@ class Printer {
             inWrappedMethodChain = true;
 
         if( receiver != null ) {
+            // the root of a wrapped chain is not wrapped itself
+            var iwmc = inWrappedMethodChain;
+            if( !isLink(unparen(receiver)) )
+                inWrappedMethodChain = false;
             visit(receiver);
+            inWrappedMethodChain = iwmc;
             if( inWrappedMethodChain ) {
                 var receiverKey = unparen(receiver);
                 var receiverComment = hasTrailingComment(receiverKey);
@@ -933,6 +952,10 @@ class Printer {
             visitParameters(node.params());
             append(" ->");
         }
+        else if( node.arrow() ) {
+            // a closure without parameters, as opposed to an implicit `it`
+            append(" ->");
+        }
         var stmts = node.body().stmts();
         var dangling = dangling(node);
         var inlineDangling = !dangling.isEmpty() && dangling.stream().allMatch(c -> c.text().startsWith("/*") && c.text().indexOf('\n') < 0);
@@ -972,7 +995,7 @@ class Printer {
             append(param.name().text());
             if( !config && hasType(param) ) {
                 append(": ");
-                visitTypeAnnotation(param);
+                visitType(param.type());
             }
             if( param.value() != null ) {
                 append(" = ");
@@ -1066,8 +1089,7 @@ class Printer {
     }
 
     private void visitIdent(Expr.Ident node) {
-        var className = className(node);
-        append(className != null ? className : node.name());
+        append(node.name());
     }
 
     private void visitString(Span span) {
@@ -1097,21 +1119,17 @@ class Printer {
     /// TYPES
 
     /**
-     * Whether a declared name has a type annotation that is printed: a
-     * Groovy-style type is printed unless it is {@code Object} or an array,
-     * and {@code Object} is the same as no type.
+     * Whether a declared name has a type annotation that is printed: a type
+     * other than {@code Object}, which is the same as no type, and other
+     * than a Groovy-style array, which has no Nextflow-style form.
      */
     boolean hasType(Param p) {
-        return hasType(p.type(), p.legacyType());
+        return hasType(p.type());
     }
 
-    boolean hasType(TypeRef type, boolean legacy) {
-        if( type == null )
+    boolean hasType(TypeRef type) {
+        if( type == null || type instanceof TypeRef.Array )
             return false;
-        if( legacy ) {
-            var text = legacyText(type);
-            return !"Object".equals(text) && text.indexOf('[') == -1;
-        }
         return !(type instanceof TypeRef.Named named && isObject(named));
     }
 
@@ -1123,37 +1141,15 @@ class Printer {
         return "Object".equals(name) || "java.lang.Object".equals(name);
     }
 
-    void visitTypeAnnotation(Param p) {
-        visitTypeAnnotation(p.type(), p.legacyType());
-    }
-
-    void visitTypeAnnotation(TypeRef type, boolean legacy) {
-        if( legacy )
-            append(legacyText(type));
-        else
-            visitType(type);
-    }
-
     /**
-     * The text of a Groovy-style type annotation, without whitespace.
-     */
-    private String legacyText(TypeRef type) {
-        return layout.text(type.span()).replaceAll("\\s+", "");
-    }
-
-    /**
-     * Print a type. A standard type or Java class referenced by its simple
-     * name is shown as its canonical Nextflow type (e.g. {@code ArrayList}
-     * is a {@code List}), a qualified name as written.
+     * Print a type as written, since a different name for the same standard
+     * type (e.g. {@code Long} for {@code Integer}) is a different class at
+     * runtime.
      */
     void visitType(TypeRef type) {
+        // TODO(java21): pattern switch
         if( type instanceof TypeRef.Named named ) {
-            var resolved = resolution != null ? resolution.typeRefs().get(named) : null;
-            if( !named.name().text().contains(".") && resolved instanceof Type.FunctionType ft ) {
-                append(ft.display());
-                return;
-            }
-            append(typeName(named, resolved));
+            append(named.name().text());
             if( !named.args().isEmpty() ) {
                 append('<');
                 for( int i = 0; i < named.args().size(); i++ ) {
@@ -1168,39 +1164,11 @@ class Printer {
         }
         else if( type instanceof TypeRef.Array array ) {
             visitType(array.element());
+            append("[]");
         }
         else {
             append("?");
         }
-    }
-
-    private static String typeName(TypeRef.Named type, Type resolved) {
-        var name = type.name().text();
-        if( name.contains(".") )
-            return name;
-        if( resolved == Type.OBJECT )
-            return "?";
-        if( resolved instanceof Type.ClassType ct && ct.decl().javaClass() != null )
-            return className(ct.decl().javaClass());
-        return type.typeName();
-    }
-
-    private static String className(Class<?> c) {
-        var name = Stdlib.normalize(c).getSimpleName();
-        return "Object".equals(name) ? "?" : name;
-    }
-
-    /**
-     * The name of a class referenced by a name in an expression, as
-     * {@link #typeName} shows it, or null if the name is not a class.
-     */
-    private String className(Expr.Ident node) {
-        if( resolution == null )
-            return null;
-        var symbol = resolution.refs().get(node);
-        if( symbol instanceof Symbol.Builtin b && b.type() != null && b.type().javaClass() != null )
-            return className(b.type().javaClass());
-        return null;
     }
 
     /**
@@ -1273,14 +1241,21 @@ class Printer {
         return span != null && (nameSpan == null || layout.line(nameSpan.start()) < layout.line(span.end()));
     }
 
+    /**
+     * Whether to wrap a method chain, with one link per line: if it has at
+     * least two links and spans several lines in the source (unless its root
+     * does) or as printed without wrapping (e.g. a closure on one line that
+     * is expanded), and its root is printed on one line.
+     *
+     * Formatting the output again makes the same decision: a wrapped chain
+     * spans several lines and its root does not.
+     */
     private boolean shouldWrapMethodChain(Expr node) {
         if( currentRootExpr != node )
             return false;
         // a comment between two links can only be emitted by wrapping
         if( hasChainComments(node) )
             return true;
-        if( !shouldWrapExpression(node) )
-            return false;
 
         var root = node;
         int depth = 0;
@@ -1288,10 +1263,41 @@ class Printer {
             root = unparen(receiver(root));
             depth += 1;
         }
+        if( depth < 2 )
+            return false;
 
-        return shouldWrapExpression(root)
-            ? false
-            : depth >= 2;
+        var result = wrapDecisions.get(node);
+        if( result == null ) {
+            var root0 = root;
+            result = !printsMultiLine(() -> visit(root0))
+                && ((shouldWrapExpression(node) && !shouldWrapExpression(root)) || printsMultiLine(() -> visit(node)));
+            wrapDecisions.put(node, result);
+        }
+        return result;
+    }
+
+    private final Map<Expr,Boolean> wrapDecisions = new IdentityHashMap<>();
+
+    /**
+     * Whether some code is printed on several lines, without wrapping a
+     * method chain at its root. The code is printed and then discarded.
+     */
+    private boolean printsMultiLine(Runnable print) {
+        var length = builder.length();
+        var indent = indentCount;
+        var delta = stringIndentDelta;
+        var cre = currentRootExpr;
+        var iwmc = inWrappedMethodChain;
+        currentRootExpr = null;
+        inWrappedMethodChain = false;
+        print.run();
+        var result = builder.indexOf("\n", length) != -1;
+        builder.setLength(length);
+        indentCount = indent;
+        stringIndentDelta = delta;
+        currentRootExpr = cre;
+        inWrappedMethodChain = iwmc;
+        return result;
     }
 
     private static final String TDQ_STR = "\"\"\"";

@@ -35,8 +35,13 @@ import groovy.transform.CompilationUnitAware;
 import nextflow.config.control.ConfigLinter;
 import nextflow.config.control.ConfigParser;
 import nextflow.config.parser.v2.ConfigCompiler;
+import nextflow.lang.analysis.ConfigAnalysis;
+import nextflow.lang.analysis.ScriptAnalysis;
 import nextflow.lang.format.Formatter;
 import nextflow.lang.format.FormattingOptions;
+import nextflow.lang.resolve.FileSourceLoader;
+import nextflow.lang.resolve.SourceLoader;
+import nextflow.lang.types.Stdlib;
 import nextflow.script.control.ParanoidWarning;
 import nextflow.script.control.ScriptLinter;
 import nextflow.script.control.ScriptParser;
@@ -70,7 +75,9 @@ import org.slf4j.LoggerFactory;
  *   syntax/  errors reported by the parser and AST builder
  *   ast/     the AST produced by the AST builder
  *   lint/    errors and warnings reported by `nextflow lint`
- *   format/  the output of `nextflow lint -format`
+ *   format/  the output of `nextflow lint -format` (`*.unstable` when
+ *            formatting the output again changes it, `*.missing-comments`
+ *            and `*.syntax-errors` when lint would not use the output)
  *   groovy/  the Groovy AST produced by the runtime compiler,
  *            right before Groovy's own semantic analysis
  *
@@ -246,6 +253,7 @@ public class CorpusDump {
         scriptLinter.analyze();
         configLinter.analyze();
 
+        var formatted = new LinkedHashMap<Path,String>();
         for( var file : files ) {
             var source = isScript(file) ? scriptLinter.source(file.toUri()) : configLinter.source(file.toUri());
             var errors = errorsOf(source);
@@ -258,9 +266,63 @@ public class CorpusDump {
                 count("lint.files-with-errors");
             if( !warnings.isEmpty() )
                 count("lint.files-with-warnings");
-            if( errors.isEmpty() )
-                format(file, isScript(file) ? scriptLinter.format(file.toUri(), FORMATTING_OPTIONS) : configLinter.format(file.toUri(), FORMATTING_OPTIONS));
+            if( errors.isEmpty() ) {
+                var result = isScript(file) ? scriptLinter.format(file.toUri(), FORMATTING_OPTIONS) : configLinter.format(file.toUri(), FORMATTING_OPTIONS);
+                format(file, result);
+                if( result.isValid() )
+                    formatted.put(file, result.text());
+            }
         }
+        checkIdempotence(formatted);
+    }
+
+    /**
+     * Format the formatted files again, with the other files of the project
+     * unchanged, and report each file whose output changes.
+     */
+    private void checkIdempotence(Map<Path,String> formatted) throws IOException {
+        SourceLoader loader = path -> formatted.containsKey(path) ? formatted.get(path) : new FileSourceLoader().read(path);
+        var scripts = new ScriptAnalysis(Stdlib.standard(), loader, project);
+        var configs = new ConfigAnalysis(Stdlib.standard(), loader);
+        for( var file : formatted.keySet() ) {
+            if( isScript(file) )
+                scripts.add(file);
+            else
+                configs.add(file);
+        }
+        scripts.analyze();
+        configs.analyze();
+        for( var entry : formatted.entrySet() ) {
+            var file = entry.getKey();
+            String again;
+            if( isScript(file) ) {
+                var module = scripts.module(file);
+                again = module.isWellFormed() ? Formatter.format(module.root(), scripts.resolution(module), FORMATTING_OPTIONS).text() : null;
+            }
+            else {
+                var config = configs.config(file);
+                again = config.isWellFormed() ? Formatter.format(config.root(), configs.resolution(config), FORMATTING_OPTIONS).text() : null;
+            }
+            if( again == null ) {
+                write("format", sidecar(file, "unstable"), "formatted output has syntax errors\n");
+                count("format.files-unstable");
+            }
+            else if( !again.equals(entry.getValue()) ) {
+                write("format", sidecar(file, "unstable"), firstDifference(entry.getValue(), again));
+                count("format.files-unstable");
+            }
+        }
+    }
+
+    private static String firstDifference(String first, String second) {
+        var a = first.split("\n", -1);
+        var b = second.split("\n", -1);
+        int i = 0;
+        while( i < a.length && i < b.length && a[i].equals(b[i]) )
+            i++;
+        return "line " + (i + 1) + "\n"
+            + "- " + (i < a.length ? a[i] : "<end>") + "\n"
+            + "+ " + (i < b.length ? b[i] : "<end>") + "\n";
     }
 
     private static String syntaxErrors(List<? extends Message> errors) {
@@ -358,6 +420,14 @@ public class CorpusDump {
                 text.append(comment).append('\n');
             write("format", sidecar(file, "missing-comments"), text.toString());
             count("format.files-missing-comments");
+        }
+        if( !formatted.syntaxErrors().isEmpty() ) {
+            // `nextflow lint -format` leaves these files unchanged
+            var text = new StringBuilder();
+            for( var error : formatted.syntaxErrors() )
+                text.append(error.source().line(error.span().start())).append(':').append(error.source().column(error.span().start())).append('\t').append(error.message()).append('\n');
+            write("format", sidecar(file, "syntax-errors"), text.toString());
+            count("format.files-syntax-errors");
         }
     }
 

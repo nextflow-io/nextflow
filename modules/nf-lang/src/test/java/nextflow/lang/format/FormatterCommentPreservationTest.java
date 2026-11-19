@@ -237,14 +237,12 @@ class FormatterCommentPreservationTest {
             }
 
             record Sample {
-
                 // record
                 id: String // id
                 // dangling field comment
             }
 
             enum Color {
-
                 RED, // red
                 GREEN,
             }
@@ -347,7 +345,7 @@ class FormatterCommentPreservationTest {
                     try {
                         task.exitStatus in [143] ? 'retry' : 'finish'
                     }
-                    catch (IOException e) {
+                    catch (java.io.IOException e) {
                         'ignore' // fallback
                     }
                 }

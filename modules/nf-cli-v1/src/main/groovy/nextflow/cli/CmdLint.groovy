@@ -31,6 +31,7 @@ import groovy.util.logging.Slf4j
 import nextflow.BuildInfo
 import nextflow.config.control.ConfigLinter
 import nextflow.exception.AbortOperationException
+import nextflow.lang.format.Formatter
 import nextflow.lang.format.FormattingOptions
 import nextflow.script.control.ScriptLinter
 import nextflow.script.control.ParanoidWarning
@@ -405,14 +406,7 @@ class CmdLint extends CmdBase {
 
         final result = scriptLinter.format(file.toURI(), formattingOptions)
 
-        // refuse to format a file whose comments would not be preserved
-        final missing = result.missingComments()
-        if( missing ) {
-            log.warn "Not formatting ${file} -- ${missing.size()} comment(s) would be lost:\n${missing.collect(it -> '  ' + it).join('\n')}"
-            return file.text
-        }
-
-        return result.text()
+        return checkFormatted(file, result)
     }
 
     private String formatConfig(File file) {
@@ -427,13 +421,24 @@ class CmdLint extends CmdBase {
 
         final result = configLinter.format(file.toURI(), formattingOptions)
 
-        // refuse to format a file whose comments would not be preserved
+        return checkFormatted(file, result)
+    }
+
+    /**
+     * Refuse to format a file whose comments would not be preserved, or
+     * whose formatted code would not parse.
+     */
+    private static String checkFormatted(File file, Formatter.Result result) {
         final missing = result.missingComments()
         if( missing ) {
             log.warn "Not formatting ${file} -- ${missing.size()} comment(s) would be lost:\n${missing.collect(it -> '  ' + it).join('\n')}"
             return file.text
         }
-
+        final errors = result.syntaxErrors()
+        if( errors ) {
+            log.warn "Not formatting ${file} -- the formatted code would have syntax errors:\n${errors.collect(it -> '  ' + it.message()).join('\n')}"
+            return file.text
+        }
         return result.text()
     }
 
