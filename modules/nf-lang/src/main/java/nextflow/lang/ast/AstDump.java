@@ -21,7 +21,7 @@ import java.util.List;
  * A stable, readable dump of an AST, for golden tests: one node per line,
  * indented by two spaces per level, without spans or ids.
  *
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 public final class AstDump {
 

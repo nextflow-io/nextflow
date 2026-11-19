@@ -33,7 +33,7 @@ import nextflow.lang.ast.Node;
  * supertypes are computed on first use, so that only the declarations that a
  * script uses are reflected. Compared by identity.
  *
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 public final class TypeDecl {
 

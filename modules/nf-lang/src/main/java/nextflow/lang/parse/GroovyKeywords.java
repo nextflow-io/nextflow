@@ -22,7 +22,7 @@ import java.util.List;
  * keywords of the Nextflow grammar, such as {@code class} and {@code for},
  * the primitive type names, such as {@code int}, and {@code import}.
  *
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 public final class GroovyKeywords {
 

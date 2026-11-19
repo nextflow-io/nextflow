@@ -44,7 +44,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 /**
  * Specifies parser behaviors that the golden corpus does not show: recovery, node ids, spans, and entry points.
  *
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 class ParserTest {
 

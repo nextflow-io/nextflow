@@ -42,7 +42,7 @@ import org.junit.jupiter.api.Test;
  * analysis, so it records the model that was proven equivalent to it.
  * Update it with {@code ./gradlew :nf-lang:test -PupdateGolden}.
  *
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 class StdlibSnapshotTest {
 

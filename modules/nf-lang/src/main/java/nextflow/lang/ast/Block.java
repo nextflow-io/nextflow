@@ -22,7 +22,7 @@ import nextflow.lang.source.Span;
  * A sequence of statements: a braced block, or the body of a section. For a
  * braced block the span includes the braces.
  *
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 public record Block(int id, Span span, List<Stmt> stmts) implements Node, Stmt.ElseBranch {
     public Block { stmts = List.copyOf(stmts); }

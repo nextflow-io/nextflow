@@ -21,7 +21,7 @@ import nextflow.lang.source.Span;
 /**
  * A type as written in the source. Resolved to a type by the type checker.
  *
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 public sealed interface TypeRef extends Node {
 

@@ -34,7 +34,7 @@ import nextflow.lang.source.Span;
  * and becomes an {@link TokenKind#ERROR} token, or is kept in the token it
  * belongs to.
  *
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 public final class Lexer {
 

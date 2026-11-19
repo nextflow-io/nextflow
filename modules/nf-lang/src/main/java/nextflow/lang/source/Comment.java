@@ -18,7 +18,7 @@ package nextflow.lang.source;
 /**
  * A comment in a source file. Its text is {@code source.text(span)}.
  *
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 public record Comment(Span span, Kind kind) {
 

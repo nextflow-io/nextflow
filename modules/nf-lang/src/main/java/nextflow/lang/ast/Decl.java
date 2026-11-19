@@ -21,7 +21,7 @@ import nextflow.lang.source.Span;
 /**
  * A top-level declaration of a script.
  *
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 public sealed interface Decl extends Node {
 

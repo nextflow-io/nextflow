@@ -27,7 +27,7 @@ import org.junit.jupiter.api.Test;
 /**
  * Specifies generic traversal and side tables keyed by node id.
  *
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 class NodesTest {
 

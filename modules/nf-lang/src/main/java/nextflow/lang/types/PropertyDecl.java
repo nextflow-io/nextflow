@@ -27,7 +27,7 @@ package nextflow.lang.types;
  * @param deprecated
  * @param getter the {@code @Constant} method, which can also be called as a
  *     method (e.g. {@code getExtension()}), or null
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 public record PropertyDecl(TypeDecl owner, String name, Type type, String description, boolean deprecated, MethodDecl getter) {
 

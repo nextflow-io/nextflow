@@ -18,7 +18,7 @@ package nextflow.lang.resolve;
 /**
  * Spelling suggestions for misspelled names.
  *
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 public final class Suggestions {
 

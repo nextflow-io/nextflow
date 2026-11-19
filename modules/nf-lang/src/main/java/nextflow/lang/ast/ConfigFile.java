@@ -25,7 +25,7 @@ import nextflow.lang.source.Span;
  *
  * @param comments every comment in the file, in source order
  * @param nodeCount the number of node ids in this tree, for sizing side tables
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 public record ConfigFile(int id, Span span, SourceFile source, List<ConfigStmt> stmts,
                          List<Comment> comments, int nodeCount) implements Node {

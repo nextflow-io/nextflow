@@ -53,7 +53,7 @@ import org.junit.jupiter.api.TestFactory;
  * Each input {@code foo.nf} or {@code foo.config} has an AST dump {@code foo.ast},
  * and a rendered {@code foo.diag} if it has diagnostics.
  *
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 class CorpusTest {
 

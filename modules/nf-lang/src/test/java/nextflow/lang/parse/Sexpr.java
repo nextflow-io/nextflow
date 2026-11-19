@@ -27,7 +27,7 @@ import nextflow.lang.ast.Stmt;
  * A one-line S-expression for an expression, for tables of parser cases.
  * Parentheses in the source are written {@code (() e)}.
  *
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 final class Sexpr {
 

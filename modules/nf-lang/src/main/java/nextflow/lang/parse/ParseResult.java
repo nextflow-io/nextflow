@@ -28,7 +28,7 @@ import nextflow.lang.diag.Diagnostic;
  * @param checks the errors of the checks that Nextflow makes on a
  *     well-formed tree, such as statements mixed with declarations, which
  *     are not syntax errors
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 public record ParseResult<T extends Node>(T root, List<Diagnostic> diagnostics, Set<Diagnostic> checks) {
 

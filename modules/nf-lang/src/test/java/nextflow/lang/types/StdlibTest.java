@@ -34,7 +34,7 @@ import org.junit.jupiter.api.Test;
  * Specifies the type model of the standard library: names, normalization,
  * members as seen from a receiver, and the class resolver.
  *
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 class StdlibTest {
 

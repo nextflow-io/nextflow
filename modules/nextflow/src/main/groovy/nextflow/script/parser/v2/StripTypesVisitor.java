@@ -55,7 +55,7 @@ import static org.codehaus.groovy.ast.tools.GeneralUtils.*;
  *   with type RecordMap. Casts and instanceof expressions must
  *   be replaced with runtime checks.
  *
- * @author Ben Sherman <bentshermman@gmail.com>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 class StripTypesVisitor extends ClassCodeExpressionTransformer {
 

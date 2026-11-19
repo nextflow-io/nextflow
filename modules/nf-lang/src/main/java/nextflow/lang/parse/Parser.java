@@ -50,7 +50,7 @@ import nextflow.lang.source.Span;
  * input: it reports a diagnostic, puts an Error node where something could not
  * be parsed, and resynchronizes at the next statement or declaration.
  *
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 public final class Parser {
 

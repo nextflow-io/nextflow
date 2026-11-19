@@ -26,7 +26,7 @@ import nextflow.lang.source.Span;
  *
  * @param label the label under the primary span, or null
  * @param hint a suggestion of how to fix the problem, or null
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 public record Diagnostic(
         Severity severity,

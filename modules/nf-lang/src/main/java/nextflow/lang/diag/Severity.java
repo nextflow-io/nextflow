@@ -18,7 +18,7 @@ package nextflow.lang.diag;
 /**
  * The severity of a diagnostic.
  *
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 public enum Severity {
     ERROR, WARNING,

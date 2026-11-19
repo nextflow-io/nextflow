@@ -26,7 +26,7 @@ import nextflow.lang.source.Span;
  * primary span underlined with {@code ^} and secondary spans with {@code -},
  * then the hint.
  *
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 public final class DiagnosticRenderer {
 

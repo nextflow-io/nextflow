@@ -26,7 +26,7 @@ import java.util.Map;
  * Operations on types: substitution of type parameters, supertypes, and the
  * members of a type as seen from a receiver.
  *
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 public final class Types {
 

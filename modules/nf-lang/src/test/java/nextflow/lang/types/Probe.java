@@ -30,7 +30,7 @@ import nextflow.script.control.ScriptLinter;
  * that results in different class loaders can be compared. Must not reference test classes
  * other than itself.
  *
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 public class Probe {
 

@@ -22,7 +22,7 @@ import nextflow.lang.source.Span;
  * A directive of a process or agent, or a plugin of a config file. {@code cpus 4} and {@code cpus(4)} are the same node.
  * In {@code foo(x) { ... }} the trailing closure is the last argument.
  *
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 public record Directive(int id, Span span, Name name, List<Arg> args) implements Node {
     public Directive { args = List.copyOf(args); }

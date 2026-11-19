@@ -72,7 +72,7 @@ import nextflow.script.types.VersionNumber;
  *
  * <p>Thread-safe.
  *
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 public final class Stdlib {
 

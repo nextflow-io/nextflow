@@ -25,7 +25,7 @@ package nextflow.lang.types;
  * class loader to resolve every class, including Groovy and {@code lib/}
  * classes.
  *
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 @FunctionalInterface
 public interface ClassResolver {

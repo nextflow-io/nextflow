@@ -22,7 +22,7 @@ import nextflow.lang.source.Span;
  * A labeled section of a workflow or process body. The span starts at the
  * label, so comments above a label belong to its section.
  *
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 public sealed interface Section extends Node {
 

@@ -21,7 +21,7 @@ import java.util.Arrays;
  * A side table from the nodes of one file to values, backed by an array
  * indexed by node id.
  *
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 public final class NodeMap<V> {
 

@@ -33,7 +33,7 @@ import java.util.stream.Collectors;
  * @param operator true for a dataflow operator ({@code @Operator})
  * @param deprecated
  * @param isStatic
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 public record MethodDecl(
     TypeDecl owner,

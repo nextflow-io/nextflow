@@ -22,7 +22,7 @@ import nextflow.lang.source.Span;
  * named argument. Not a node: semantic info about a name is keyed by the node
  * that contains it. A name missing because of a syntax error has empty text.
  *
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 public record Name(Span span, String text) {
 

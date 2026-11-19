@@ -18,6 +18,6 @@ package nextflow.lang.ast;
 /**
  * A call argument: a positional expression or a named argument.
  *
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 public sealed interface Arg extends Node permits Expr, Expr.NamedArg {}

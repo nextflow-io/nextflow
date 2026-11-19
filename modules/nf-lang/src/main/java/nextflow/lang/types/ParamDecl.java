@@ -25,7 +25,7 @@ import java.util.List;
  * @param vararg true if the param takes any number of arguments: a trailing array param, as in Groovy ({@code E... values})
  * @param optional true if the param has a default value (only functions declared in scripts)
  * @param namedParams the named arguments accepted by a map param, empty if not declared
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 public record ParamDecl(String name, Type type, boolean vararg, boolean optional, List<NamedParam> namedParams) {
 

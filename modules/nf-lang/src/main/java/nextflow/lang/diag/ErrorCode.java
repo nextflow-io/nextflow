@@ -20,7 +20,7 @@ package nextflow.lang.diag;
  * never reused. Codes starting with {@code W} are warnings, and codes
  * starting with {@code H} are hints, which only an editor shows.
  *
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 public enum ErrorCode {
 

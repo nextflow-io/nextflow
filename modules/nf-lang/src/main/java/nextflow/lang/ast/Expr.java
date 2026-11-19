@@ -22,7 +22,7 @@ import nextflow.lang.source.Span;
  * An expression. The verbatim text of a literal (quotes, escapes, digit
  * separators) is {@code source.text(span)}, so it is not stored.
  *
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 public sealed interface Expr extends Arg {
 

@@ -22,7 +22,7 @@ import java.util.Arrays;
  * are UTF-16 indexes into {@link #text()}, and a {@code '\r'} before a
  * {@code '\n'} is not part of the line. Compared by identity.
  *
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 public final class SourceFile {
 

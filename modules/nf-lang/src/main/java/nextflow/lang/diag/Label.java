@@ -20,6 +20,6 @@ import nextflow.lang.source.Span;
 /**
  * A span of source with a short message, shown under the source line.
  *
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 public record Label(Span span, String message) {}

@@ -18,7 +18,7 @@ package nextflow.lang.parse;
 /**
  * Decoding of string literal text. Escapes have already been checked by the lexer.
  *
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 final class StringLiterals {
 

@@ -22,7 +22,7 @@ import java.util.function.Predicate;
  * Generic traversal, for passes that visit every node. A new node type must
  * be added to {@link #forEachChild}.
  *
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 public final class Nodes {
 

@@ -39,7 +39,7 @@ import org.junit.jupiter.api.Test;
  * (analysis and formatting) give the same results in a class loader
  * without Groovy.
  *
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 class GroovyFreeTest {
 

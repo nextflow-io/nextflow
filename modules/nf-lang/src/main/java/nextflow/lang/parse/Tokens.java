@@ -27,7 +27,7 @@ import nextflow.lang.source.Span;
  *
  * Token text is not copied: read it with {@link #text(int)} when needed.
  *
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 public final class Tokens {
 

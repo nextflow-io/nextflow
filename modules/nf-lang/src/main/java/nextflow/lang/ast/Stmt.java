@@ -21,7 +21,7 @@ import nextflow.lang.source.Span;
 /**
  * A statement of a script.
  *
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 public sealed interface Stmt extends Node {
 

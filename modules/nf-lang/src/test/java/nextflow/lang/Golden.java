@@ -29,7 +29,7 @@ import org.opentest4j.AssertionFailedError;
  * ({@code ./gradlew test -PupdateGolden}), the actual output is written to
  * the expected file instead of compared. Review the result with {@code git diff}.
  *
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 public final class Golden {
 

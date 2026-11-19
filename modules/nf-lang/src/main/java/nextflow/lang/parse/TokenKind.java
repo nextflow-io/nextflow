@@ -18,7 +18,7 @@ package nextflow.lang.parse;
 /**
  * The kinds of tokens produced by the {@link Lexer}.
  *
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 public enum TokenKind {
 

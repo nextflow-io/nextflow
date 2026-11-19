@@ -34,7 +34,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 /**
  * Specifies statement sugar, separators, labels, and untyped scripts, beyond what the golden corpus shows.
  *
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 class ParserSyntaxTest {
 

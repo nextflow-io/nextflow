@@ -21,14 +21,12 @@ dependencies {
   // for the ConfigScope extension point
   api "org.pf4j:pf4j:${pf4jVersion}"
 
-  // Groovy is used only by the tests (Spock specs, Groovy jar checks)
+  // Groovy classes on the test classpath stand in for runtime classes (e.g. Groovy-free checks)
   testImplementation "org.apache.groovy:groovy:${groovyVersion}"
-  testImplementation "org.apache.groovy:groovy-nio:${groovyVersion}"
   // the BOM also aligns the root build's junit-platform-launcher to the JUnit version
   testImplementation platform("org.junit:junit-bom:${junitVersion}")
   testImplementation 'org.junit.jupiter:junit-jupiter'
   testImplementation "org.assertj:assertj-core:${assertjVersion}"
-  testImplementation ("org.spockframework:spock-core:${spockVersion}") { exclude group: 'org.apache.groovy' }
   testRuntimeOnly "org.apache.groovy:groovy-json:${groovyVersion}"
 }
 

@@ -29,7 +29,7 @@ import nextflow.lang.source.Span;
  * @param typed whether the leading feature flags enable static typing
  *     ({@code nextflow.enable.types = true}); otherwise the script is an
  *     untyped (legacy DSL2) script
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 public record ScriptFile(int id, Span span, SourceFile source, Span shebang, List<Decl> decls,
                          List<Comment> comments, int nodeCount, boolean typed) implements Node {

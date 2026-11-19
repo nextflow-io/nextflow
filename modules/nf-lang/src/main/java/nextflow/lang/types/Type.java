@@ -32,7 +32,7 @@ import java.util.stream.Collectors;
  * declaration. Nullability is kept for display and for the checks that
  * Nextflow makes on it (optional record fields and params).
  *
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 public sealed interface Type permits Type.Special, Type.ClassType, Type.TypeVar, Type.FunctionType, Type.TupleType, Type.RecordType {
 

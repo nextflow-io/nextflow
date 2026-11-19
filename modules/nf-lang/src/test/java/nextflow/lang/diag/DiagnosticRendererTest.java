@@ -26,7 +26,7 @@ import org.junit.jupiter.api.Test;
 /**
  * Specifies the Rust/Elm-style rendering of diagnostics.
  *
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 class DiagnosticRendererTest {
 

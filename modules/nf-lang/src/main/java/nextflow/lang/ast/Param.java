@@ -22,7 +22,7 @@ import nextflow.lang.source.Span;
  * named emit or process output, record field, or local variable. Each of {@code type} and
  * {@code value} is null if absent.
  *
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 public record Param(int id, Span span, Name name, TypeRef type, Expr value) implements Node, Section.InputDecl {
 

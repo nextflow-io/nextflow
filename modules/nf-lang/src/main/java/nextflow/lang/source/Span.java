@@ -19,7 +19,7 @@ package nextflow.lang.source;
  * A half-open range [start, end) of UTF-16 offsets into the text of a
  * {@link SourceFile}. Spans do not name their file.
  *
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 public record Span(int start, int end) {
 

@@ -35,7 +35,7 @@ import org.junit.jupiter.params.provider.ValueSource;
  * ANTLR grammar and AST builder: checks on a well-formed tree are not
  * syntax errors, and keep the wording of Nextflow.
  *
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 class ParserNextflowTest {
 

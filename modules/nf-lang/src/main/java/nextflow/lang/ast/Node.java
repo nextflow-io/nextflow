@@ -25,7 +25,7 @@ import nextflow.lang.source.Span;
  * nodes; do not use nodes as hash keys, since record equality is deep. Optional
  * children are null; lists are never null.
  *
- * @author Ben Sherman <ben.sherman@seqera.io>
+ * @author Ben Sherman <bentshermann@gmail.com>
  */
 public sealed interface Node
     permits ScriptFile, ConfigFile,
