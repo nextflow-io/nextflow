@@ -1,0 +1,6 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Record R
+    Param id
+    Param name: String

@@ -1,0 +1,46 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Agent reviewer
+    Directive model
+      Str "openai/gpt-5-mini"
+    Directive instruction
+      Str "You are a careful reviewer."
+    Directive tools
+      Str "fs:*"
+      Str "nf:module_run"
+    Input
+      Destructure record
+        Param id: String
+        Param reads: Path
+    OutputValue
+      Call record
+        NamedArg id
+          Ident id
+        NamedArg summary
+          Call stdout
+    Prompt
+      VarDecl
+        Param files
+        Property .name
+          Ident reads
+      ExprStmt
+        InterpStr
+          Text "\n    Review the reads in "
+          Interp
+            Ident files
+          Text " for sample "
+          Interp
+            Ident id
+          Text ".\n    "
+  UnnamedWorkflow
+    Main
+      ExprStmt
+        Call .view
+          receiver: Call reviewer
+            Call record
+              NamedArg id
+                Str "a"
+              NamedArg reads
+                Call file
+                  Str "a.fq"

@@ -1,0 +1,9 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Process P
+    Input
+      Param x: Integer
+    Shell
+      ExprStmt
+        Str "\n    echo !{x}\n    "

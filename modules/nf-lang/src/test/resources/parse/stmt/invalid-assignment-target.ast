@@ -1,0 +1,17 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function f
+    Block
+      Assign =
+        Call f
+        Int 1
+      Assign =
+        Paren
+          Ident a
+        Int 2
+      Assign =
+        Binary +
+          Ident a
+          Ident b
+        Int 3

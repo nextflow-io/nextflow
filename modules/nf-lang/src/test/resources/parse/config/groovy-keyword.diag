@@ -1,0 +1,23 @@
+error[E0114]: 'class' cannot be used as a name
+ --> parse/config/groovy-keyword.config:1:22
+  |
+1 | process.ext.args = { class }
+  |                      ^^^^^ Groovy keyword
+  |
+  = hint: Nextflow reserves the keywords of Groovy: use another name
+
+error[E0114]: 'for' loops are not supported
+ --> parse/config/groovy-keyword.config:2:13
+  |
+2 | params.x = [for: 1]
+  |             ^^^ Groovy keyword
+  |
+  = hint: iterate with a collection method, e.g. 'xs.each { x -> ... }'
+
+error[E0114]: 'int' cannot be used as a name
+ --> parse/config/groovy-keyword.config:3:14
+  |
+3 | params.y = { int -> int }
+  |              ^^^ Groovy keyword
+  |
+  = hint: Nextflow reserves the keywords of Groovy: use another name

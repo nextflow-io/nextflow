@@ -1,0 +1,7 @@
+error[E0101]: unclosed '{'
+ --> parse/function/unclosed-brace.nf:3:9
+  |
+3 | def f() {
+  |         ^ unclosed '{'
+  |
+  = hint: add the missing '}'

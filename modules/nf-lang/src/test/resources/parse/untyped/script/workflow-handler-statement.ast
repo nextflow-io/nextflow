@@ -1,0 +1,7 @@
+ScriptFile untyped
+  Decl.Error
+  UnnamedWorkflow
+    Main
+      ExprStmt
+        Call println
+          Str "hello"

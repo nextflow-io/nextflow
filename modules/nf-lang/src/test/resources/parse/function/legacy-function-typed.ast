@@ -1,0 +1,11 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function String greet
+    Param String name
+    Block
+      ExprStmt
+        InterpStr
+          Text "Hello "
+          Interp
+            Ident name

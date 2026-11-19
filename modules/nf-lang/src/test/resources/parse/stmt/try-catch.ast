@@ -1,0 +1,54 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function f
+    Block
+      Try
+        Block
+          ExprStmt
+            Call g
+        Catch
+          Param e
+          Type IOException
+          Block
+            ExprStmt
+              Call h
+      Try
+        Block
+          ExprStmt
+            Call g
+        Catch
+          Param e
+          Type IOException
+          Type RuntimeException
+          Block
+            ExprStmt
+              Call h
+      Try
+        Block
+          ExprStmt
+            Call g
+        Catch
+          Param e
+          Type IOException
+          Block
+            ExprStmt
+              Call h
+        Catch
+          Param e
+          Block
+            ExprStmt
+              Call i
+      Try
+        Block
+          ExprStmt
+            Call g
+      Try
+        Block
+          ExprStmt
+            Call g
+        Catch
+          Param e
+          Block
+            ExprStmt
+              Call h

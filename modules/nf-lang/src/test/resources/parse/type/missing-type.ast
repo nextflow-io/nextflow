@@ -1,0 +1,7 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function f
+    Param a: <error>
+    Param b: Integer
+    Block

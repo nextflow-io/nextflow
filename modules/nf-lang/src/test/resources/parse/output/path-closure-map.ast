@@ -1,0 +1,35 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  UnnamedWorkflow
+    Main
+      Assign =
+        Ident samples
+        Call .of
+          receiver: Ident channel
+          Call record
+            NamedArg id
+              Str "a"
+            NamedArg reads
+              Call file
+                Str "a.fq"
+    Publish
+      Param samples
+        Ident samples
+  OutputBlock
+    WorkflowOutput samples
+      Directive path
+        Closure
+          Param sample
+          ExprStmt
+            Map
+              MapEntry
+                Paren
+                  Property .reads
+                    Ident sample
+                InterpStr
+                  Text "reads/"
+                  Interp
+                    Property .id
+                      Ident sample
+                  Text "/"

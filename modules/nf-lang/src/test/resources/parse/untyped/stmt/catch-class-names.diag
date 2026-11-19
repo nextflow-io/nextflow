@@ -1,0 +1,20 @@
+error[E0100]: expected a variable name, found '<'
+ --> parse/untyped/stmt/catch-class-names.nf:2:28
+  |
+2 |     try { g() } catch (List<String> e) { h() }
+  |                            ^ expected a variable name
+
+error[E0100]: expected ')', found '?'
+ --> parse/untyped/stmt/catch-class-names.nf:3:36
+  |
+3 |     try { g() } catch (e: Exception?) { h() }
+  |                       - '(' opened here
+  |                                    ^ expected ')'
+
+error[E0100]: expected a class name, found 'foo'
+ --> parse/untyped/stmt/catch-class-names.nf:4:27
+  |
+4 |     try { g() } catch (e: foo) { h() }
+  |                           ^^^ expected a class name
+  |
+  = hint: a class name starts with an uppercase letter

@@ -1,0 +1,56 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Process P
+    Directive tag
+      Ident id
+    Directive label
+      Str "process_low"
+    Directive cpus
+      Int 4
+    Directive cpus
+      Int 4
+    Directive cpus
+      Int 4
+    Directive memory
+      Closure
+        ExprStmt
+          Binary *
+            Property .GB
+              Int 2
+            Property .attempt
+              Ident task
+    Directive errorStrategy
+      Closure
+        ExprStmt
+          Ternary
+            Binary in
+              Property .exitStatus
+                Ident task
+              List
+                Int 137
+                Int 140
+            Str "retry"
+            Str "terminate"
+    Directive publishDir
+      Str "out"
+      NamedArg mode
+        Str "copy"
+    Directive ext
+      NamedArg args
+        Str "--quiet"
+      NamedArg prefix
+        Ident id
+    Directive maxRetries
+      Unary -
+        Int 1
+    Directive clusterOptions
+      List
+        Str "--x"
+        Str "--y"
+    Directive containerOptions
+      Str "--a"
+      Str "--b"
+    Script
+      ExprStmt
+        Str "true"

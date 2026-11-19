@@ -1,0 +1,34 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function f
+    Block
+      VarDecl
+        Param a
+        InterpStr
+          Text "x="
+          Interp
+            Ident x
+      VarDecl
+        Param b
+        InterpStr
+          Interp
+            Ident a
+          Interp
+            Property .c
+              Ident b
+      VarDecl
+        Param c
+        InterpStr
+          Interp
+            Property .size
+              Property .id
+                Ident sample
+          Text "."
+      VarDecl
+        Param d
+        InterpStr
+          Text "\n    multi "
+          Interp
+            Ident line
+          Text "\n    "

@@ -1,0 +1,7 @@
+error[E0100]: expected '=', found newline
+ --> parse/workflow/publish-not-an-assignment.nf:8:12
+  |
+8 |     samples
+  |            ^ expected '='
+  |
+  = hint: a publish statement assigns a workflow output: 'name = value'

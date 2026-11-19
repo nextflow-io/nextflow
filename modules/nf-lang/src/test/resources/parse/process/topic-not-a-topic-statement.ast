@@ -1,0 +1,11 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Process P
+    Topic
+      Binary >>
+        Str "cat"
+        Str "versions"
+    Script
+      ExprStmt
+        Str "true"

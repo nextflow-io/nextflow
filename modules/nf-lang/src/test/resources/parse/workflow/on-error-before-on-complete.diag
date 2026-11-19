@@ -1,0 +1,7 @@
+error[E0109]: section 'onComplete:' is out of order
+  --> parse/workflow/on-error-before-on-complete.nf:10:5
+   |
+10 |     onComplete:
+   |     ^^^^^^^^^^^
+   |
+   = hint: entry workflow sections are 'main:', 'publish:', 'onComplete:', and 'onError:', in that order

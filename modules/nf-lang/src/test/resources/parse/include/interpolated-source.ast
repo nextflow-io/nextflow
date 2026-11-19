@@ -1,0 +1,5 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Include from "\"${dir}/a\""
+    IncludeName A

@@ -1,0 +1,15 @@
+error[E0117]: the 'stage:' section is not supported in an untyped process
+ --> parse/untyped/process/stage-section.nf:5:5
+  |
+5 |     stage:
+  |     ^^^^^^ typed syntax
+  |
+  = hint: enable static typing with 'nextflow.enable.types = true' at the top of the script, or stage the inputs with qualifier options such as 'stageAs:'
+
+error[E0117]: the 'topic:' section is not supported in an untyped process
+  --> parse/untyped/process/stage-section.nf:11:5
+   |
+11 |     topic:
+   |     ^^^^^^ typed syntax
+   |
+   = hint: enable static typing with 'nextflow.enable.types = true' at the top of the script, or send the outputs to a topic with the 'topic:' option of an output

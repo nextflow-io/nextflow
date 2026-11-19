@@ -1,0 +1,17 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  UnnamedWorkflow
+    Main
+      ExprStmt
+        Call f
+    OnComplete
+      ExprStmt
+        Call .info
+          receiver: Ident log
+          Str "done"
+    OnError
+      ExprStmt
+        Call .error
+          receiver: Ident log
+          Str "failed"

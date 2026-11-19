@@ -1,0 +1,8 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function f
+    Block
+      VarDecl
+        Param pattern
+        Str "\\d+"

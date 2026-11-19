@@ -1,0 +1,17 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Workflow HELLO
+    Take
+      Param name: String
+    Main
+    EmitNamed
+      Param greeting
+        InterpStr
+          Text "hello "
+          Interp
+            Ident name
+  Workflow ONE
+    Main
+    EmitValue
+      Int 1

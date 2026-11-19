@@ -1,0 +1,20 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function f -> String
+    Block
+      VarDecl
+        Param String name
+        Str "a"
+      VarDecl
+        Param int count
+        Int 1
+      VarDecl
+        Param FOO name
+      ExprStmt
+        InterpStr
+          Interp
+            Ident name
+          Text " "
+          Interp
+            Ident count

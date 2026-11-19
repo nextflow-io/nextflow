@@ -1,0 +1,15 @@
+error[E0100]: expected a config setting, found 'def'
+ --> parse/config/statement.config:1:1
+  |
+1 | def x = 1
+  | ^^^ expected a config setting
+  |
+  = hint: config files have no variables or statements; use a closure for a dynamic setting
+
+error[E0100]: expected a config setting, found 'if'
+ --> parse/config/statement.config:2:1
+  |
+2 | if (a) {
+  | ^^ expected a config setting
+  |
+  = hint: config files have no variables or statements; use a closure for a dynamic setting

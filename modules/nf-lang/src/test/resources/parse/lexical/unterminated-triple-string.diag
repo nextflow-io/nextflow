@@ -1,0 +1,5 @@
+error[E0002]: unterminated string
+ --> parse/lexical/unterminated-triple-string.nf:4:13
+  |
+4 |     def x = """abc
+  |             ^^^ string starts here

@@ -1,0 +1,17 @@
+error[E0104]: this expression cannot be called
+ --> parse/expr/invalid-callee.nf:4:9
+  |
+4 |     (f) { x }
+  |     --- not a name or member
+  |         ^
+  |
+  = hint: only a name or a member, as in 'f { x }' or 'a.b { x }', can be called with a closure
+
+error[E0104]: this expression cannot be called
+ --> parse/expr/invalid-callee.nf:5:7
+  |
+5 |     1 { x }
+  |     - not a name or member
+  |       ^
+  |
+  = hint: only a name or a member, as in 'f { x }' or 'a.b { x }', can be called with a closure

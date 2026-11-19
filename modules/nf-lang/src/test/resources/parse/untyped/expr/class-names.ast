@@ -1,0 +1,17 @@
+ScriptFile untyped
+  Function f
+    Block
+      VarDecl
+        Param a
+        New Date
+      VarDecl
+        Param b
+        New foo
+      VarDecl
+        Param c
+        Cast foo
+          Int 1
+      VarDecl
+        Param d
+        InstanceOf foo
+          Int 1

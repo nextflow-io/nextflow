@@ -1,0 +1,11 @@
+ConfigFile
+  Plugins
+    Directive id
+      Str "nf-schema@2.5.1"
+    Directive id
+      Str "nf-amazon"
+  Scope profiles
+    Scope test
+      Plugins
+        Directive id
+          Str "nf-test"

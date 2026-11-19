@@ -1,0 +1,7 @@
+error[E0100]: expected '=', found '('
+ --> parse/stmt/nested-function.nf:4:10
+  |
+4 |     def g(x: Integer) {
+  |          ^ expected '='
+  |
+  = hint: functions can only be declared at the top level

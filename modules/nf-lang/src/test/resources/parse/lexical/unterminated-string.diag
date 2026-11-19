@@ -1,0 +1,7 @@
+error[E0002]: unterminated string
+ --> parse/lexical/unterminated-string.nf:4:13
+  |
+4 |     def x = 'abc
+  |             ^ string starts here
+  |
+  = hint: use a triple-quoted string for multi-line text

@@ -1,0 +1,11 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Record Sample
+    Param id: String
+    Param fastq_1: Path
+    Param fastq_2: Path?
+    Param meta: Map<String, List<String>>
+  Record Pair
+    Param left: Integer
+    Param right: Integer

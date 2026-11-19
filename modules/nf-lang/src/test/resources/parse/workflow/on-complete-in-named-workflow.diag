@@ -1,0 +1,7 @@
+error[E0108]: 'onComplete:' is not allowed in a named workflow
+ --> parse/workflow/on-complete-in-named-workflow.nf:7:5
+  |
+7 |     onComplete:
+  |     ^^^^^^^^^^^ expected 'take:', 'main:', or 'emit:'
+  |
+  = hint: only the entry workflow, 'workflow { ... }', has 'onComplete:' and 'onError:' sections

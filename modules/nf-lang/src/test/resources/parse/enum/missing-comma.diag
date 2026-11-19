@@ -1,0 +1,7 @@
+error[E0100]: expected ',' or '}', found identifier 'B'
+ --> parse/enum/missing-comma.nf:5:5
+  |
+5 |     B
+  |     ^ expected ',' or '}'
+  |
+  = hint: separate enum constants with ','

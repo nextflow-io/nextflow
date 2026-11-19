@@ -1,0 +1,17 @@
+error[E0100]: expected an expression, found '}'
+ --> parse/script/recovery.nf:5:1
+  |
+5 | }
+  | ^ expected an expression
+
+error[E0100]: expected newline or ';' after statement, found number '2'
+ --> parse/script/recovery.nf:8:7
+  |
+8 |     1 2 3
+  |       ^ expected newline or ';' after statement
+
+error[E0100]: expected an expression, found ']'
+  --> parse/script/recovery.nf:14:7
+   |
+14 |     h(]
+   |       ^ expected an expression

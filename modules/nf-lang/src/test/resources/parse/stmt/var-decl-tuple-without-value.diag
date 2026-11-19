@@ -1,0 +1,7 @@
+error[E0100]: expected '=', found newline
+ --> parse/stmt/var-decl-tuple-without-value.nf:4:15
+  |
+4 |     def (a, b)
+  |               ^ expected '='
+  |
+  = hint: a destructuring declaration requires a value

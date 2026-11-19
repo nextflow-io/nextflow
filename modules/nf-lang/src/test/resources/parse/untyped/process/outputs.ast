@@ -1,0 +1,30 @@
+ScriptFile untyped
+  Process FOO
+    OutputLegacy
+      Directive val
+        Ident id
+      Directive path
+        Str "*.txt"
+      Directive path
+        InterpStr
+          Interp
+            Ident id
+          Text ".log"
+      Directive tuple
+        Call val
+          Ident meta
+        Call path
+          InterpStr
+            Interp
+              Ident id
+            Text ".bam"
+      Directive env
+        Str "BAR"
+      Directive eval
+        Str "cmd --version"
+      Directive stdout
+      Directive file
+        Str "x.log"
+    Script
+      ExprStmt
+        Str "\n    echo hello\n    "

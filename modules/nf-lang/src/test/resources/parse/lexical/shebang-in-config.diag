@@ -1,0 +1,7 @@
+error[E0001]: unexpected character '#'
+ --> parse/lexical/shebang-in-config.config:1:1
+  |
+1 | #!/usr/bin/env nf
+  | ^
+  |
+  = hint: a shebang line is allowed only in a script

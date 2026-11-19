@@ -1,0 +1,7 @@
+error[E0100]: every emit must be named when there are several
+ --> parse/workflow/emit-unnamed-expression.nf:9:5
+  |
+9 |     x.view()
+  |     ^^^^^^^^ not named
+  |
+  = hint: write 'name = value'

@@ -1,0 +1,7 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  FeatureFlag "nextflow.preview.output"
+    Bool true
+  Function f
+    Block

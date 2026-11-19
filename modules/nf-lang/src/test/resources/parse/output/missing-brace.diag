@@ -1,0 +1,5 @@
+error[E0100]: expected '{', found newline
+  --> parse/output/missing-brace.nf:12:30
+   |
+12 |     samples: Channel<Integer>
+   |                              ^ expected '{'

@@ -1,0 +1,17 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  UnnamedWorkflow
+    Main
+      MultiAssign
+        Ident a
+        Ident b
+        Call tuple
+          Int 1
+          Str "x"
+      MultiAssign
+        Ident c
+        Ident d
+        Call tuple
+          Ident a
+          Ident b

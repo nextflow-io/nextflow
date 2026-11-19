@@ -1,0 +1,7 @@
+error[E0110]: output block without a 'publish:' section
+ --> parse/output/without-publish.nf:7:1
+  |
+7 | output {
+  | ^^^^^^
+  |
+  = hint: assign the workflow outputs in the 'publish:' section of the entry workflow

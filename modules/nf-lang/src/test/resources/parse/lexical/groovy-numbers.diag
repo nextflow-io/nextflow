@@ -1,0 +1,15 @@
+error[E0006]: invalid octal number
+ --> parse/lexical/groovy-numbers.nf:4:23
+  |
+4 |     def octal = [017, 0789, 00]
+  |                       ^^^^
+  |
+  = hint: a number with a leading zero is octal: remove the leading zero for a decimal number
+
+error[E0006]: number ending with '_' is invalid
+ --> parse/lexical/groovy-numbers.nf:6:64
+  |
+6 |     def separators = [1_000_000, 1_000.000_1, 0xFF_FF, 1__000, 1000_]
+  |                                                                ^^^^^
+  |
+  = hint: remove the trailing '_'

@@ -1,0 +1,5 @@
+error[E0100]: expected newline or ';' after item, found '='
+ --> parse/workflow/take-default.nf:6:24
+  |
+6 |     min_reads: Integer = 1000
+  |                        ^ expected newline or ';' after item

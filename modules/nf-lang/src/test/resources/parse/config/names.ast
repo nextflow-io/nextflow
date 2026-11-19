@@ -1,0 +1,14 @@
+ConfigFile
+  Scope profiles
+    Scope "all-reads"
+      Assign params.reads
+        Str "all"
+    Scope "google-batch"
+      Assign process.executor
+        Str "google-batch"
+  Assign process.ext.args
+    Str "x"
+  Assign params.in.from.enum
+    Int 1
+  Assign process.include
+    Str "x"

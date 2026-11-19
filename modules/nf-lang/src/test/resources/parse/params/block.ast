@@ -1,0 +1,15 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Params
+    Param input: Path
+    Param count: Integer
+      Int 3
+    Param outdir: String?
+      Null
+  UnnamedWorkflow
+    Main
+      ExprStmt
+        Call println
+          Property .count
+            Ident params

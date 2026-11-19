@@ -1,0 +1,7 @@
+error[E0100]: expected a variable name, found ')'
+ --> parse/stmt/var-decl-trailing-comma.nf:4:15
+  |
+4 |     def (a, b,) = pair
+  |               ^ expected a variable name
+  |
+  = hint: remove the trailing ','

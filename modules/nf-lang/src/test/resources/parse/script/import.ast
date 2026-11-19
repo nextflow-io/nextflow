@@ -1,0 +1,6 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Decl.Error
+  Function f
+    Block

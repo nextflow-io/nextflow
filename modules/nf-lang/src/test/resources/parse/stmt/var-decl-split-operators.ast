@@ -1,0 +1,19 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function f
+    Block
+      VarDecl
+        Param a: Map<String, List<Path>>
+        Map
+      VarDecl
+        Param b: List<List<Integer>>
+        List
+      VarDecl
+        Param c: String?
+        Null
+      VarDecl
+        Param d
+        Binary >>
+          Ident a
+          Int 1

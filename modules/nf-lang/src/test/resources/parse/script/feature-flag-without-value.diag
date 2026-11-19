@@ -1,0 +1,5 @@
+error[E0100]: expected '=', found newline
+ --> parse/script/feature-flag-without-value.nf:1:22
+  |
+1 | nextflow.enable.types
+  |                      ^ expected '='

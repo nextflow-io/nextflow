@@ -1,0 +1,36 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function f -> Boolean
+    Param name: String
+    Block
+      VarDecl
+        Param found
+        Binary =~
+          Ident name
+          Str "^S\\d+"
+      VarDecl
+        Param matched
+        Binary ==~
+          Ident name
+          Str "[a-z]+"
+      ExprStmt
+        Binary &&
+          Binary ==~
+            Ident name
+            Str "a.*"
+          Binary =~
+            Ident name
+            Str "b"
+      ExprStmt
+        Binary =~
+          Binary ==
+            Ident a
+            Ident b
+          Binary !=
+            Ident c
+            Ident d
+      ExprStmt
+        Binary =~
+          Ident name
+          Str "x"

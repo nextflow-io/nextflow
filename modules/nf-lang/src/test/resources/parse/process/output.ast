@@ -1,0 +1,20 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Process P
+    Input
+      Param id: String
+    OutputValue
+      Call record
+        NamedArg id
+          Ident id
+        NamedArg html
+          Call files
+            Str "*.html"
+    Script
+      ExprStmt
+        InterpStr
+          Text "touch "
+          Interp
+            Ident id
+          Text ".html"

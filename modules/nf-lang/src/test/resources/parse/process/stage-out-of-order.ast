@@ -1,0 +1,16 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Process P
+    Input
+      Param x: Path
+    Stage
+      Call stageAs
+        Ident x
+        Str "y"
+    OutputValue
+      Call file
+        Str "y"
+    Script
+      ExprStmt
+        Str "true"

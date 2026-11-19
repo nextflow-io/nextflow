@@ -1,0 +1,15 @@
+error[E0117]: typed input in an untyped workflow
+ --> parse/untyped/workflow/typed-take.nf:3:5
+  |
+3 |     reads: Channel<Path>
+  |     ^^^^^^^^^^^^^^^^^^^^ typed input
+  |
+  = hint: enable static typing with 'nextflow.enable.types = true' at the top of the script, or write the name alone
+
+error[E0117]: typed emit in an untyped workflow
+ --> parse/untyped/workflow/typed-take.nf:9:5
+  |
+9 |     counts: Value<Integer> = counts
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ typed emit
+  |
+  = hint: enable static typing with 'nextflow.enable.types = true' at the top of the script, or write 'name = value'

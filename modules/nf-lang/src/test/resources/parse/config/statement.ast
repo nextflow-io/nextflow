@@ -1,0 +1,5 @@
+ConfigFile
+  ConfigStmt.Error
+  ConfigStmt.Error
+  Assign process.cpus
+    Int 2

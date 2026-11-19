@@ -1,0 +1,7 @@
+error[E0406]: agent with several outputs
+ --> parse/agent/several-outputs.nf:7:5
+  |
+7 |     output:
+  |     ^^^^^^^ several outputs
+  |
+  = hint: an agent has one output: combine them into a record, e.g. 'record(a: a, b: b)'

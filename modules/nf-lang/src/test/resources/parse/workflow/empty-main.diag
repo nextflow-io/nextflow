@@ -1,0 +1,7 @@
+error[E0100]: expected a statement, found '}'
+ --> parse/workflow/empty-main.nf:5:1
+  |
+5 | }
+  | ^ expected a statement
+  |
+  = hint: the 'main:' section cannot be empty

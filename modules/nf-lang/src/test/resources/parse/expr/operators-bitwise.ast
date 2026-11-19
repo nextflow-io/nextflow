@@ -1,0 +1,28 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function f
+    Block
+      ExprStmt
+        Binary |
+          Ident a
+          Binary ^
+            Ident b
+            Binary &
+              Ident c
+              Ident d
+      ExprStmt
+        Unary ~
+          Ident a
+      ExprStmt
+        Binary >>
+          Binary <<
+            Ident a
+            Int 2
+          Int 1
+      ExprStmt
+        Binary <<
+          Binary <<
+            Ident path
+            Str "text"
+          Str "more"

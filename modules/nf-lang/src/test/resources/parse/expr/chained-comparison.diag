@@ -1,0 +1,26 @@
+error[E0103]: operator '<' cannot be chained with '<'
+ --> parse/expr/chained-comparison.nf:4:11
+  |
+4 |     a < b < c
+  |       - previous operator
+  |           ^
+  |
+  = hint: add parentheses to group the operands
+
+error[E0103]: operator '..' cannot be chained with '..'
+ --> parse/expr/chained-comparison.nf:5:9
+  |
+5 |     1..2..3
+  |      -- previous operator
+  |         ^^
+  |
+  = hint: add parentheses to group the operands
+
+error[E0103]: operator '==~' cannot be chained with '=~'
+ --> parse/expr/chained-comparison.nf:6:12
+  |
+6 |     a =~ b ==~ c
+  |       -- previous operator
+  |            ^^^
+  |
+  = hint: add parentheses to group the operands

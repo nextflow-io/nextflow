@@ -1,0 +1,12 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  UnnamedWorkflow
+    Main
+      ExprStmt
+        Call println
+          Str "hello"
+  OutputBlock
+    WorkflowOutput samples
+      Directive path
+        Str "."

@@ -1,0 +1,8 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  UnnamedWorkflow
+    Main
+      ExprStmt
+        Call println
+          Ident x

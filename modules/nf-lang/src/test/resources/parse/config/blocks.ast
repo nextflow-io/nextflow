@@ -1,0 +1,16 @@
+ConfigFile
+  Scope params
+    Assign reads
+      Str "x"
+    Assign outdir
+      Str "results"
+  Scope process
+    Assign executor
+      Str "slurm"
+    Assign ext.args
+      Str "--quiet"
+  Scope azure
+    Scope batch
+      Assign location
+        Str "westeurope"
+  Scope empty

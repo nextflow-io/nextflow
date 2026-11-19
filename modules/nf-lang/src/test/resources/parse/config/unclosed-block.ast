@@ -1,0 +1,4 @@
+ConfigFile
+  Scope process
+    Assign cpus
+      Int 1

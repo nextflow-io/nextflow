@@ -1,0 +1,18 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Process P
+    Input
+      Destructure record
+        Param id: String
+        Param fastq_1: Path
+        Param fastq_2: Path?
+      Destructure tuple
+        Param name: String
+        Param files: List<Path>
+      Param index: Path
+      Param output: Path
+      Param record: Record
+    Script
+      ExprStmt
+        Str "true"

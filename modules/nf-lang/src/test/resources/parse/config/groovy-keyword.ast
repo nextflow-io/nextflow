@@ -1,0 +1,20 @@
+ConfigFile
+  Assign process.ext.args
+    Closure
+      ExprStmt
+        Ident class
+  Assign params.x
+    Map
+      MapEntry
+        Str "for"
+        Int 1
+  Assign params.y
+    Closure
+      Param int
+      ExprStmt
+        Ident int
+  Assign params.z
+    Closure
+      Param _
+      ExprStmt
+        Null

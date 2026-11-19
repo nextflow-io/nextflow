@@ -1,0 +1,14 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Process FOO
+    Input
+      Param id: String
+    OutputNamed
+    Script
+      ExprStmt
+        InterpStr
+          Text "\n    echo "
+          Interp
+            Ident id
+          Text "\n    "

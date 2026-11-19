@@ -1,0 +1,7 @@
+error[E0102]: opening brace must be on the same line
+ --> parse/function/brace-on-next-line.nf:4:1
+  |
+4 | {
+  | ^
+  |
+  = hint: move '{' to the end of the previous line

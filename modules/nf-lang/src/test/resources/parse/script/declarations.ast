@@ -1,0 +1,19 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Include from "./a"
+    IncludeName A
+  Function f
+    Block
+  Process P
+    Script
+      ExprStmt
+        Str "true"
+  Workflow W
+    Main
+      ExprStmt
+        Call P
+  Record R
+    Param x: Integer
+  Enum E
+    Constant A

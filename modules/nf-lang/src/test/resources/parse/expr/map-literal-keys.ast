@@ -1,0 +1,49 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function f
+    Param k: String
+    Block
+      VarDecl
+        Param a
+        Map
+          MapEntry
+            Int 1
+            Str "one"
+          MapEntry
+            Int 2
+            Str "two"
+      VarDecl
+        Param b
+        Map
+          MapEntry
+            Float 1.5
+            Str "x"
+          MapEntry
+            Paren
+              Int 2
+            Str "y"
+      VarDecl
+        Param c
+        Map
+          MapEntry
+            InterpStr
+              Interp
+                Ident k
+            Int 1
+          MapEntry
+            InterpStr
+              Text "x"
+              Interp
+                Ident k
+              Text "y"
+            Int 2
+      VarDecl
+        Param d
+        Map
+          MapEntry
+            Str "a"
+            Int 1
+          MapEntry
+            Int 3
+            Str "three"

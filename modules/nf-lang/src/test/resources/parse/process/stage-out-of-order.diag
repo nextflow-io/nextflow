@@ -1,0 +1,7 @@
+error[E0109]: section 'stage:' is out of order
+  --> parse/process/stage-out-of-order.nf:10:5
+   |
+10 |     stage:
+   |     ^^^^^^
+   |
+   = hint: process sections are 'input:', 'stage:', 'output:', 'topic:', 'when:', 'script:' or 'exec:', and 'stub:', in that order; 'output:' and 'topic:' may instead follow the script and stub

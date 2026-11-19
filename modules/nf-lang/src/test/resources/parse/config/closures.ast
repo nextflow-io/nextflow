@@ -1,0 +1,44 @@
+ConfigFile
+  Scope process
+    Assign cpus
+      Closure
+        ExprStmt
+          Binary *
+            Int 1
+            Property .attempt
+              Ident task
+    Assign memory
+      Closure
+        ExprStmt
+          Binary *
+            Property .GB
+              Int 6
+            Property .attempt
+              Ident task
+    Assign errorStrategy
+      Closure
+        ExprStmt
+          Ternary
+            Binary in
+              Property .exitStatus
+                Ident task
+              Binary +
+                Paren
+                  Binary ..
+                    Int 130
+                    Int 145
+                List
+                  Int 104
+            Str "retry"
+            Str "finish"
+    Assign containerOptions
+      Closure
+        VarDecl
+          Param x
+          Property .cpus
+            Ident task
+        ExprStmt
+          InterpStr
+            Text "--cpus "
+            Interp
+              Ident x

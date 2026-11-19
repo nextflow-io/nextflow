@@ -1,0 +1,30 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Workflow W
+    Main
+      Assign =
+        Ident ch
+        Call f
+      Assign =
+        Ident v
+        Call g
+      Assign =
+        Ident out
+        Call h
+    EmitNamed
+      Param named: Channel<Integer>
+        Ident ch
+      Param untyped
+        Call .map
+          receiver: Ident v
+          trailing: Closure
+            Param x
+            ExprStmt
+              Binary +
+                Ident x
+                Int 1
+      Param out: Channel<Integer>
+        Ident out
+      Param v
+        Ident v

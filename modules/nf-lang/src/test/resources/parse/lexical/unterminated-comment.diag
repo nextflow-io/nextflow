@@ -1,0 +1,5 @@
+error[E0003]: unterminated block comment
+ --> parse/lexical/unterminated-comment.nf:5:1
+  |
+5 | /* never closed
+  | ^^ comment starts here

@@ -1,0 +1,20 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function f
+    Block
+      ExprStmt
+        Call g
+          NamedArg a
+            Int 1
+          NamedArg b
+            Int 2
+          NamedArg a
+            Int 3
+      ExprStmt
+        Call g
+          Str "x"
+          NamedArg b
+            Int 1
+          NamedArg b
+            Int 2

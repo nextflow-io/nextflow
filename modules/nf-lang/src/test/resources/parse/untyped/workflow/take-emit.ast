@@ -1,0 +1,32 @@
+ScriptFile untyped
+  Workflow SUB
+    Take
+      Param reads
+      Param index
+    Main
+      Assign =
+        Ident aligned
+        Call .combine
+          receiver: Ident reads
+          Ident index
+    EmitNamed
+      Param aligned
+        Ident aligned
+      Param index
+        Ident index
+  Workflow ONE
+    Take
+      Param ch
+    Main
+      ExprStmt
+        Call .view
+          receiver: Ident ch
+    EmitValue
+      Call .map
+        receiver: Ident ch
+        trailing: Closure
+          Param v
+          ExprStmt
+            Binary *
+              Ident v
+              Int 2

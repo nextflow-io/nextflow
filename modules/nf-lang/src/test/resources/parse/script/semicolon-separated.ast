@@ -1,0 +1,7 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Record A
+    Param x: Integer
+  Record B
+    Param y: Integer

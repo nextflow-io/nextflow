@@ -1,0 +1,14 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Workflow W
+    Main
+      Assign =
+        Ident a
+        Call f
+    EmitNamed
+      Param samples: Channel<Sample>
+        Ident a
+      Param report: Value<Path>
+        Call g
+          Ident a

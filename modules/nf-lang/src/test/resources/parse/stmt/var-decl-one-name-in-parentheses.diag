@@ -1,0 +1,7 @@
+error[E0100]: a destructuring declaration needs two or more names
+ --> parse/stmt/var-decl-one-name-in-parentheses.nf:4:10
+  |
+4 |     def (e) = single
+  |          ^ only one name
+  |
+  = hint: declare a single variable with 'def e = ...'

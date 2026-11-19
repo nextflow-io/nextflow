@@ -1,0 +1,23 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Process P
+    Input
+      Param x: Path
+    Script
+      VarDecl
+        Param args
+        Binary ?:
+          Property .args
+            Property .ext
+              Ident task
+          Str ""
+      ExprStmt
+        InterpStr
+          Text "\n    cat "
+          Interp
+            Ident x
+          Text " "
+          Interp
+            Ident args
+          Text "         > out.txt\n    echo $HOME\n    "

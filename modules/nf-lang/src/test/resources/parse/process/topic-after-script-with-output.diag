@@ -1,0 +1,7 @@
+error[E0109]: section 'topic:' is out of order
+  --> parse/process/topic-after-script-with-output.nf:10:5
+   |
+10 |     topic:
+   |     ^^^^^^
+   |
+   = hint: process sections are 'input:', 'stage:', 'output:', 'topic:', 'when:', 'script:' or 'exec:', and 'stub:', in that order; 'output:' and 'topic:' may instead follow the script and stub

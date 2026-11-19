@@ -1,0 +1,27 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function f -> Tuple<Integer, String>
+    Param a: Integer
+    Param b: List<String>
+    Param c: Map<String, List<Path>>
+    Param d: Path?
+    Param e: List<?>
+    Param g: Map<String, ?>?
+    Block
+      ExprStmt
+        Cast Integer
+          Ident x
+      ExprStmt
+        Cast List<Integer>?
+          Ident x
+      ExprStmt
+        Ternary
+          Cast Integer
+            Ident x
+          Ident a
+          Ident b
+  Function g
+    Param xs: List<Integer>
+      List
+    Block

@@ -1,0 +1,7 @@
+error[E0110]: statements before the first section must be in a 'main:' section
+ --> parse/workflow/implicit-main-with-take.nf:4:5
+  |
+4 |     f()
+  |     ^^^ expected 'main:' before this statement
+  |
+  = hint: 'main:' may be omitted only when it is the only section of a workflow

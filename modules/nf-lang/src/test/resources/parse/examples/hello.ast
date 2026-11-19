@@ -1,0 +1,220 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Enum Strandedness
+    Constant FORWARD
+    Constant REVERSE
+    Constant UNSTRANDED
+  Record Sample
+    Param id: String
+    Param fastq_1: Path
+    Param fastq_2: Path?
+    Param strandedness: Strandedness
+  Record ReadCount
+    Param id: String
+    Param reads: Integer
+    Param counts: Path
+  Workflow COUNT_READS
+    Take
+      Param samples: Channel<Sample>
+      Param summary_args: String?
+      Param min_reads: Integer?
+      Param title: String?
+    Main
+      Assign =
+        Ident min_reads
+        Binary ?:
+          Ident min_reads
+          Int 1000
+      Assign =
+        Ident title
+        Binary ?:
+          Ident title
+          Str "Read counts"
+      Assign =
+        Ident counts
+        Call COUNT
+          Ident samples
+      Assign =
+        Ident passed
+        Call .view
+          receiver: Call .filter
+            receiver: Ident counts
+            trailing: Closure
+              Param c
+              ExprStmt
+                Binary >=
+                  Property .reads
+                    Ident c
+                  Ident min_reads
+          trailing: Closure
+            Param c
+            ExprStmt
+              InterpStr
+                Interp
+                  Property .id
+                    Ident c
+                Text ": "
+                Interp
+                  Call humanCount
+                    Property .reads
+                      Ident c
+                Text " reads"
+      Assign =
+        Ident summary
+        Call SUMMARIZE
+          Call .collect
+            receiver: Call .map
+              receiver: Ident passed
+              trailing: Closure
+                Param c
+                ExprStmt
+                  Property .counts
+                    Ident c
+          Ident title
+          Binary ?:
+            Ident summary_args
+            Str ""
+    EmitNamed
+      Param counts: Channel<ReadCount>
+        Ident passed
+      Param summary: Value<Path>
+        Ident summary
+  Process COUNT
+    Directive tag
+      Ident id
+    Directive label
+      Str "process_low"
+    Directive cpus
+      Int 2
+    Directive memory
+      Closure
+        ExprStmt
+          Binary *
+            Property .GB
+              Int 2
+            Property .attempt
+              Ident task
+    Directive errorStrategy
+      Closure
+        ExprStmt
+          Ternary
+            Binary in
+              Property .exitStatus
+                Ident task
+              List
+                Int 137
+                Int 140
+            Str "retry"
+            Str "terminate"
+    Input
+      Destructure record
+        Param id: String
+        Param fastq_1: Path
+        Param fastq_2: Path?
+    OutputValue
+      Call record
+        NamedArg id
+          Ident id
+        NamedArg reads
+          Call .toInteger
+            receiver: Property .text
+              Call file
+                Str "count.txt"
+        NamedArg counts
+          Call file
+            InterpStr
+              Interp
+                Ident id
+              Text ".count.txt"
+    Script
+      VarDecl
+        Param reads
+        Ternary
+          Binary !=
+            Ident fastq_2
+            Null
+          InterpStr
+            Interp
+              Ident fastq_1
+            Text " "
+            Interp
+              Ident fastq_2
+          InterpStr
+            Interp
+              Ident fastq_1
+      ExprStmt
+        InterpStr
+          Text "\n    zcat "
+          Interp
+            Ident reads
+          Text " | awk 'END { print NR / 4 }' > count.txt\n    SAMPLE_ID="
+          Interp
+            Ident id
+          Text "\n    echo \"$SAMPLE_ID $(awk '{ print $1 }' count.txt)\" > "
+          Interp
+            Ident id
+          Text ".count.txt\n    "
+  Process SUMMARIZE
+    Input
+      Param counts: Bag<Path>
+      Param title: String
+      Param args: String
+    OutputValue
+      Call file
+        Str "summary.tsv"
+    Script
+      VarDecl
+        Param sorted
+        Call .toSorted
+          receiver: Ident counts
+          trailing: Closure
+            Param f
+            ExprStmt
+              Property .name
+                Ident f
+      ExprStmt
+        InterpStr
+          Text "\n    echo \"# "
+          Interp
+            Ident title
+          Text "\" > summary.tsv\n    cat "
+          Interp
+            Call .join
+              receiver: Ident sorted
+              Str " "
+          Text " | sort -k2,2nr "
+          Interp
+            Ident args
+          Text " >> summary.tsv\n    "
+  Function humanCount -> String
+    Param n: Integer
+    Block
+      If
+        Binary >=
+          Ident n
+          Int 1000000
+        Block
+          Return
+            InterpStr
+              Interp
+                Binary /
+                  Ident n
+                  Int 1000000
+              Text "M"
+        else: If
+          Binary >=
+            Ident n
+            Int 1000
+          Block
+            Return
+              InterpStr
+                Interp
+                  Binary /
+                    Ident n
+                    Int 1000
+                Text "k"
+      ExprStmt
+        InterpStr
+          Interp
+            Ident n

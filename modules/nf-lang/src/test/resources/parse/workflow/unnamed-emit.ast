@@ -1,0 +1,8 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  UnnamedWorkflow
+    Main
+      Assign =
+        Ident x
+        Int 1

@@ -1,0 +1,7 @@
+error[E0108]: 'emit:' is not allowed in the entry workflow
+ --> parse/workflow/unnamed-emit.nf:7:5
+  |
+7 |     emit:
+  |     ^^^^^ expected 'main:', 'publish:', 'onComplete:', or 'onError:'
+  |
+  = hint: assign the outputs of the entry workflow in its 'publish:' section

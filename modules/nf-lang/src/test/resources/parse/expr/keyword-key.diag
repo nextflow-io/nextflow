@@ -1,0 +1,23 @@
+error[E0105]: 'if' cannot be a key
+ --> parse/expr/keyword-key.nf:4:7
+  |
+4 |     g(if: 1)
+  |       ^^ reserved keyword
+  |
+  = hint: write the key as a string: 'if'
+
+error[E0105]: 'else' cannot be a key
+ --> parse/expr/keyword-key.nf:5:14
+  |
+5 |     def m = [else: 2]
+  |              ^^^^ reserved keyword
+  |
+  = hint: write the key as a string: 'else'
+
+error[E0105]: 'enum' cannot be a key
+ --> parse/expr/keyword-key.nf:6:14
+  |
+6 |     def n = [enum: 3, 'if': 4]
+  |              ^^^^ reserved keyword
+  |
+  = hint: write the key as a string: 'enum'

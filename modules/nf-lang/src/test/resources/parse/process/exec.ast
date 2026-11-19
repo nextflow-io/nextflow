@@ -1,0 +1,14 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Process P
+    Input
+      Param x: Integer
+    OutputValue
+      Ident y
+    Exec
+      Assign =
+        Ident y
+        Binary *
+          Ident x
+          Int 2

@@ -1,0 +1,7 @@
+error[E0112]: an include source must be a plain string
+ --> parse/include/interpolated-source.nf:3:20
+  |
+3 | include { A } from "${dir}/a"
+  |                    ^^^^^^^^^^ interpolated string
+  |
+  = hint: remove the '${...}', or escape '$' as '\$'

@@ -1,0 +1,6 @@
+ConfigFile
+  Scope process
+    Assign cpus
+      Expr.Error
+  Assign docker.enabled
+    Bool true

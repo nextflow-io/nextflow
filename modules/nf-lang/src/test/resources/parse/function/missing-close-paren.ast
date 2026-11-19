@@ -1,0 +1,9 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function f
+    Block
+      ExprStmt
+        Call g
+          Int 1
+          Int 2

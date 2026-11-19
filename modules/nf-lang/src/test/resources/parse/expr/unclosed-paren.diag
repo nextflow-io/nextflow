@@ -1,0 +1,15 @@
+error[E0101]: unclosed '{'
+ --> parse/expr/unclosed-paren.nf:3:9
+  |
+3 | def f() {
+  |         ^ unclosed '{'
+  |
+  = hint: add the missing '}'
+
+error[E0101]: unclosed '('
+ --> parse/expr/unclosed-paren.nf:4:6
+  |
+4 |     g(1,
+  |      ^ unclosed '('
+  |
+  = hint: add the missing ')'

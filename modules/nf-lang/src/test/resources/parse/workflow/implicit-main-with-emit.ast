@@ -1,0 +1,10 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Workflow W
+    Main
+      Assign =
+        Ident x
+        Call f
+    EmitValue
+      Ident x

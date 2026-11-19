@@ -1,0 +1,12 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function f
+    Block
+      Assign =
+        Ident x
+        Int 1
+      Stmt.Error
+      Assign =
+        Ident z
+        Int 3

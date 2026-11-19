@@ -1,0 +1,8 @@
+ConfigFile
+  IncludeConfig
+    Str "conf/base.config"
+  IncludeConfig
+    InterpStr
+      Interp
+        Ident projectDir
+      Text "/conf/test.config"

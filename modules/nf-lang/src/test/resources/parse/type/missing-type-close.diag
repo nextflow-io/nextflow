@@ -1,0 +1,5 @@
+error[E0100]: expected '>', found ':'
+ --> parse/type/missing-type-close.nf:3:25
+  |
+3 | def f(a: List<Integer, b: Integer) {
+  |                         ^ expected '>'

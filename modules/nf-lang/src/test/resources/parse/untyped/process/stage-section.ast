@@ -1,0 +1,19 @@
+ScriptFile untyped
+  Process FOO
+    LegacyInput
+      Directive path
+        Ident reads
+    Stage
+      Call stageAs
+        Ident reads
+        Str "x.fq"
+    OutputLegacy
+      Directive path
+        Str "out.txt"
+    Topic
+      Binary >>
+        Str "x"
+        Str "versions"
+    Script
+      ExprStmt
+        Str "\n    cat x.fq > out.txt\n    "

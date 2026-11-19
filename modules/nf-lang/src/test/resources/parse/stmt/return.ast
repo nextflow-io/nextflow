@@ -1,0 +1,13 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function f -> Integer
+    Block
+      If
+        Ident x
+        Block
+          Return
+      Return
+        Binary +
+          Int 1
+          Int 2

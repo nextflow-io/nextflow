@@ -1,0 +1,11 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Params
+    Param count: Integer
+      Int 3
+  Workflow W
+    Main
+      ExprStmt
+        Call println
+          Str "hello"

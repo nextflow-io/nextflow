@@ -1,0 +1,14 @@
+ScriptFile untyped
+  Workflow SUB
+    Take
+      Param reads: Channel<Path>
+    Main
+      Assign =
+        Ident counts
+        Call .count
+          receiver: Ident reads
+    EmitNamed
+      Param counts: Value<Integer>
+        Ident counts
+      Param total
+        Ident counts

@@ -1,0 +1,13 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  LegacyParam
+    Property .input
+      Ident params
+    Str "samples.csv"
+  UnnamedWorkflow
+    Main
+      ExprStmt
+        Call println
+          Property .input
+            Ident params

@@ -1,0 +1,29 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Process P
+    Input
+      Param id: String
+    OutputValue
+      Call file
+        Str "out.txt"
+    Topic
+      Binary >>
+        Call tuple
+          Str "cat"
+          Call eval
+            Str "cat --version"
+        Str "versions"
+      Binary >>
+        Call stdout
+        InterpStr
+          Text "logs_"
+          Interp
+            Ident id
+    Script
+      ExprStmt
+        InterpStr
+          Text "cat "
+          Interp
+            Ident id
+          Text " > out.txt"

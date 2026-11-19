@@ -1,0 +1,48 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  UnnamedWorkflow
+    Main
+      ExprStmt
+        Call .branch
+          receiver: Call .of
+            receiver: Ident channel
+            Int 1
+            Int 20
+          trailing: Closure
+            Param v
+            Labeled small
+              ExprStmt
+                Binary <
+                  Ident v
+                  Int 10
+            Labeled large
+              ExprStmt
+                Bool true
+      ExprStmt
+        Call .multiMap
+          receiver: Call .of
+            receiver: Ident channel
+            Int 1
+          trailing: Closure
+            Param v
+            Labeled a
+              Labeled b
+                ExprStmt
+                  Ident v
+            Labeled c
+              ExprStmt
+                Binary +
+                  Ident v
+                  Int 1
+      ExprStmt
+        Call .branch
+          receiver: Call .of
+            receiver: Ident channel
+            Int 1
+          trailing: Closure
+            Labeled small
+              ExprStmt
+                Binary <
+                  Ident it
+                  Int 10

@@ -1,0 +1,20 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function f
+    Block
+      ExprStmt
+        Invoke
+          Call f
+            Ident x
+          Ident y
+      ExprStmt
+        Invoke
+          Index
+            Ident xs
+            Int 0
+          Int 1
+      ExprStmt
+        Invoke
+          Str "abc"
+          Int 1

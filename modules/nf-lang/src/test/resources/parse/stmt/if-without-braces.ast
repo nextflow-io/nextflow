@@ -1,0 +1,45 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function f
+    Block
+      If
+        Ident a
+        Block
+          ExprStmt
+            Call g
+      If
+        Ident a
+        Block
+          ExprStmt
+            Call g
+      If
+        Ident a
+        Block
+          ExprStmt
+            Call g
+        else: Block
+          ExprStmt
+            Call h
+      If
+        Ident a
+        Block
+          ExprStmt
+            Call g
+        else: If
+          Ident b
+          Block
+            ExprStmt
+              Call h
+          else: Block
+            ExprStmt
+              Call i
+      If
+        Ident a
+        Block
+          Return
+            Int 1
+        else: Block
+          VarDecl
+            Param y
+            Int 2

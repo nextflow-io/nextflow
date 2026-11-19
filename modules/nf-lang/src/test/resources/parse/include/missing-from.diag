@@ -1,0 +1,5 @@
+error[E0100]: expected 'from', found a string
+ --> parse/include/missing-from.nf:3:15
+  |
+3 | include { A } './a'
+  |               ^^^^^ expected 'from'

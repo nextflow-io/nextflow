@@ -1,0 +1,25 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function f
+    Block
+      Assign =
+        Ident x
+        Paren
+          Binary +
+            Int 1
+            Expr.Error
+  Function g -> Integer
+    Block
+      ExprStmt
+        Int 1
+      Stmt.Error
+      Return
+        Int 4
+  Workflow W
+    Main
+      ExprStmt
+        Call h
+          Expr.Error
+  Record R
+    Param x: Integer

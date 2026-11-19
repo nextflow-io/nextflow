@@ -1,0 +1,58 @@
+ScriptFile untyped
+  Function f
+    Param input
+    Block
+      VarDecl
+        Param String name
+        Str "a"
+      VarDecl
+        Param int count
+      VarDecl
+        Param String greeting
+        InterpStr
+          Text "Hello "
+          Interp
+            Ident name
+      VarDecl
+        Param List<String> names
+        List
+          Ident name
+          Ident greeting
+      VarDecl
+        Param Map<String, List<Integer>> sizes
+        Map
+      VarDecl
+        Param String[] words
+        List
+          Str "x"
+      VarDecl
+        Param int[][] grid
+      VarDecl
+        Param Map.Entry<String, Integer> entry
+        Null
+      VarDecl
+        Param InputStream stream
+        Ident input
+      VarDecl
+        Param java.util.Date date
+        Null
+      ExprStmt
+        Call .each
+          receiver: Ident names
+          trailing: Closure
+            Param String[] parts
+            Param int _n
+            ExprStmt
+              Call println
+                Ident parts
+      Return
+        List
+          Ident name
+          Ident count
+          Ident names
+          Ident sizes
+          Ident words
+          Ident grid
+          Ident entry
+          Ident stream
+          Ident date

@@ -1,0 +1,11 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function f
+    Block
+      VarDecl
+        Param x
+        Str "abc"
+      VarDecl
+        Param y
+        Int 1

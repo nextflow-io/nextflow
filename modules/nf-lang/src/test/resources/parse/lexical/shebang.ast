@@ -1,0 +1,9 @@
+ScriptFile shebang
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function f
+    Block
+      ExprStmt
+        Call .info
+          receiver: Ident log
+          Str "hi"

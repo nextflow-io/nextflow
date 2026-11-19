@@ -22,11 +22,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import nextflow.config.parser.ConfigLexer;
+import nextflow.lang.parse.TokenKind;
+import nextflow.lang.parse.Tokens;
+import nextflow.lang.source.SourceFile;
 import nextflow.script.parser.ScriptLexer;
 import org.antlr.v4.runtime.CharStreams;
 import org.antlr.v4.runtime.CommonTokenStream;
-import org.antlr.v4.runtime.Lexer;
 import org.antlr.v4.runtime.Token;
 
 /**
@@ -145,6 +146,57 @@ public class Comments {
     }
 
     /**
+     * Collect the comments from the tokens of the hand-written lexer, which
+     * keeps comments apart from the tokens.
+     *
+     * @param tokens
+     */
+    public static Comments collect(Tokens tokens) {
+        var source = tokens.source();
+        var text = source.text();
+        var comments = new ArrayList<Comment>();
+        var contentLines = new BitSet();
+        var firstColumns = new HashMap<Integer,Integer>();
+        int lastCodeLine = -1;
+
+        var trivia = tokens.comments();
+        var t = 0;
+        var c = 0;
+        var count = tokens.count();
+        while( t < count || c < trivia.size() ) {
+            var isComment = c < trivia.size() && (t >= count || trivia.get(c).span().start() < tokens.start(t));
+            int start, end;
+            if( isComment ) {
+                var span = trivia.get(c++).span();
+                start = span.start();
+                end = span.end();
+            }
+            else {
+                var kind = tokens.kind(t);
+                start = tokens.start(t);
+                end = tokens.end(t);
+                t++;
+                if( kind == TokenKind.EOF || kind == TokenKind.NL || start == end )
+                    continue;
+            }
+
+            var tokenText = text.substring(start, end).replace("\r\n", "\n").replace('\r', '\n').stripTrailing();
+            var line = source.line(start);
+            var column = source.column(start);
+            var lastLine = line + Comment.countNewLines(tokenText);
+            contentLines.set(line, lastLine + 1);
+            firstColumns.putIfAbsent(line, column);
+
+            if( isComment )
+                comments.add(new Comment(tokenText, line, column, lastCodeLine != line));
+            else
+                lastCodeLine = lastLine;
+        }
+
+        return new Comments(comments, contentLines, firstColumns, null);
+    }
+
+    /**
      * Get the normalized text of every comment in a source string, sorted, so
      * that the comments of two sources can be compared for equality. Used to
      * verify that formatting did not lose or alter a comment.
@@ -153,13 +205,17 @@ public class Comments {
      * @param config whether the source is a config file rather than a script
      */
     public static List<String> textsOf(String source, boolean config) {
-        Lexer lexer = config
-            ? new ConfigLexer(CharStreams.fromString(source))
-            : new ScriptLexer(CharStreams.fromString(source));
-        lexer.removeErrorListeners();
-        var stream = new CommonTokenStream(lexer);
-        stream.fill();
-        var comments = collect(stream.getTokens(), config ? ConfigLexer.NL : ScriptLexer.NL);
+        Comments comments;
+        if( config ) {
+            comments = collect(nextflow.lang.parse.Lexer.lex(new SourceFile("", source), false));
+        }
+        else {
+            var lexer = new ScriptLexer(CharStreams.fromString(source));
+            lexer.removeErrorListeners();
+            var stream = new CommonTokenStream(lexer);
+            stream.fill();
+            comments = collect(stream.getTokens(), ScriptLexer.NL);
+        }
         var result = new ArrayList<String>();
         if( comments.getShebang() != null )
             result.add(Comment.normalize(comments.getShebang()));

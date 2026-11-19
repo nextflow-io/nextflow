@@ -1,0 +1,20 @@
+ScriptFile untyped
+  LegacyParam
+    Property .input
+      Ident params
+    Str "samples.csv"
+  LegacyParam
+    Property .outdir
+      Ident params
+    Str "results"
+  LegacyParam
+    Property .bar
+      Property .foo
+        Ident params
+    Int 1
+  UnnamedWorkflow
+    Main
+      ExprStmt
+        Call println
+          Property .input
+            Ident params

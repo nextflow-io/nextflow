@@ -1,0 +1,23 @@
+error[E0106]: invalid assignment target
+ --> parse/stmt/invalid-assignment-target.nf:4:5
+  |
+4 |     f() = 1
+  |     ^^^ cannot assign to this
+  |
+  = hint: the target of an assignment must be a name, a property, or an index expression
+
+error[E0106]: invalid assignment target
+ --> parse/stmt/invalid-assignment-target.nf:5:5
+  |
+5 |     (a) = 2
+  |     ^^^ cannot assign to this
+  |
+  = hint: the target of an assignment must be a name, a property, or an index expression
+
+error[E0106]: invalid assignment target
+ --> parse/stmt/invalid-assignment-target.nf:6:5
+  |
+6 |     a + b = 3
+  |     ^^^^^ cannot assign to this
+  |
+  = hint: the target of an assignment must be a name, a property, or an index expression

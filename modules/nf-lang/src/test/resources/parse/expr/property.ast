@@ -1,0 +1,25 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function f
+    Block
+      ExprStmt
+        Property .c
+          Property .b
+            Ident a
+      ExprStmt
+        Property ?.b
+          Ident a
+      ExprStmt
+        Property .in
+          Ident a
+      ExprStmt
+        Property .y
+          Call f
+            Ident x
+      ExprStmt
+        Property .size
+          Paren
+            Binary +
+              Ident a
+              Ident b

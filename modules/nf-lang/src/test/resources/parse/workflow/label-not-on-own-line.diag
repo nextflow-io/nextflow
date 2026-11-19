@@ -1,0 +1,7 @@
+error[E0111]: section label 'main:' must be on its own line
+ --> parse/workflow/label-not-on-own-line.nf:4:5
+  |
+4 |     main: f()
+  |     ^^^^^
+  |
+  = hint: start the section on the next line

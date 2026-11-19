@@ -1,0 +1,23 @@
+error[E0105]: invalid map key
+ --> parse/expr/invalid-map-key.nf:4:14
+  |
+4 |     def a = [a.b: 1]
+  |              ^^^ not a name, literal, or '(expr)'
+  |
+  = hint: a map key is a name, a keyword, a string or number literal, or a computed key in parentheses '(expr)'
+
+error[E0105]: invalid map key
+ --> parse/expr/invalid-map-key.nf:5:14
+  |
+5 |     def b = [1 + 1: 2]
+  |              ^^^^^ not a name, literal, or '(expr)'
+  |
+  = hint: a map key is a name, a keyword, a string or number literal, or a computed key in parentheses '(expr)'
+
+error[E0105]: invalid map key
+ --> parse/expr/invalid-map-key.nf:6:20
+  |
+6 |     def c = [x: 1, -1: 2]
+  |                    ^^ not a name, literal, or '(expr)'
+  |
+  = hint: a map key is a name, a keyword, a string or number literal, or a computed key in parentheses '(expr)'

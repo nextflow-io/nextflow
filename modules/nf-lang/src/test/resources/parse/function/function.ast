@@ -1,0 +1,53 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function none
+    Block
+  Function typed -> String
+    Param n: Integer
+    Param s: String
+    Block
+      ExprStmt
+        InterpStr
+          Interp
+            Ident n
+          Interp
+            Ident s
+  Function defaults -> String
+    Param n: Integer
+    Param suffix: String
+      Str ""
+    Param opts: Map<String, Integer>
+      Map
+    Block
+      If
+        Binary >=
+          Ident n
+          Int 1000
+        Block
+          Return
+            InterpStr
+              Interp
+                Binary /
+                  Ident n
+                  Int 1000
+              Text "k"
+              Interp
+                Ident suffix
+      ExprStmt
+        InterpStr
+          Interp
+            Ident n
+          Interp
+            Ident suffix
+  Function nullable -> List<Path>
+    Param x: Path?
+    Block
+      Return
+        Ternary
+          Binary !=
+            Ident x
+            Null
+          List
+            Ident x
+          List

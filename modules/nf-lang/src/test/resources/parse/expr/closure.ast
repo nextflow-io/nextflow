@@ -1,0 +1,58 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function f
+    Block
+      VarDecl
+        Param z
+        Closure
+          ExprStmt
+            Ident x
+      VarDecl
+        Param a
+        Closure
+          Param v
+          ExprStmt
+            Binary *
+              Ident v
+              Int 2
+      VarDecl
+        Param b
+        Closure
+          Param x
+          Param y
+          ExprStmt
+            Binary +
+              Ident x
+              Ident y
+      VarDecl
+        Param c
+        Closure
+          Param x: Integer
+          Param y: String
+          ExprStmt
+            InterpStr
+              Interp
+                Ident x
+              Interp
+                Ident y
+      VarDecl
+        Param d
+        Closure
+      VarDecl
+        Param e
+        Closure
+          ExprStmt
+            Call .info
+              receiver: Ident log
+              Str "hi"
+      VarDecl
+        Param g
+        Closure
+          VarDecl
+            Param t
+            Int 1
+          ExprStmt
+            Binary +
+              Ident t
+              Int 1

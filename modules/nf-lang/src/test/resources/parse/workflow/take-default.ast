@@ -1,0 +1,12 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Workflow W
+    Take
+      Param input: Path
+      Param min_reads: Integer
+    Main
+      ExprStmt
+        Call f
+          Ident input
+          Ident min_reads

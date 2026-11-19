@@ -1,0 +1,13 @@
+ScriptFile untyped
+  Function greet
+    Param name
+    Param greeting
+      Str "Hello"
+    Block
+      ExprStmt
+        InterpStr
+          Interp
+            Ident greeting
+          Text " "
+          Interp
+            Ident name

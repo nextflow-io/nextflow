@@ -1,0 +1,7 @@
+error[E0100]: expected a statement, found '}'
+ --> parse/process/empty-script.nf:5:1
+  |
+5 | }
+  | ^ expected a statement
+  |
+  = hint: the 'script:' section cannot be empty

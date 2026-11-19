@@ -1,0 +1,61 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function f
+    Block
+      ExprStmt
+        Call g
+      ExprStmt
+        Call g
+          Int 1
+          Int 2
+      ExprStmt
+        Call g
+          NamedArg a
+            Int 1
+          NamedArg "b-c"
+            Int 2
+          NamedArg process
+            Int 3
+          Ident x
+      ExprStmt
+        Call .b
+          receiver: Ident a
+          Ident x
+      ExprStmt
+        Call ?.b
+          receiver: Ident a
+          Ident x
+      ExprStmt
+        Call .b
+          receiver: Paren
+            Ident e
+          Ident x
+      ExprStmt
+        Call g
+          trailing: Closure
+            Param v
+            ExprStmt
+              Ident v
+      ExprStmt
+        Call g
+          Ident x
+          trailing: Closure
+            Param v
+            ExprStmt
+              Ident v
+      ExprStmt
+        Call .b
+          receiver: Ident a
+          trailing: Closure
+      ExprStmt
+        Index
+          Call .g
+            receiver: Call f
+              Ident x
+            Ident y
+          Int 0
+      ExprStmt
+        Call g
+          Ident a
+          Ident b

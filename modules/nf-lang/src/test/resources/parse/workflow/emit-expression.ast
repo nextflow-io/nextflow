@@ -1,0 +1,16 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Workflow W
+    Main
+      Assign =
+        Ident a
+        Call f
+    EmitValue
+      Call .map
+        receiver: Ident a
+        trailing: Closure
+          Param v
+          ExprStmt
+            Property .id
+              Ident v

@@ -1,0 +1,23 @@
+error[E0007]: integer literal is too large
+ --> parse/lexical/integer-out-of-range.nf:5:13
+  |
+5 |     def a = 9223372036854775808L
+  |             ^^^^^^^^^^^^^^^^^^^^ out of range
+  |
+  = hint: a long is between -9223372036854775808 and 9223372036854775807
+
+error[E0007]: integer literal is too large
+ --> parse/lexical/integer-out-of-range.nf:6:14
+  |
+6 |     def b = -9223372036854775809L
+  |              ^^^^^^^^^^^^^^^^^^^^ out of range
+  |
+  = hint: a long is between -9223372036854775808 and 9223372036854775807
+
+error[E0007]: integer literal is too large
+ --> parse/lexical/integer-out-of-range.nf:7:13
+  |
+7 |     def c = 2147483648i
+  |             ^^^^^^^^^^^ out of range
+  |
+  = hint: an int is between -2147483648 and 2147483647

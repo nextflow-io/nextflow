@@ -1,0 +1,11 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Process P
+    Exec
+      ExprStmt
+        Call println
+          Str "running"
+    Stub
+      ExprStmt
+        Str "true"

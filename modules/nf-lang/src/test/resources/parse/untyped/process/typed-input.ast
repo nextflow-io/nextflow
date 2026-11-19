@@ -1,0 +1,15 @@
+ScriptFile untyped
+  Process FOO
+    LegacyInput
+      Directive val
+        Ident x
+    OutputLegacy
+      Directive path
+        Str "log.txt"
+    Script
+      ExprStmt
+        InterpStr
+          Text "\n    echo "
+          Interp
+            Ident x
+          Text "\n    "

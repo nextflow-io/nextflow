@@ -1,0 +1,7 @@
+error[E0002]: unterminated slashy string
+ --> parse/lexical/slashy-runaway.nf:4:19
+  |
+4 |     x = (10) /2 + /3
+  |                   ^ string starts here
+  |
+  = hint: a '/' after an operator or an opening bracket starts a slashy string

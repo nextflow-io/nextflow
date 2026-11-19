@@ -1,0 +1,25 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Process P
+    Input
+      Param message: String
+    Stage
+      Call env
+        Str "MESSAGE"
+        Ident message
+      Call stdin
+        Ident message
+    OutputValue
+      Call record
+        NamedArg home
+          Call env
+            Str "HOME"
+        NamedArg version
+          Call eval
+            Str "cat --version"
+        NamedArg log
+          Call stdout
+    Script
+      ExprStmt
+        Str "cat -"

@@ -18,7 +18,7 @@ package nextflow.config.control;
 import java.io.File;
 
 import groovy.lang.GroovyClassLoader;
-import nextflow.config.parser.ConfigAstBuilder;
+import nextflow.config.parser.ConfigAstConverter;
 import nextflow.config.parser.ConfigParserPluginFactory;
 import nextflow.script.control.Compiler;
 import nextflow.script.control.LazyErrorCollector;
@@ -74,7 +74,7 @@ public class ConfigParser {
         var config = new CompilerConfiguration();
         config.setPluginFactory(new ConfigParserPluginFactory());
         config.setWarningLevel(WarningMessage.POSSIBLE_ERRORS);
-        config.getOptimizationOptions().put(ConfigAstBuilder.COMMENTS_OPTION, true);
+        config.getOptimizationOptions().put(ConfigAstConverter.COMMENTS_OPTION, true);
         return config;
     }
 

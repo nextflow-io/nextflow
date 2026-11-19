@@ -1,0 +1,33 @@
+ScriptFile untyped
+  Function f
+    Block
+      Try
+        Block
+          ExprStmt
+            Call g
+        Catch
+          Param <missing>
+          Type List
+          Block
+            ExprStmt
+              Call h
+      Try
+        Block
+          ExprStmt
+            Call g
+        Catch
+          Param e
+          Type Exception
+          Block
+            ExprStmt
+              Call h
+      Try
+        Block
+          ExprStmt
+            Call g
+        Catch
+          Param e
+          Type foo
+          Block
+            ExprStmt
+              Call h

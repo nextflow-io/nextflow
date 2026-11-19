@@ -1,0 +1,20 @@
+ConfigFile
+  Assign workDir
+    Str "work"
+  Assign process.cpus
+    Int 4
+  Assign docker.enabled
+    Bool true
+  Assign params.reads
+    InterpStr
+      Interp
+        Ident projectDir
+      Text "/data/*.fq"
+  Assign plugins
+    List
+      Str "nf-schema@2.5.1"
+  Assign a.b.c.d
+    Map
+      MapEntry
+        Str "x"
+        Int 1

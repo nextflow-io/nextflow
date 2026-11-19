@@ -1,0 +1,7 @@
+error[E0113]: feature flag after a declaration
+ --> parse/script/feature-flag-after-declaration.nf:3:1
+  |
+3 | nextflow.enable.types = true
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = hint: move it to the top of the script, before any other declaration

@@ -1,0 +1,11 @@
+error[E0100]: expected an expression, found ')'
+ --> parse/expr/missing-expression.nf:4:9
+  |
+4 |     x = )
+  |         ^ expected an expression
+
+error[E0100]: expected an expression, found '}'
+ --> parse/expr/missing-expression.nf:6:1
+  |
+6 | }
+  | ^ expected an expression

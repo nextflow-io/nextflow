@@ -1,0 +1,28 @@
+ConfigFile
+  Assign process.ext.prefix
+    Closure
+      Param meta: Map
+      ExprStmt
+        Property .id
+          Ident meta
+  Assign process.ext.args
+    Closure
+      VarDecl
+        Param n: Integer
+        Int 1
+      ExprStmt
+        InterpStr
+          Text "-n "
+          Interp
+            Ident n
+  Assign process.ext.when
+    Closure
+      Param v
+      ExprStmt
+        Cast String?
+          Ident v
+  Assign process.ext.legacy
+    Closure
+      Param String s
+      ExprStmt
+        Ident s

@@ -1,0 +1,23 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Process P
+    Input
+      Param x: String
+    OutputValue
+      Call file
+        Str "out.txt"
+    Topic
+      Binary >>
+        Call stdout
+        Str "logs"
+    Script
+      ExprStmt
+        InterpStr
+          Text "echo "
+          Interp
+            Ident x
+          Text " > out.txt"
+    Stub
+      ExprStmt
+        Str "touch out.txt"

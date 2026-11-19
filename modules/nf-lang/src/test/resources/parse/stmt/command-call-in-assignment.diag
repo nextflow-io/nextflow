@@ -1,0 +1,7 @@
+error[E0100]: expected newline or ';' after statement, found a string
+ --> parse/stmt/command-call-in-assignment.nf:4:11
+  |
+4 |     x = g 'a'
+  |           ^^^ expected newline or ';' after statement
+  |
+  = hint: a call without parentheses must be a statement of its own: write 'f(x)'

@@ -1,0 +1,40 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function f
+    Param _x: Integer
+    Param fastq_2: Path
+    Param camelCase1: String
+    Block
+      ExprStmt
+        Property .as
+          Ident x
+      ExprStmt
+        Call .in
+          receiver: Ident x
+          Ident y
+      ExprStmt
+        Call f
+          NamedArg as
+            Int 1
+          NamedArg process
+            Int 2
+      VarDecl
+        Param m
+        Map
+          MapEntry
+            Str "def"
+            Int 1
+          MapEntry
+            Str "true"
+            Int 2
+          MapEntry
+            Str "from"
+            Int 3
+      ExprStmt
+        Property .projectDir
+          Ident workflow
+      ExprStmt
+        Call record
+          NamedArg id
+            Int 1

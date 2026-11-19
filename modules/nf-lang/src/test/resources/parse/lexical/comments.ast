@@ -1,0 +1,9 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function f -> Integer
+    Block
+      ExprStmt
+        Int 1
+  Record R
+    Param x: Integer

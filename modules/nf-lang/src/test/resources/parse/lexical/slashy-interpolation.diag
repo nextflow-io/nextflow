@@ -1,0 +1,7 @@
+error[E0005]: '${' in a slashy string
+ --> parse/lexical/slashy-interpolation.nf:4:14
+  |
+4 |     def a = /${prefix}_\d+/
+  |              ^^
+  |
+  = hint: slashy strings do not interpolate: use a double-quoted string

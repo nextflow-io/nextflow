@@ -1,0 +1,15 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  UnnamedWorkflow
+    Main
+      Assign =
+        Ident samples
+        Call .of
+          receiver: Ident channel
+          Int 1
+    Publish
+      Param samples
+        Expr.Error
+  OutputBlock
+    WorkflowOutput samples

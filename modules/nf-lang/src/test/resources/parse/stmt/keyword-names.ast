@@ -1,0 +1,35 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function f
+    Param in: Integer
+    Param from: Integer
+    Block
+      VarDecl
+        Param process
+        Binary +
+          Ident in
+          Ident from
+      ExprStmt
+        Call .collect
+          receiver: List
+            Int 1
+          trailing: Closure
+            Param in
+            ExprStmt
+              Binary *
+                Ident in
+                Ident process
+      ExprStmt
+        Call .each
+          receiver: List
+            Int 1
+          trailing: Closure
+            Param from
+            Param process
+            ExprStmt
+              Call println
+                Ident from
+      ExprStmt
+        Call println
+          Ident process

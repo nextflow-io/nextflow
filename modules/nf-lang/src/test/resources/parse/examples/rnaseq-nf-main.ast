@@ -1,0 +1,64 @@
+ScriptFile shebang
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Include from "./modules/rnaseq"
+    IncludeName RNASEQ
+    IncludeName Sample
+    IncludeName AlignedSample
+  Include from "./modules/multiqc"
+    IncludeName MULTIQC
+  Workflow RNASEQ_NF
+    Take
+      Param reads: Channel<Sample>
+      Param transcriptome: Path
+      Param multiqc: Path?
+    Main
+      Assign =
+        Ident multiqc
+        Binary ?:
+          Ident multiqc
+          Binary /
+            Property .projectDir
+              Ident workflow
+            Str "multiqc"
+      ExprStmt
+        Call .info
+          receiver: Ident log
+          Call .stripIndent
+            receiver: InterpStr
+              Text "      R N A S E Q - N F   P I P E L I N E\n      ===================================\n      transcriptome: "
+              Interp
+                Ident transcriptome
+              Text "\n      outdir       : "
+              Interp
+                Property .outputDir
+                  Ident workflow
+              Text "\n    "
+      Assign =
+        Ident samples_ch
+        Call RNASEQ
+          Ident reads
+          Ident transcriptome
+      Assign =
+        Ident multiqc_files_ch
+        Call .collect
+          receiver: Call .flatMap
+            receiver: Ident samples_ch
+            trailing: Closure
+              Param r
+              ExprStmt
+                List
+                  Property .fastqc
+                    Ident r
+                  Property .quant
+                    Ident r
+      Assign =
+        Ident multiqc_report
+        Call MULTIQC
+          Ident multiqc_files_ch
+          Ident multiqc
+    EmitNamed
+      Param samples: Channel<AlignedSample>
+        Ident samples_ch
+      Param multiqc_report: Value<Path>
+        Ident multiqc_report

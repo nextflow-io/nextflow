@@ -1,0 +1,5 @@
+error[E0108]: unknown section label 'publsh:'
+ --> parse/workflow/unnamed-unknown-section.nf:7:5
+  |
+7 |     publsh:
+  |     ^^^^^^^ expected 'main:', 'publish:', 'onComplete:', or 'onError:'

@@ -1,0 +1,24 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Process P
+    Input
+      Param reads: List<Path>
+      Param index: Path
+    Stage
+      Call stageAs
+        Ident reads
+        Str "reads/?/*"
+      Call stageAs
+        Ident index
+        Str "genome.idx"
+      Call stageAs
+        Call file
+          InterpStr
+            Interp
+              Ident moduleDir
+            Text "/bin/helper.sh"
+        Str "helper.sh"
+    Script
+      ExprStmt
+        Str "true"

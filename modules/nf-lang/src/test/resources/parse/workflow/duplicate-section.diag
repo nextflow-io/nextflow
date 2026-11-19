@@ -1,0 +1,7 @@
+error[E0109]: duplicate section 'main:'
+ --> parse/workflow/duplicate-section.nf:7:5
+  |
+7 |     main:
+  |     ^^^^^
+  |
+  = hint: workflow sections are 'take:', 'main:', and 'emit:', in that order

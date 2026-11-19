@@ -1,0 +1,7 @@
+error[E0107]: missing type for field 'id'
+ --> parse/record/missing-field-type.nf:4:5
+  |
+4 |     id
+  |     ^^ expected ': Type'
+  |
+  = hint: write 'id: Type'

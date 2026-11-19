@@ -1,0 +1,15 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.dsl"
+    Int 2
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  FeatureFlag "nextflow.enable.strict"
+    Bool true
+  FeatureFlag "nextflow.enable.moduleBinaries"
+    Bool false
+  FeatureFlag "nextflow.enable.configProcessNamesValidation"
+    Bool false
+  FeatureFlag "nextflow.preview.recursion"
+    Bool true
+  Function f
+    Block

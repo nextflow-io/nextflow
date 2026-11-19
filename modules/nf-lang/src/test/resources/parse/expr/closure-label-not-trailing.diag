@@ -1,0 +1,11 @@
+error[E0100]: expected newline or ';' after statement, found ':'
+ --> parse/expr/closure-label-not-trailing.nf:4:31
+  |
+4 |     channel.of(1).map({ v -> a: v })
+  |                               ^ expected newline or ';' after statement
+
+error[E0100]: expected newline or ';' after statement, found ':'
+ --> parse/expr/closure-label-not-trailing.nf:7:14
+  |
+7 |             b: v
+  |              ^ expected newline or ';' after statement

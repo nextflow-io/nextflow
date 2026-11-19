@@ -1,0 +1,7 @@
+ScriptFile untyped
+  Include from "./a"
+    IncludeName A
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function f
+    Block

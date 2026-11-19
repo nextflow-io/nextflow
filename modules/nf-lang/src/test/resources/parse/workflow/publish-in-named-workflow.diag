@@ -1,0 +1,7 @@
+error[E0108]: 'publish:' is not allowed in a named workflow
+ --> parse/workflow/publish-in-named-workflow.nf:7:5
+  |
+7 |     publish:
+  |     ^^^^^^^^ expected 'take:', 'main:', or 'emit:'
+  |
+  = hint: only the entry workflow, 'workflow { ... }', publishes outputs: use 'emit:' in a named workflow

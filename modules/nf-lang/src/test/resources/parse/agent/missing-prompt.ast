@@ -1,0 +1,9 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Agent qa
+    Input
+      Param question: String
+    OutputValue
+      Call stdout
+    Prompt

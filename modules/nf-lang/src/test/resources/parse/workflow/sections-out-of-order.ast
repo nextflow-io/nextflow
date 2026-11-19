@@ -1,0 +1,9 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Workflow W
+    Take
+      Param x: Integer
+    Main
+      ExprStmt
+        Call f

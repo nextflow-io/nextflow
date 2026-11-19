@@ -1,0 +1,7 @@
+error[E0100]: expected ')', found identifier 'h'
+ --> parse/function/missing-close-paren.nf:5:5
+  |
+4 |     g(1, 2
+  |      - '(' opened here
+5 |     h()
+  |     ^ expected ')'

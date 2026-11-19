@@ -1,0 +1,21 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function f
+    Block
+      ExprStmt
+        Call record
+          NamedArg integer
+            Int 42
+          NamedArg float
+            Float 1.5
+          NamedArg single
+            Str "a"
+          NamedArg double
+            Str "b"
+          NamedArg yes
+            Bool true
+          NamedArg no
+            Bool false
+          NamedArg none
+            Null

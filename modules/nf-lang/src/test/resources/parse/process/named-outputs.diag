@@ -1,0 +1,7 @@
+warning[W0400]: process with several outputs
+ --> parse/process/named-outputs.nf:7:5
+  |
+7 |     output:
+  |     ^^^^^^^ several outputs
+  |
+  = hint: a process should have one output: combine them into a record, e.g. 'record(a: a, b: b)'

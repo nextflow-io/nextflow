@@ -1,0 +1,27 @@
+error[E0006]: invalid suffix 'GB' on number literal
+ --> parse/lexical/malformed-numbers.nf:4:13
+  |
+4 |     def c = 10GB
+  |             ^^^^
+  |
+  = hint: the type suffixes are l L i I g G for an integer and f F d D g G for a decimal number
+
+error[E0006]: missing digits after '0x'
+ --> parse/lexical/malformed-numbers.nf:5:13
+  |
+5 |     def d = 0x
+  |             ^^
+
+error[E0006]: missing digits in the exponent
+ --> parse/lexical/malformed-numbers.nf:6:13
+  |
+6 |     def e = 1e
+  |             ^^
+
+error[E0006]: invalid suffix 'L' on number literal
+ --> parse/lexical/malformed-numbers.nf:7:13
+  |
+7 |     def g = 1.5L
+  |             ^^^^
+  |
+  = hint: the type suffixes are l L i I g G for an integer and f F d D g G for a decimal number

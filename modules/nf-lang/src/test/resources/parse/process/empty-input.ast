@@ -1,0 +1,8 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Process P
+    Input
+    Script
+      ExprStmt
+        Str "true"

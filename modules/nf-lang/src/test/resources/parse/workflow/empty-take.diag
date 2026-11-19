@@ -1,0 +1,5 @@
+error[E0100]: expected a workflow input, found identifier 'main'
+ --> parse/workflow/empty-take.nf:6:5
+  |
+6 |     main:
+  |     ^^^^ expected a workflow input

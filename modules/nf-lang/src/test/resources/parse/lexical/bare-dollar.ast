@@ -1,0 +1,11 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Process P
+    Script
+      ExprStmt
+        InterpStr
+          Text "\n    echo $1 $(pwd) "
+          Interp
+            Ident x
+          Text "\n    echo cost: $\n    "

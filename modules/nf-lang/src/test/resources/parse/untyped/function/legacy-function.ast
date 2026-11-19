@@ -1,0 +1,39 @@
+ScriptFile untyped
+  Function String greet
+    Param String name
+    Param int times
+      Int 1
+    Block
+      ExprStmt
+        Binary *
+          InterpStr
+            Text "Hello "
+            Interp
+              Ident name
+          Ident times
+  Function String shout
+    Param message
+    Block
+      ExprStmt
+        Call .toUpperCase
+          receiver: Ident message
+  Function List<String> names
+    Param String[] values
+    Block
+      ExprStmt
+        Call .toList
+          receiver: Ident values
+  Function Map<String, Integer>[] counts
+    Block
+      ExprStmt
+        Null
+  Function java.util.Date today
+    Block
+      ExprStmt
+        Null
+  Function boolean isEmpty
+    Param Map<String, ?> m
+    Block
+      ExprStmt
+        Call .isEmpty
+          receiver: Ident m

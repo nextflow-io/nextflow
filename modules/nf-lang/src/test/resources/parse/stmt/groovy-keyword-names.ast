@@ -1,0 +1,17 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function f
+    Param static: Integer
+    Block
+      VarDecl
+        Param class
+        Int 1
+      ExprStmt
+        Call .each
+          receiver: List
+            Int 1
+          trailing: Closure
+            Param int
+            ExprStmt
+              Null

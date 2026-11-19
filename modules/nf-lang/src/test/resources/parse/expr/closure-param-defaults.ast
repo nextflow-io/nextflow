@@ -1,0 +1,41 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  UnnamedWorkflow
+    Main
+      ExprStmt
+        Call .each
+          receiver: Map
+            MapEntry
+              Str "a"
+              Int 1
+          trailing: Closure
+            Param k
+            Param v
+              Int 0
+            ExprStmt
+              Call println
+                InterpStr
+                  Interp
+                    Ident k
+                  Text " "
+                  Interp
+                    Ident v
+      ExprStmt
+        Call .each
+          receiver: Map
+            MapEntry
+              Str "b"
+              Int 2
+          trailing: Closure
+            Param k
+            Param v
+              Int 1
+            ExprStmt
+              Call println
+                InterpStr
+                  Interp
+                    Ident k
+                  Text " "
+                  Interp
+                    Ident v

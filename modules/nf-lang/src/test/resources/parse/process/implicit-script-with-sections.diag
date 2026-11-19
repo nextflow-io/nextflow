@@ -1,0 +1,7 @@
+error[E0110]: the 'script:' or 'exec:' label is required when other sections are present
+ --> parse/process/implicit-script-with-sections.nf:5:5
+  |
+5 |     """
+  |     ^^^ expected 'script:' or 'exec:' before this
+  |
+  = hint: write 'script:' or 'exec:' on the line before the script

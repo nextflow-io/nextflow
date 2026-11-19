@@ -48,6 +48,13 @@ public class ConfigParserPlugin implements ParserPlugin {
 
     @Override
     public ModuleNode buildAST(SourceUnit sourceUnit, ClassLoader classLoader, Reduction cst) {
-        return new ConfigAstBuilder(sourceUnit).buildAST();
+        String text;
+        try( var reader = sourceUnit.getSource().getReader() ) {
+            text = IOGroovyMethods.getText(reader);
+        }
+        catch( IOException e ) {
+            throw new GroovyBugError("Failed to read config source", e);
+        }
+        return new ConfigAstConverter(sourceUnit).buildAST(text);
     }
 }

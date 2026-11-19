@@ -1,0 +1,7 @@
+error[E0108]: unknown section label 'take:'
+ --> parse/process/workflow-section-in-process.nf:4:5
+  |
+4 |     take:
+  |     ^^^^^ expected 'input:', 'stage:', 'output:', 'topic:', 'script:', 'exec:', or 'stub:'
+  |
+  = hint: 'take:' is a workflow section

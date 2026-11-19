@@ -1,0 +1,31 @@
+error[E0100]: expected '(', found '?'
+ --> parse/untyped/expr/class-names.nf:2:21
+  |
+2 |     def a = new Date?()
+  |                     ^ expected '('
+  |
+  = hint: a class name cannot be nullable
+
+error[E0100]: expected a class name, found 'foo'
+ --> parse/untyped/expr/class-names.nf:3:17
+  |
+3 |     def b = new foo()
+  |                 ^^^ expected a class name
+  |
+  = hint: a class name starts with an uppercase letter
+
+error[E0100]: expected a class name, found 'foo'
+ --> parse/untyped/expr/class-names.nf:4:18
+  |
+4 |     def c = 1 as foo
+  |                  ^^^ expected a class name
+  |
+  = hint: a class name starts with an uppercase letter
+
+error[E0100]: expected a class name, found 'foo'
+ --> parse/untyped/expr/class-names.nf:5:26
+  |
+5 |     def d = 1 instanceof foo
+  |                          ^^^ expected a class name
+  |
+  = hint: a class name starts with an uppercase letter

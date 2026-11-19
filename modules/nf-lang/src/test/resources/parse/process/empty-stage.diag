@@ -1,0 +1,7 @@
+error[E0100]: expected a stage call, found identifier 'script'
+ --> parse/process/empty-stage.nf:8:5
+  |
+8 |     script:
+  |     ^^^^^^ expected a stage call
+  |
+  = hint: the 'stage:' section cannot be empty

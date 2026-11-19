@@ -1,0 +1,57 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function f
+    Block
+      VarDecl
+        Param a
+        List
+      VarDecl
+        Param b
+        List
+          Int 1
+          Int 2
+          Int 3
+      VarDecl
+        Param c
+        Map
+      VarDecl
+        Param d
+        Map
+          MapEntry
+            Str "id"
+            Str "a"
+          MapEntry
+            Str "b-c"
+            Int 2
+          MapEntry
+            Paren
+              Ident key
+            Ident v
+          MapEntry
+            Str "in"
+            Int 1
+      VarDecl
+        Param e
+        List
+          Binary +
+            Paren
+              Ident a
+            Ident b
+          Ident c
+      VarDecl
+        Param g
+        List
+          Ternary
+            Ident c
+            Ident a
+            Ident b
+      VarDecl
+        Param h
+        Map
+          MapEntry
+            Str "id"
+            Int 1
+          MapEntry
+            Str "name"
+            Str "x"

@@ -129,7 +129,7 @@ class CmdLintTest extends Specification {
         capture.toString().contains("Error main.nf:5:19: Unexpected input: '\\n'")
         capture.toString().contains("│   5 |                 \${")
         capture.toString().contains("╰     |                   ^")
-        capture.toString().contains("Error nextflow.config:2:27: Unexpected input: '\\n'")
+        capture.toString().contains("Error nextflow.config:2:27: expected a name or string, found newline")
         capture.toString().contains("│   2 |                 withLabel:")
         capture.toString().contains("╰     |                           ^")
 

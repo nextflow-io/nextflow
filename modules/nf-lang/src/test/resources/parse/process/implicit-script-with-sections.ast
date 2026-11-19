@@ -1,0 +1,9 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Process P
+    Directive cpus
+      Int 2
+    Script
+      ExprStmt
+        Str "\n    echo hello\n    "

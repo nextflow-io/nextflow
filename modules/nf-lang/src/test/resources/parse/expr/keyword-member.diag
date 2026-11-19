@@ -1,0 +1,7 @@
+error[E0100]: expected a member name, found 'if'
+ --> parse/expr/keyword-member.nf:4:7
+  |
+4 |     a.if
+  |       ^^ expected a member name
+  |
+  = hint: 'if' is a reserved keyword and cannot be a member name

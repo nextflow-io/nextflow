@@ -27,6 +27,10 @@ dependencies {
   api "org.pf4j:pf4j:${pf4jVersion}"
 
   testImplementation "org.apache.groovy:groovy-nio:${groovyVersion}"
+  // the BOM also aligns the root build's junit-platform-launcher to the JUnit version
+  testImplementation platform("org.junit:junit-bom:${junitVersion}")
+  testImplementation 'org.junit.jupiter:junit-jupiter'
+  testImplementation "org.assertj:assertj-core:${assertjVersion}"
   testImplementation ("org.spockframework:spock-core:${spockVersion}") { exclude group: 'org.apache.groovy' }
   testRuntimeOnly "org.apache.groovy:groovy-json:${groovyVersion}"
 }
@@ -37,4 +41,9 @@ generateGrammarSource {
 
 tasks.named('sourcesJar') {
     dependsOn tasks.named('generateGrammarSource')
+}
+
+// golden files of the parser tests: run `./gradlew :nf-lang:test -PupdateGolden` to update them
+test {
+    systemProperty 'golden.update', project.hasProperty('updateGolden')
 }

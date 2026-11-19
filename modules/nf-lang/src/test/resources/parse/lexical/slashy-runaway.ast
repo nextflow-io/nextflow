@@ -1,0 +1,13 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  UnnamedWorkflow
+    Main
+      Assign =
+        Ident x
+        Binary +
+          Binary /
+            Paren
+              Int 10
+            Int 2
+          Str "3\n    println(x)\n}\n"

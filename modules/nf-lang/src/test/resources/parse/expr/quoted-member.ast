@@ -1,0 +1,18 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function f
+    Param m: Map<String, Integer>
+    Block
+      ExprStmt
+        Property ."a-b"
+          Ident m
+      ExprStmt
+        Property ."a b"
+          Ident m
+      ExprStmt
+        Property ?.c
+          Ident m
+      ExprStmt
+        Call .size
+          receiver: Str "abc"

@@ -1,0 +1,21 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function f
+    Param x: Integer
+    Block
+      Assert
+        Binary >
+          Ident x
+          Int 0
+      Assert
+        Ident x
+        message: Str "x must be set"
+      Assert
+        Binary <
+          Ident x
+          Int 10
+        message: InterpStr
+          Text "x is "
+          Interp
+            Ident x

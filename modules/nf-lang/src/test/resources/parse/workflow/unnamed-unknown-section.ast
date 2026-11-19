@@ -1,0 +1,10 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  UnnamedWorkflow
+    Main
+      Assign =
+        Ident ch
+        Call .of
+          receiver: Ident channel
+          Int 1

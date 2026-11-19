@@ -1,0 +1,5 @@
+error[E0100]: expected newline or ';' after declaration, found identifier 'record'
+ --> parse/script/missing-separator.nf:3:25
+  |
+3 | record A { x: Integer } record B { y: Integer }
+  |                         ^^^^^^ expected newline or ';' after declaration

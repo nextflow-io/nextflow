@@ -1,0 +1,7 @@
+error[E0106]: nested parentheses are not allowed in a multiple assignment
+ --> parse/stmt/multiple-assignment-nested.nf:4:5
+  |
+4 |     ((a)) = 1
+  |     ^^^^^ nested parentheses
+  |
+  = hint: write the names in one pair of parentheses, e.g. '(a, b) = value'

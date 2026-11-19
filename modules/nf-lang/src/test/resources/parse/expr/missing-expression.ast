@@ -1,0 +1,14 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function f
+    Block
+      Assign =
+        Ident x
+        Expr.Error
+      Stmt.Error
+      Assign =
+        Ident y
+        Binary +
+          Int 1
+          Expr.Error

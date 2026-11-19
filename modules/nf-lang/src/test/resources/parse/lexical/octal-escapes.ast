@@ -1,0 +1,18 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function f
+    Block
+      VarDecl
+        Param reset
+        Str "\u001b[0m"
+      VarDecl
+        Param a
+        Str "A0\u0000"
+      VarDecl
+        Param b
+        InterpStr
+          Text "ÿ "
+          Interp
+            Ident reset
+          Text " \u0007"

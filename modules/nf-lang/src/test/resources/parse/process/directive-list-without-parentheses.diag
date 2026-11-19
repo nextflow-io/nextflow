@@ -1,0 +1,15 @@
+error[E0100]: a list cannot be the first argument of a directive without parentheses
+ --> parse/process/directive-list-without-parentheses.nf:4:11
+  |
+4 |     shell ['/bin/bash', '-eu']
+  |           ^ parsed as an index expression
+  |
+  = hint: write the words as several arguments, e.g. "shell '/bin/bash', '-eu'"
+
+error[E0100]: a list cannot be the first argument of a directive without parentheses
+ --> parse/process/directive-list-without-parentheses.nf:5:12
+  |
+5 |     secret ['TOKEN']
+  |            ^ parsed as an index expression
+  |
+  = hint: put the list in parentheses, e.g. "secret([...])"

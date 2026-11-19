@@ -1,0 +1,73 @@
+ConfigFile
+  Scope manifest
+    Assign description
+      Str "Proof of concept of a RNA-seq pipeline implemented with Nextflow"
+    Assign author
+      Str "Paolo Di Tommaso"
+  Scope params
+    Assign reads
+      InterpStr
+        Interp
+          Ident projectDir
+        Text "/data/gut.csv"
+    Assign transcriptome
+      Str "https://raw.githubusercontent.com/nextflow-io/rnaseq-nf/refs/heads/master/data/ggal/ggal_1_48850000_49020000.Ggal71.500bpflank.fa"
+  Assign workflow.output.mode
+    Str "copy"
+  Scope profiles
+    Scope standard
+      Assign process.container
+        Str "docker.io/nextflow/rnaseq-nf:v1.3.1"
+    Scope "all-reads"
+      Assign params.reads
+        InterpStr
+          Interp
+            Ident projectDir
+          Text "/data/allreads.csv"
+    Scope docker
+      Assign process.container
+        Str "docker.io/nextflow/rnaseq-nf:v1.3.1"
+      Assign docker.enabled
+        Bool true
+    Scope conda
+      Assign conda.enabled
+        Bool true
+      Assign conda.channels
+        List
+          Str "conda-forge"
+          Str "bioconda"
+    Scope slurm
+      Assign process.container
+        Str "docker.io/nextflow/rnaseq-nf:v1.3.1"
+      Assign process.executor
+        Str "slurm"
+      Assign singularity.enabled
+        Bool true
+    Scope "google-batch"
+      Assign params.multiqc
+        Str "gs://rnaseq-nf/multiqc"
+      Assign process.executor
+        Str "google-batch"
+      Assign process.container
+        Str "docker.io/nextflow/rnaseq-nf:v1.3.1"
+      Assign workDir
+        Str "gs://rnaseq-nf/scratch"
+      Assign google.location
+        Str "europe-west2"
+    Scope "azure-batch"
+      Assign process.container
+        Str "docker.io/nextflow/rnaseq-nf:v1.3.1"
+      Assign process.executor
+        Str "azurebatch"
+      Assign process.queue
+        Str "nextflow-ci"
+      Assign workDir
+        Str "az://nf-scratch/work"
+      Scope azure
+        Scope batch
+          Assign location
+            Str "westeurope"
+          Assign autoPoolMode
+            Bool true
+          Assign deletePoolsOnCompletion
+            Bool true

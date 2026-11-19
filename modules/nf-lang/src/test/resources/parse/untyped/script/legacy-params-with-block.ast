@@ -1,0 +1,13 @@
+ScriptFile untyped
+  LegacyParam
+    Property .outdir
+      Ident params
+    Str "results"
+  Params
+    Param input: String
+  UnnamedWorkflow
+    Main
+      ExprStmt
+        Call println
+          Property .input
+            Ident params

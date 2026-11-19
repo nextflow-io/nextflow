@@ -1,0 +1,14 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Process P
+    Directive shell
+      List
+        Str "/bin/bash"
+        Str "-eu"
+    Directive secret
+      List
+        Str "TOKEN"
+    Script
+      ExprStmt
+        Str "true"

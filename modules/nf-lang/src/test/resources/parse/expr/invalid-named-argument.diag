@@ -1,0 +1,7 @@
+error[E0105]: invalid argument name
+ --> parse/expr/invalid-named-argument.nf:4:7
+  |
+4 |     g(a.b: 1)
+  |       ^^^ not a name or string
+  |
+  = hint: a named argument is written 'name: value', where the name is an identifier or a plain string

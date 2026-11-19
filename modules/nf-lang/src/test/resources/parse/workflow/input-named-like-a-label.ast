@@ -1,0 +1,12 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Workflow W
+    Take
+      Param main: Path
+      Param emit: String
+    Main
+      ExprStmt
+        Call f
+          Ident main
+          Ident emit

@@ -1,0 +1,12 @@
+ConfigFile
+  Scope process
+    Selector withLabel process_low
+      Assign cpus
+        Int 2
+    Selector withLabel big
+      Assign memory
+        Property .GB
+          Int 64
+    Selector withName ".*:FASTQC"
+      Assign ext.args
+        Str "--quiet"

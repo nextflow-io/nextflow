@@ -1,0 +1,11 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Include from "./a"
+    IncludeName A
+  Include from "./ab"
+    IncludeName A
+    IncludeName B as C
+  Include from "./de"
+    IncludeName D
+    IncludeName E as F

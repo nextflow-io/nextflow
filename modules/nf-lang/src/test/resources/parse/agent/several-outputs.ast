@@ -1,0 +1,17 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Agent qa
+    Input
+      Param question: String
+    OutputNamed
+      Param answer: String
+        Ident answer
+      Param confidence: Float
+        Ident confidence
+    Prompt
+      ExprStmt
+        InterpStr
+          Text "Answer: "
+          Interp
+            Ident question

@@ -1,0 +1,125 @@
+ConfigFile
+  Scope process
+    Assign cpus
+      Closure
+        ExprStmt
+          Binary *
+            Int 1
+            Property .attempt
+              Ident task
+    Assign memory
+      Closure
+        ExprStmt
+          Binary *
+            Property .GB
+              Int 6
+            Property .attempt
+              Ident task
+    Assign time
+      Closure
+        ExprStmt
+          Binary *
+            Property .h
+              Int 4
+            Property .attempt
+              Ident task
+    Assign errorStrategy
+      Closure
+        ExprStmt
+          Ternary
+            Binary in
+              Property .exitStatus
+                Ident task
+              Binary +
+                Binary +
+                  Paren
+                    Binary ..
+                      Int 130
+                      Int 145
+                  List
+                    Int 104
+                Paren
+                  Binary ..
+                    Int 175
+                    Int 177
+            Str "retry"
+            Str "finish"
+    Assign maxRetries
+      Int 1
+    Assign maxErrors
+      Str "-1"
+    Selector withLabel process_single
+      Assign cpus
+        Closure
+          ExprStmt
+            Int 1
+      Assign memory
+        Closure
+          ExprStmt
+            Binary *
+              Property .GB
+                Int 6
+              Property .attempt
+                Ident task
+      Assign time
+        Closure
+          ExprStmt
+            Binary *
+              Property .h
+                Int 4
+              Property .attempt
+                Ident task
+    Selector withLabel process_low
+      Assign cpus
+        Closure
+          ExprStmt
+            Binary *
+              Int 2
+              Property .attempt
+                Ident task
+      Assign memory
+        Closure
+          ExprStmt
+            Binary *
+              Property .GB
+                Int 12
+              Property .attempt
+                Ident task
+      Assign time
+        Closure
+          ExprStmt
+            Binary *
+              Property .h
+                Int 4
+              Property .attempt
+                Ident task
+    Selector withLabel error_retry
+      Assign errorStrategy
+        Str "retry"
+      Assign maxRetries
+        Int 2
+    Selector withLabel process_gpu
+      Assign accelerator
+        Int 1
+      Assign containerOptions
+        Closure
+          ExprStmt
+            Binary ?:
+              Property .gpu_container_options
+                Ident params
+              Paren
+                Ternary
+                  Binary in
+                    Property .containerEngine
+                      Ident workflow
+                    List
+                      Str "singularity"
+                      Str "apptainer"
+                  Str "--nv"
+                  Str "--gpus all"
+    Selector withName ".*:FASTQC"
+      Assign ext.args
+        Str "--quiet"
+  Assign plugins
+    List
+      Str "nf-schema@2.5.1"

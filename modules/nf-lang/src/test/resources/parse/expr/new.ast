@@ -1,0 +1,15 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function f
+    Block
+      VarDecl
+        Param e
+        New Exception
+          Str "message"
+          New RuntimeException
+      ExprStmt
+        Call println
+          New IllegalStateException
+      Throw
+        Ident e

@@ -1,0 +1,9 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  FeatureFlag "nextflow.enable.dsl"
+    Int 1
+  FeatureFlag "nextflow.enable.strict"
+    Str "yes"
+  Function f
+    Block

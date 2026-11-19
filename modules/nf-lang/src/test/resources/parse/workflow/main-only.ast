@@ -1,0 +1,9 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Workflow HELLO
+    Main
+      ExprStmt
+        Call .info
+          receiver: Ident log
+          Str "hello"

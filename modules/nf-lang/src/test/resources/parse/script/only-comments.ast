@@ -1,0 +1,3 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true

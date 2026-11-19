@@ -1,0 +1,12 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function f
+    Block
+      VarDecl
+        Param x
+        Int 1
+      Stmt.Error
+      VarDecl
+        Param y
+        Ident $z

@@ -1,0 +1,23 @@
+error[E0100]: type annotations are not supported in config files
+ --> parse/config/typed-closure.config:2:28
+  |
+2 | process.ext.prefix = { meta: Map -> meta.id }
+  |                            ^ type annotation
+  |
+  = hint: write a Groovy-style type before the name, e.g. 'String x', or omit the type
+
+error[E0100]: type annotations are not supported in config files
+ --> parse/config/typed-closure.config:4:10
+  |
+4 |     def n: Integer = 1
+  |          ^ type annotation
+  |
+  = hint: write a Groovy-style type before the name, e.g. 'String x', or omit the type
+
+error[E0100]: nullable types are not supported in config files
+ --> parse/config/typed-closure.config:7:38
+  |
+7 | process.ext.when = { v -> v as String? }
+  |                                      ^ nullable type
+  |
+  = hint: remove the '?'

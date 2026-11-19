@@ -1,0 +1,7 @@
+error[E0110]: the 'script:' or 'exec:' label is required when the body has several statements
+ --> parse/process/implicit-script-several-statements.nf:4:5
+  |
+4 |     def x = 1
+  |     ^^^^^^^^^ expected 'script:' or 'exec:' before this
+  |
+  = hint: a process body without labels is a single statement, the script

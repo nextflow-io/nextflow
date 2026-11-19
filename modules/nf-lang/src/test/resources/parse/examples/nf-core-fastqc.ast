@@ -1,0 +1,182 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Process FASTQC
+    Directive tag
+      Ident id
+    Directive label
+      Str "process_low"
+    Directive conda
+      InterpStr
+        Interp
+          Ident moduleDir
+        Text "/environment.yml"
+    Directive container
+      Ternary
+        Binary &&
+          Binary in
+            Property .containerEngine
+              Ident workflow
+            List
+              Str "singularity"
+              Str "apptainer"
+          Unary !
+            Property .singularity_pull_docker_container
+              Property .ext
+                Ident task
+        Str "https://depot.galaxyproject.org/singularity/fastqc:0.12.1--hdfd78af_0"
+        Str "quay.io/biocontainers/fastqc:0.12.1--hdfd78af_0"
+    Input
+      Destructure record
+        Param id: String
+        Param reads: List<Path>
+    Stage
+      Call stageAs
+        Ident reads
+        Str "?/*"
+    OutputValue
+      Call record
+        NamedArg id
+          Ident id
+        NamedArg html
+          Call files
+            Str "*.html"
+        NamedArg zip
+          Call files
+            Str "*.zip"
+    Script
+      VarDecl
+        Param args
+        Binary ?:
+          Property .args
+            Property .ext
+              Ident task
+          Str ""
+      VarDecl
+        Param prefix
+        Binary ?:
+          Property .prefix
+            Property .ext
+              Ident task
+          Ident id
+      VarDecl
+        Param old_new_pairs
+        Ternary
+          Binary ==
+            Call .size
+              receiver: Ident reads
+            Int 1
+          List
+            InterpStr
+              Interp
+                Index
+                  Ident reads
+                  Int 0
+              Text " "
+              Interp
+                Ident prefix
+              Text "."
+              Interp
+                Property .extension
+                  Index
+                    Ident reads
+                    Int 0
+          Call .toList
+            receiver: Call .collect
+              receiver: Call .withIndex
+                receiver: Ident reads
+              trailing: Closure
+                Param entry
+                Param index
+                ExprStmt
+                  InterpStr
+                    Interp
+                      Ident entry
+                    Text " "
+                    Interp
+                      Ident prefix
+                    Text "_"
+                    Interp
+                      Binary +
+                        Ident index
+                        Int 1
+                    Text "."
+                    Interp
+                      Property .extension
+                        Ident entry
+      VarDecl
+        Param rename_to
+        Call .join
+          receiver: Ident old_new_pairs
+          Str " "
+      VarDecl
+        Param renamed_files
+        Call .join
+          receiver: Call .collect
+            receiver: Ident old_new_pairs
+            trailing: Closure
+              Param pair
+              ExprStmt
+                Index
+                  Call .tokenize
+                    receiver: Ident pair
+                    Str " "
+                  Int 1
+          Str " "
+      VarDecl
+        Param memory_in_mb
+        Ternary
+          Property .memory
+            Ident task
+          Call .intValue
+            receiver: Paren
+              Binary /
+                Call .toUnit
+                  receiver: Property .memory
+                    Ident task
+                  Str "MB"
+                Property .cpus
+                  Ident task
+          Null
+      VarDecl
+        Param fastqc_memory
+        Ternary
+          Binary >
+            Ident memory_in_mb
+            Int 10000
+          Int 10000
+          Paren
+            Ternary
+              Binary <
+                Ident memory_in_mb
+                Int 100
+              Int 100
+              Ident memory_in_mb
+      VarDecl
+        Param fastqc_memory_arg
+        Ternary
+          Ident fastqc_memory
+          InterpStr
+            Text "--memory "
+            Interp
+              Ident fastqc_memory
+          Str ""
+      ExprStmt
+        InterpStr
+          Text "\n    printf \"%s %s\\n\" "
+          Interp
+            Ident rename_to
+          Text " | while read old_name new_name; do\n        [ -f \"${new_name}\" ] || ln -s $old_name $new_name\n    done\n\n    fastqc \\\n        "
+          Interp
+            Ident args
+          Text " \\\n        --threads "
+          Interp
+            Property .cpus
+              Ident task
+          Text " \\\n        "
+          Interp
+            Ident fastqc_memory_arg
+          Text " \\\n        "
+          Interp
+            Ident renamed_files
+          Text "\n    "

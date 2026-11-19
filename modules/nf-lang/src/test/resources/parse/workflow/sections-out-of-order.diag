@@ -1,0 +1,7 @@
+error[E0109]: section 'take:' is out of order
+ --> parse/workflow/sections-out-of-order.nf:7:5
+  |
+7 |     take:
+  |     ^^^^^
+  |
+  = hint: workflow sections are 'take:', 'main:', and 'emit:', in that order

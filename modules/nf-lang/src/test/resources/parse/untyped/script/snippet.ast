@@ -1,0 +1,29 @@
+ScriptFile untyped
+  Snippet
+    ExprStmt
+      Call println
+        Str "hello"
+    Assign =
+      Ident x
+      Int 1
+    If
+      Binary >
+        Ident x
+        Int 0
+      Block
+        ExprStmt
+          Call println
+            Ident x
+    ExprStmt
+      Call .view
+        receiver: Call .of
+          receiver: Ident channel
+          Int 1
+          Int 2
+          Int 3
+        trailing: Closure
+          Param v
+          ExprStmt
+            Binary *
+              Ident v
+              Ident x

@@ -1,0 +1,17 @@
+error[E0115]: duplicate named argument 'a'
+ --> parse/expr/duplicate-named-arg.nf:4:19
+  |
+4 |     g(a: 1, b: 2, a: 3)
+  |       ---- first given here
+  |                   ^^^^ given again
+  |
+  = hint: give each named argument once
+
+error[E0115]: duplicate named argument 'b'
+ --> parse/expr/duplicate-named-arg.nf:5:18
+  |
+5 |     g 'x', b: 1, b: 2
+  |            ---- first given here
+  |                  ^^^^ given again
+  |
+  = hint: give each named argument once

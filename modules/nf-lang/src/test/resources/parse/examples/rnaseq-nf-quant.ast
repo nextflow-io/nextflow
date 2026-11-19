@@ -1,0 +1,44 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Process QUANT
+    Directive tag
+      Ident id
+    Directive conda
+      Str "bioconda::salmon=1.10.3"
+    Input
+      Destructure record
+        Param id: String
+        Param fastq_1: Path
+        Param fastq_2: Path
+      Param index: Path
+    OutputValue
+      Call record
+        NamedArg id
+          Ident id
+        NamedArg quant
+          Call file
+            InterpStr
+              Text "quant_"
+              Interp
+                Ident id
+    Script
+      ExprStmt
+        InterpStr
+          Text "\n    salmon quant         --threads "
+          Interp
+            Property .cpus
+              Ident task
+          Text "         --libType=U         -i "
+          Interp
+            Ident index
+          Text "         -1 "
+          Interp
+            Ident fastq_1
+          Text "         -2 "
+          Interp
+            Ident fastq_2
+          Text "         -o quant_"
+          Interp
+            Ident id
+          Text "\n    "

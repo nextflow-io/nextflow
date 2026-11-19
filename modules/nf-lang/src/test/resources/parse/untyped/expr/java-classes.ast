@@ -1,0 +1,44 @@
+ScriptFile untyped
+  Function f
+    Param path
+    Block
+      VarDecl
+        Param date
+        New java.util.Date
+      VarDecl
+        Param names
+        New ArrayList<String>
+      VarDecl
+        Param file
+        Call .get
+          receiver: Property .Paths
+            Property .file
+              Property .nio
+                Ident java
+          Ident path
+      VarDecl
+        Param text
+        Cast java.lang.String
+          Ident path
+      VarDecl
+        Param isText
+        InstanceOf java.lang.CharSequence
+          Ident text
+      Try
+        Block
+          ExprStmt
+            Property .text
+              Ident file
+        Catch
+          Param e
+          Type java.io.IOException
+          Type java.lang.IllegalStateException
+          Block
+            ExprStmt
+              Call println
+                Ident e
+      Return
+        List
+          Ident date
+          Ident names
+          Ident isText

@@ -1,0 +1,29 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Process P
+    Input
+      Param x: Integer
+    OutputNamed
+      Param a: Integer
+        Ident x
+      Param b
+        Call file
+          Str "b.txt"
+      Param c: String
+        Ident c
+      Param d
+        Ident d
+    Script
+      Assign =
+        Ident c
+        Str "c"
+      Assign =
+        Ident d
+        Str "d"
+      ExprStmt
+        InterpStr
+          Text "\n    echo "
+          Interp
+            Ident x
+          Text " > b.txt\n    "

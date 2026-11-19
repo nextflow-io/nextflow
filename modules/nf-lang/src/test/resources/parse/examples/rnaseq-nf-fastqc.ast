@@ -1,0 +1,37 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Process FASTQC
+    Directive tag
+      Ident id
+    Directive conda
+      Str "bioconda::fastqc=0.12.1"
+    Input
+      Destructure record
+        Param id: String
+        Param fastq_1: Path
+        Param fastq_2: Path
+    OutputValue
+      Call record
+        NamedArg id
+          Ident id
+        NamedArg fastqc
+          Call file
+            InterpStr
+              Text "fastqc_"
+              Interp
+                Ident id
+              Text "_logs"
+    Script
+      ExprStmt
+        InterpStr
+          Text "\n    fastqc.sh \""
+          Interp
+            Ident id
+          Text "\" \""
+          Interp
+            Ident fastq_1
+          Text " "
+          Interp
+            Ident fastq_2
+          Text "\"\n    "

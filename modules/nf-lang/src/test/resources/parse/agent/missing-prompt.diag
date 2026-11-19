@@ -1,0 +1,7 @@
+error[E0110]: agent is missing a 'prompt:' section
+ --> parse/agent/missing-prompt.nf:3:7
+  |
+3 | agent qa {
+  |       ^^
+  |
+  = hint: an agent body has directives, then 'input:', 'output:', and 'prompt:' sections

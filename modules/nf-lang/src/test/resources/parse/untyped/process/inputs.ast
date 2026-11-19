@@ -1,0 +1,38 @@
+ScriptFile untyped
+  Process FOO
+    LegacyInput
+      Directive val
+        Ident id
+      Directive path
+        Ident reads
+      Directive tuple
+        Call val
+          Ident meta
+        Call path
+          Ident fasta
+        Call file
+          Ident x
+      Directive each
+        Ident mode
+      Directive each
+        Call path
+          Ident y
+      Directive env
+        Ident FOO
+      Directive env
+        Str "BAR"
+      Directive stdin
+      Directive path
+        Str "fixed.txt"
+      Directive val
+        Ident z
+    Script
+      ExprStmt
+        InterpStr
+          Text "\n    echo "
+          Interp
+            Ident id
+          Text " "
+          Interp
+            Ident reads
+          Text "\n    "

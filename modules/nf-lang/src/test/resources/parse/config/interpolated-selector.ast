@@ -1,0 +1,5 @@
+ConfigFile
+  Scope process
+    Selector withName "\"${name}\""
+      Assign cpus
+        Int 1

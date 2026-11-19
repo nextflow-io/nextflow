@@ -1,0 +1,19 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function f
+    Param x: Integer
+    Block
+      If
+        Binary <
+          Ident x
+          Int 0
+        Block
+          Throw
+            New IllegalArgumentException
+              InterpStr
+                Text "negative: "
+                Interp
+                  Ident x
+      Throw
+        New Exception

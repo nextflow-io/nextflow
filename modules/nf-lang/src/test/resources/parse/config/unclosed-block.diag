@@ -1,0 +1,7 @@
+error[E0101]: unclosed '{'
+ --> parse/config/unclosed-block.config:1:9
+  |
+1 | process {
+  |         ^ unclosed '{'
+  |
+  = hint: add the missing '}'

@@ -1,0 +1,7 @@
+error[E0110]: legacy params cannot be mixed with the 'params' block
+ --> parse/untyped/script/legacy-params-with-block.nf:1:1
+  |
+1 | params.outdir = 'results'
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = hint: declare every param in the 'params' block

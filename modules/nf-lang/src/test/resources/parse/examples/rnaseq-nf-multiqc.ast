@@ -1,0 +1,19 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Process MULTIQC
+    Directive conda
+      Str "bioconda::multiqc=1.27.1"
+    Input
+      Param logs: Bag<Path>
+      Param config: Path
+    OutputValue
+      Call file
+        Str "multiqc_report.html"
+    Script
+      ExprStmt
+        InterpStr
+          Text "\n    cp "
+          Interp
+            Ident config
+          Text "/* .\n    echo \"custom_logo: $PWD/nextflow_logo.png\" >> multiqc_config.yaml\n    multiqc -n multiqc_report.html .\n    "

@@ -1,0 +1,7 @@
+error[E0113]: duplicate feature flag 'nextflow.enable.types'
+ --> parse/script/feature-flag-duplicate.nf:2:1
+  |
+2 | nextflow.enable.types = true
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = hint: remove it

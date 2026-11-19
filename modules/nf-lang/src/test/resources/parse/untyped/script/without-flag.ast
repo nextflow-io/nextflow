@@ -1,0 +1,5 @@
+ScriptFile untyped
+  Workflow W
+    Main
+      ExprStmt
+        Call f

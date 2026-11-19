@@ -1,0 +1,15 @@
+error[E0008]: float literal is out of range
+ --> parse/lexical/float-out-of-range.nf:4:13
+  |
+4 |     def a = 1e309
+  |             ^^^^^ too large
+  |
+  = hint: a Float is an IEEE 754 double
+
+error[E0008]: float literal is out of range
+ --> parse/lexical/float-out-of-range.nf:5:13
+  |
+5 |     def b = 1e-400
+  |             ^^^^^^ too small
+  |
+  = hint: a Float is an IEEE 754 double

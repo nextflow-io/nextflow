@@ -1,0 +1,12 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Enum Strandedness
+    Constant FORWARD
+    Constant REVERSE
+    Constant UNSTRANDED
+  Enum Color
+    Constant RED
+    Constant GREEN
+  Enum Single
+    Constant ONE

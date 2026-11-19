@@ -1,0 +1,20 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  UnnamedWorkflow
+    Main
+      Assign =
+        Ident samples
+        Call .of
+          receiver: Ident channel
+          Int 1
+    Publish
+      Param samples
+        Ident samples
+  OutputBlock
+    WorkflowOutput samples: Channel<Integer>
+  Workflow W
+    Main
+      ExprStmt
+        Call println
+          Str "still parsed"

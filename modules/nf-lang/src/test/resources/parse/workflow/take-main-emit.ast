@@ -1,0 +1,19 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Workflow RNASEQ
+    Take
+      Param reads: Channel<Sample>
+      Param transcriptome: Path
+    Main
+      Assign =
+        Ident index
+        Call INDEX
+          Ident transcriptome
+      Assign =
+        Ident samples
+        Call QUANT
+          Ident reads
+          Ident index
+    EmitValue
+      Ident samples

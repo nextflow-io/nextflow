@@ -1,0 +1,7 @@
+warning[W0100]: the 'when:' section is deprecated
+ --> parse/process/when.nf:7:5
+  |
+7 |     when:
+  |     ^^^^^ deprecated
+  |
+  = hint: check the condition in the calling workflow, e.g. with 'filter'

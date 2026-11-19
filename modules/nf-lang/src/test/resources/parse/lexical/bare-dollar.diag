@@ -1,0 +1,23 @@
+error[E0005]: bare '$' in a string
+ --> parse/lexical/bare-dollar.nf:6:10
+  |
+6 |     echo $1 $(pwd) ${x}
+  |          ^
+  |
+  = hint: write '\$' for a literal '$'
+
+error[E0005]: bare '$' in a string
+ --> parse/lexical/bare-dollar.nf:6:13
+  |
+6 |     echo $1 $(pwd) ${x}
+  |             ^
+  |
+  = hint: write '\$' for a literal '$'
+
+error[E0005]: bare '$' in a string
+ --> parse/lexical/bare-dollar.nf:7:16
+  |
+7 |     echo cost: $
+  |                ^
+  |
+  = hint: write '\$' for a literal '$'

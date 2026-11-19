@@ -1,0 +1,22 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function f
+    Block
+      VarDecl
+        Param ok
+        Unary -
+          Int 9223372036854775808
+      VarDecl
+        Param a
+        Int 0
+      VarDecl
+        Param b
+        Unary -
+          Int 0
+      VarDecl
+        Param c
+        Int 0
+      VarDecl
+        Param big
+        Int 9223372036854775808

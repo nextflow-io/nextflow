@@ -1,0 +1,24 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function f
+    Block
+      ExprStmt
+        Call g
+          NamedArg if
+            Int 1
+      VarDecl
+        Param m
+        Map
+          MapEntry
+            Str "else"
+            Int 2
+      VarDecl
+        Param n
+        Map
+          MapEntry
+            Str "enum"
+            Int 3
+          MapEntry
+            Str "if"
+            Int 4

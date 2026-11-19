@@ -1,0 +1,5 @@
+error[E0108]: unknown section label 'cleanup:'
+ --> parse/workflow/unknown-section.nf:7:5
+  |
+7 |     cleanup:
+  |     ^^^^^^^^ expected 'take:', 'main:', or 'emit:'

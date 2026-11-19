@@ -1,0 +1,53 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function f
+    Block
+      VarDecl
+        Param a
+        Binary +
+          Ident x
+          Ident y
+      VarDecl
+        Param b
+        Property ?.z
+          Call .y
+            receiver: Ident x
+      VarDecl
+        Param c
+        Ternary
+          Ident cond
+          Int 1
+          Int 2
+      VarDecl
+        Param d
+        Binary ||
+          Binary &&
+            Ident a
+            Ident b
+          Ident c
+      VarDecl
+        Param e
+        Binary ?:
+          Ident a
+          Ident b
+      VarDecl
+        Param g
+        Binary ?:
+          Ident a
+          Ident b
+      VarDecl
+        Param h
+        List
+          Int 1
+          Int 2
+      Assign =
+        Ident x
+        Int 1
+      Assign =
+        Ident y
+        Int 2
+      If
+        Ident a
+        Block
+        else: Block

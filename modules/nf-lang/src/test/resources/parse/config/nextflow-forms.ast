@@ -1,0 +1,38 @@
+ConfigFile
+  Scope executor
+    Scope "$slurm"
+      Assign queueSize
+        Int 10
+  Scope process
+    Selector withlabel big
+      Assign cpus
+        Int 2
+    Selector withName FOO
+      Assign cpus
+        Closure
+          ExprStmt
+            Ternary
+              Binary >=
+                Property .attempt
+                  Ident task
+                Float 0.8
+              Int 1
+              Int 2
+    Assign memory
+      Property .GB
+        Int 8
+  Scope plugins
+  IncludeConfig
+    Paren
+      Invoke
+        Closure
+          ExprStmt
+            Str "extra.config"
+  Assign params.x
+    Binary +
+      Binary +
+        Binary +
+          Int 5
+          Int 15
+        Int 1000
+      Int 10

@@ -1,0 +1,3 @@
+ConfigFile
+  Scope docker
+    ConfigStmt.Error

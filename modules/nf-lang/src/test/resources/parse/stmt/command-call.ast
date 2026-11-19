@@ -1,0 +1,45 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function f
+    Param x: String
+    Block
+      ExprStmt
+        Call println
+          Str "hello"
+      ExprStmt
+        Call .info
+          receiver: Ident log
+          InterpStr
+            Text "a "
+            Interp
+              Ident x
+          Str "b"
+      ExprStmt
+        Call g
+          Ident x
+          NamedArg key
+            Int 1
+      ExprStmt
+        Call ?.warn
+          receiver: Ident log
+          Ident x
+      ExprStmt
+        Call println
+          Unary !
+            Ident x
+      ExprStmt
+        Call .each
+          receiver: List
+            Int 1
+          trailing: Closure
+            Param n
+            ExprStmt
+              Call println
+                Ident n
+      If
+        Ident x
+        Block
+          ExprStmt
+            Call println
+              Ident x

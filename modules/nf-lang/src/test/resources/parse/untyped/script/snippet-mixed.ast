@@ -1,0 +1,7 @@
+ScriptFile untyped
+  Decl.Error
+  Function f
+    Block
+      ExprStmt
+        Str "f"
+  Decl.Error

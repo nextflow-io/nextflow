@@ -1,0 +1,63 @@
+ScriptFile untyped
+  Process FOO
+    LegacyInput
+      Directive path
+        Ident reads
+        NamedArg stageAs
+          Str "r/*"
+        NamedArg arity
+          Str "1..*"
+      Directive tuple
+        Call val
+          Ident meta
+        Call path
+          Ident fasta
+          NamedArg stageAs
+            Str "?.fa"
+          NamedArg name
+            Str "ref.fa"
+    OutputLegacy
+      Directive path
+        Str "*.txt"
+        NamedArg emit
+          Ident txt
+        NamedArg optional
+          Bool true
+      Directive tuple
+        Call val
+          Ident meta
+        Call path
+          Str "*.bam"
+        NamedArg emit
+          Ident bam
+        NamedArg topic
+          Ident bams
+      Directive eval
+        Paren
+          Str "cmd --version"
+        NamedArg emit
+          Ident version
+        NamedArg topic
+          Ident versions
+      Directive path
+        Str "out"
+        NamedArg includeInputs
+          Bool true
+        NamedArg hidden
+          Bool true
+        NamedArg followLinks
+          Bool true
+        NamedArg maxDepth
+          Int 1
+        NamedArg type
+          Str "dir"
+      Directive stdout
+        NamedArg emit
+          Ident out
+    Script
+      ExprStmt
+        InterpStr
+          Text "\n    echo "
+          Interp
+            Ident reads
+          Text "\n    "

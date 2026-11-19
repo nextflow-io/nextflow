@@ -1,0 +1,7 @@
+error[E0100]: expected a config setting, found identifier 'enabled'
+ --> parse/config/command-call.config:2:5
+  |
+2 |     enabled true
+  |     ^^^^^^^ expected a config setting
+  |
+  = hint: a setting is written 'name = value'

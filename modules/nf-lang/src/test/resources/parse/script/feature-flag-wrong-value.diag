@@ -1,0 +1,13 @@
+error[E0113]: unsupported value for feature flag 'nextflow.enable.dsl'
+ --> parse/script/feature-flag-wrong-value.nf:2:23
+  |
+2 | nextflow.enable.dsl = 1
+  |                       ^ expected '2'
+  |
+  = hint: remove the flag: DSL2 is the only syntax
+
+error[E0113]: feature flag 'nextflow.enable.strict' takes 'true' or 'false'
+ --> parse/script/feature-flag-wrong-value.nf:3:26
+  |
+3 | nextflow.enable.strict = 'yes'
+  |                          ^^^^^ expected 'true' or 'false'

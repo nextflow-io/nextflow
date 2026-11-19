@@ -1,0 +1,39 @@
+error[E0116]: legacy process input in a typed process
+ --> parse/process/legacy-qualifier-typed.nf:5:5
+  |
+5 |     tuple val(meta), path(reads)
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ legacy input
+  |
+  = hint: a process input is 'name: Type', or 'tuple(...)' / 'record(...)' of them; or remove 'nextflow.enable.types = true' to make the script untyped
+
+error[E0116]: legacy process input in a typed process
+ --> parse/process/legacy-qualifier-typed.nf:6:5
+  |
+6 |     val x
+  |     ^^^^^ legacy input
+  |
+  = hint: a process input is 'name: Type', or 'tuple(...)' / 'record(...)' of them; or remove 'nextflow.enable.types = true' to make the script untyped
+
+error[E0116]: legacy process input in a typed process
+ --> parse/process/legacy-qualifier-typed.nf:7:5
+  |
+7 |     path(y)
+  |     ^^^^^^^ legacy input
+  |
+  = hint: a process input is 'name: Type', or 'tuple(...)' / 'record(...)' of them; or remove 'nextflow.enable.types = true' to make the script untyped
+
+error[E0116]: legacy process output in a typed process
+  --> parse/process/legacy-qualifier-typed.nf:11:5
+   |
+11 |     path '*.txt', emit: txt
+   |     ^^^^^^^^^^^^^^^^^^^^^^^ legacy output
+   |
+   = hint: a process output is an expression, or 'name: Type = value' lines; or remove 'nextflow.enable.types = true' to make the script untyped
+
+error[E0116]: legacy process output in a typed process
+  --> parse/process/legacy-qualifier-typed.nf:12:5
+   |
+12 |     stdout emit: out
+   |     ^^^^^^^^^^^^^^^^ legacy output
+   |
+   = hint: a process output is an expression, or 'name: Type = value' lines; or remove 'nextflow.enable.types = true' to make the script untyped

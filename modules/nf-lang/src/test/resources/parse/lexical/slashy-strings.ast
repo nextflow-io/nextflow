@@ -1,0 +1,32 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function f
+    Block
+      VarDecl
+        Param a
+        Str "\\d+\\.txt$"
+      VarDecl
+        Param b
+        Call .replaceAll
+          receiver: Ident name
+          Str "\\.fastq(\\.gz)?$"
+          Str ""
+      VarDecl
+        Param c
+        Binary =~
+          Ident name
+          Str "^(\\w+)_R[12]"
+      VarDecl
+        Param d
+        Str "a/b"
+      VarDecl
+        Param e
+        Str "multi\nline"
+      VarDecl
+        Param g
+        Binary /
+          Binary /
+            Ident x
+            Int 2
+          Ident y

@@ -1,0 +1,38 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  UnnamedWorkflow
+    Main
+      ExprStmt
+        Call .map
+          receiver: Call .of
+            receiver: Ident channel
+            Call tuple
+              Int 1
+              Str "a"
+          trailing: Closure
+            Param n
+            Param s
+            ExprStmt
+              Ident n
+      ExprStmt
+        Call .map
+          receiver: Call .of
+            receiver: Ident channel
+            Call tuple
+              Int 1
+              Str "a"
+          trailing: Closure
+            Param n
+            Param s
+            ExprStmt
+              Ident s
+      ExprStmt
+        Call .map
+          receiver: Call .of
+            receiver: Ident channel
+            Int 1
+          trailing: Closure
+            Param n
+            ExprStmt
+              Ident n

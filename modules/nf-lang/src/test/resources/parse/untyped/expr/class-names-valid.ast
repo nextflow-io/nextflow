@@ -1,0 +1,26 @@
+ScriptFile untyped
+  Function f
+    Block
+      VarDecl
+        Param a
+        New java.util.ArrayList<String>
+      VarDecl
+        Param b
+        Cast java.lang.Integer
+          Int 1
+      VarDecl
+        Param c
+        Cast List<String>
+          List
+      VarDecl
+        Param d
+        InstanceOf Map<String, ?>
+          Ident x
+      VarDecl
+        Param e
+        Cast int
+          Int 1
+      VarDecl
+        Param g
+        Cast Integer?
+          Ident x

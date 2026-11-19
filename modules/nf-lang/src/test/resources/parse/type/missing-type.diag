@@ -1,0 +1,5 @@
+error[E0100]: expected a type, found ','
+ --> parse/type/missing-type.nf:3:10
+  |
+3 | def f(a: , b: Integer) {
+  |          ^ expected a type

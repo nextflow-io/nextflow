@@ -1,0 +1,7 @@
+error[E0100]: expected '=', found newline
+ --> parse/stmt/multiple-assignment-without-value.nf:4:11
+  |
+4 |     (a, b)
+  |           ^ expected '='
+  |
+  = hint: a multiple assignment assigns the components of a tuple: '(a, b) = value'

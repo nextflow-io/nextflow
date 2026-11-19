@@ -1,0 +1,5 @@
+error[E0100]: expected a name to include, found '}'
+ --> parse/include/empty-include.nf:3:11
+  |
+3 | include { } from './a'
+  |           ^ expected a name to include

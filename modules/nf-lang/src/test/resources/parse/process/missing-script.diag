@@ -1,0 +1,7 @@
+error[E0110]: process is missing a 'script:' or 'exec:' section
+ --> parse/process/missing-script.nf:3:9
+  |
+3 | process P {
+  |         ^
+  |
+  = hint: a process body has directives, then 'input:', 'stage:', 'output:', 'topic:', 'script:' or 'exec:', and 'stub:' sections

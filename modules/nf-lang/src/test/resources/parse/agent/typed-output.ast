@@ -1,0 +1,29 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Record Verdict
+    Param ok: Boolean
+    Param reason: String
+  Agent judge
+    Input
+      Param claim: String
+    OutputNamed
+      Param verdict: Verdict
+        Ident verdict
+    Prompt
+      ExprStmt
+        InterpStr
+          Text "Is this claim true? "
+          Interp
+            Ident claim
+  UnnamedWorkflow
+    Main
+      ExprStmt
+        Call .view
+          receiver: Call judge
+            Str "The sky is blue"
+          trailing: Closure
+            Param v
+            ExprStmt
+              Property .reason
+                Ident v

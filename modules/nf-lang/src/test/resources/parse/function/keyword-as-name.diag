@@ -1,0 +1,7 @@
+error[E0100]: expected a function name, found 'if'
+ --> parse/function/keyword-as-name.nf:3:5
+  |
+3 | def if() {
+  |     ^^ expected a function name
+  |
+  = hint: 'if' is a reserved keyword and cannot be used as a name

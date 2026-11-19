@@ -1,0 +1,7 @@
+error[E0100]: every output must be named when there are several
+ --> parse/process/output-unnamed-expression.nf:9:5
+  |
+9 |     x + 1
+  |     ^^^^^ not named
+  |
+  = hint: write 'name = value'

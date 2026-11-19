@@ -1,0 +1,7 @@
+error[E0109]: section 'script:' is out of order
+ --> parse/process/stub-before-script.nf:7:5
+  |
+7 |     script:
+  |     ^^^^^^^
+  |
+  = hint: process sections are 'input:', 'stage:', 'output:', 'topic:', 'when:', 'script:' or 'exec:', and 'stub:', in that order; 'output:' and 'topic:' may instead follow the script and stub

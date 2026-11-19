@@ -1,0 +1,44 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Include from "./index"
+    IncludeName INDEX
+  Include from "./quant"
+    IncludeName QUANT
+  Include from "./fastqc"
+    IncludeName FASTQC
+  Workflow RNASEQ
+    Take
+      Param read_pairs_ch: Channel<Sample>
+      Param transcriptome: Path
+    Main
+      Assign =
+        Ident index
+        Call INDEX
+          Ident transcriptome
+      Assign =
+        Ident fastqc_ch
+        Call FASTQC
+          Ident read_pairs_ch
+      Assign =
+        Ident quant_ch
+        Call QUANT
+          Ident read_pairs_ch
+          Ident index
+      Assign =
+        Ident samples_ch
+        Call .join
+          receiver: Ident fastqc_ch
+          Ident quant_ch
+          NamedArg by
+            Str "id"
+    EmitValue
+      Ident samples_ch
+  Record Sample
+    Param id: String
+    Param fastq_1: Path
+    Param fastq_2: Path
+  Record AlignedSample
+    Param id: String
+    Param fastqc: Path
+    Param quant: Path

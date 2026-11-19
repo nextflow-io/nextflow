@@ -1,0 +1,27 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Process INDEX
+    Directive tag
+      InterpStr
+        Interp
+          Property .simpleName
+            Ident transcriptome
+    Directive conda
+      Str "bioconda::salmon=1.10.3"
+    Input
+      Param transcriptome: Path
+    OutputValue
+      Call file
+        Str "index"
+    Script
+      ExprStmt
+        InterpStr
+          Text "\n    salmon index --threads "
+          Interp
+            Property .cpus
+              Ident task
+          Text " -t "
+          Interp
+            Ident transcriptome
+          Text " -i index\n    "

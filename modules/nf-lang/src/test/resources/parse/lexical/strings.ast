@@ -1,0 +1,29 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function f
+    Block
+      VarDecl
+        Param a
+        Str "single"
+      VarDecl
+        Param b
+        Str "double"
+      VarDecl
+        Param c
+        Str "triple\nsingle"
+      VarDecl
+        Param d
+        Str "triple\ndouble"
+      VarDecl
+        Param e
+        Str "it's \"x\" \\ \t \n \u0008 \u000c \r   $ é"
+      VarDecl
+        Param g
+        Str "escaped dollars: $1 $(pwd) $$ $HOME end$"
+      VarDecl
+        Param h
+        Str "line continued"
+      VarDecl
+        Param i
+        Str ""

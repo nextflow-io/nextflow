@@ -1,0 +1,18 @@
+ScriptFile untyped
+  Agent summarizer
+    Input
+      Param text: String
+    OutputValue
+      Call stdout
+    Prompt
+      ExprStmt
+        InterpStr
+          Text "Summarize: "
+          Interp
+            Ident text
+  UnnamedWorkflow
+    Main
+      ExprStmt
+        Call .view
+          receiver: Call summarizer
+            Str "Nextflow is a workflow system."

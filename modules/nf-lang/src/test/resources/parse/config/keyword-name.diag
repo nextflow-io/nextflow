@@ -1,0 +1,15 @@
+error[E0100]: expected a config name, found 'if'
+ --> parse/config/keyword-name.config:1:8
+  |
+1 | params.if = 1
+  |        ^^ expected a config name
+  |
+  = hint: 'if' is a reserved keyword; write the name as a string: 'if'
+
+error[E0100]: expected a config setting, found 'true'
+ --> parse/config/keyword-name.config:2:1
+  |
+2 | true.x = 2
+  | ^^^^ expected a config setting
+  |
+  = hint: 'true' is a reserved keyword; write the name as a string: 'true'

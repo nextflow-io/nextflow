@@ -1,0 +1,28 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function f
+    Block
+      VarDecl
+        Param octal
+        List
+          Int 15
+          Int 0
+          Int 0
+      VarDecl
+        Param binary
+        Int 5
+      VarDecl
+        Param separators
+        List
+          Int 1000000
+          Float 1000.0001
+          Int 65535
+          Int 1000
+          Int 1000
+      VarDecl
+        Param suffixes
+        List
+          Int 10
+          Int 10
+          Float 1.5

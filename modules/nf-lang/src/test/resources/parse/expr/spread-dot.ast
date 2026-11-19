@@ -1,0 +1,14 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Function f
+    Block
+      ExprStmt
+        Property *.name
+          Ident xs
+      ExprStmt
+        Call *.size
+          receiver: Ident xs
+      ExprStmt
+        Property *.name
+          Ident xs

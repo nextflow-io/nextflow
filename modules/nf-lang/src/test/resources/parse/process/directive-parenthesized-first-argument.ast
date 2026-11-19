@@ -1,0 +1,32 @@
+ScriptFile
+  FeatureFlag "nextflow.enable.types"
+    Bool true
+  Process P
+    Directive cpus
+      Binary *
+        Paren
+          Int 2
+        Property .attempt
+          Ident task
+    Directive tag
+      Binary +
+        Paren
+          Ident id
+        Str "_x"
+      Str "y"
+    Directive container
+      Ternary
+        Ident cond
+        Str "a"
+        Str "b"
+    Directive publishDir
+      Ident path
+      NamedArg mode
+        Str "copy"
+      Closure
+        Param p
+        ExprStmt
+          Ident p
+    Script
+      ExprStmt
+        Str "true"

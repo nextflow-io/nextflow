@@ -1,0 +1,5 @@
+ScriptFile untyped
+  FeatureFlag "nextflow.enable.types"
+    Bool false
+  Function f
+    Block
