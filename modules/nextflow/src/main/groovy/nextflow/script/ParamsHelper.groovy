@@ -136,7 +136,7 @@ class ParamsHelper {
     /**
      * Resolve the params given to the entry workflow of a pipeline against
      * the params block of the pipeline. Called by the entry workflow (see
-     * WorkflowToGroovyVisitor).
+     * ScriptTranslator).
      *
      * The session params of a top-level run are already resolved by the
      * params block, so they are returned as-is. An included pipeline

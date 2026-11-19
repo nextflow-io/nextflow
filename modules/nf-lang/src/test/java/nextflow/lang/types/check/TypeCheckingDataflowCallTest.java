@@ -29,8 +29,6 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Specifies how the type checker checks workflow, process and agent
  * calls and resolves their outputs.
  *
- * @see nextflow.script.control.TypeCheckingVisitor
- *
  * @author Ben Sherman <bentshermann@gmail.com>
  */
 class TypeCheckingDataflowCallTest {

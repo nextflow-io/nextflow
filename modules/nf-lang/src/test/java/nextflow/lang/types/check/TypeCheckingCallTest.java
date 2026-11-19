@@ -34,8 +34,6 @@ import static org.junit.jupiter.params.provider.Arguments.arguments;
 /**
  * Specifies how the type checker checks function and method calls.
  *
- * @see nextflow.script.control.TypeCheckingVisitor
- *
  * @author Ben Sherman <bentshermann@gmail.com>
  */
 class TypeCheckingCallTest {

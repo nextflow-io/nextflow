@@ -28,8 +28,6 @@ import static org.assertj.core.api.Assertions.tuple;
  * Specifies how the type checker checks workflow emits, process outputs
  * and the output block.
  *
- * @see nextflow.script.control.TypeCheckingVisitor
- *
  * @author Ben Sherman <bentshermann@gmail.com>
  */
 class TypeCheckingOutputTest {

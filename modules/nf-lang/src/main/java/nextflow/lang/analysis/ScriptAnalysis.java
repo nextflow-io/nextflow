@@ -91,18 +91,25 @@ public final class ScriptAnalysis {
      *     class name is not defined; or null if they are not known (then such a
      *     name is an opaque class)
      * @param includesLib whether the runtime classes include the classes of
-     *     {@code lib/} (the runtime); if not (lint), a qualified name that
+     *     {@code lib/} (the runtime), which then decide the {@code lib/}
+     *     classes instead of the index; if not (lint), a qualified name that
      *     {@code lib/} may declare is an opaque class
      */
     public ScriptAnalysis(Stdlib stdlib, SourceLoader loader, Path projectDir, LibIndex lib, ClassResolver runtimeClasses, boolean includesLib) {
+        Predicate<String> libClasses = lib::contains;
         Predicate<String> classes = null;
-        if( runtimeClasses != null ) {
-            classes = includesLib
-                ? name -> runtimeClasses.resolveQualified(name) != null
-                : name -> runtimeClasses.resolveQualified(name) != null || lib.mayDeclare(name);
+        if( runtimeClasses != null && includesLib ) {
+            // the runtime has the lib/ classes, including those that the index
+            // does not have (e.g. in a jar or in a lib directory given with
+            // `-lib`), and not those that it cannot load (e.g. in a subdirectory)
+            libClasses = name -> runtimeClasses.resolve(name) != null;
+            classes = name -> runtimeClasses.resolveQualified(name) != null;
+        }
+        else if( runtimeClasses != null ) {
+            classes = name -> runtimeClasses.resolveQualified(name) != null || lib.mayDeclare(name);
         }
         this.graph = new ModuleGraph(loader, projectDir);
-        this.resolver = new Resolver(stdlib, graph, lib, classes);
+        this.resolver = new Resolver(stdlib, graph, libClasses, classes);
         this.typeChecker = new TypeChecker(resolver);
     }
 

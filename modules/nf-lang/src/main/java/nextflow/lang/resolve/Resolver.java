@@ -42,7 +42,7 @@ public final class Resolver {
 
     private final ModuleGraph graph;
 
-    private final LibIndex lib;
+    private final Predicate<String> libClasses;
 
     private final Predicate<String> runtimeClasses;
 
@@ -51,20 +51,21 @@ public final class Resolver {
     private final Map<Module,ScriptResolver> resolvers = new IdentityHashMap<>();
 
     public Resolver(Stdlib stdlib, ModuleGraph graph, LibIndex lib) {
-        this(stdlib, graph, lib, null);
+        this(stdlib, graph, lib::contains, null);
     }
 
     /**
      * @param stdlib
      * @param graph
-     * @param lib
+     * @param libClasses whether a simple name that is not otherwise defined
+     *     is a class of {@code lib/}
      * @param runtimeClasses whether a qualified name that is not in the JDK is
      *     a class of the runtime, or null if the runtime classes are not known
      */
-    public Resolver(Stdlib stdlib, ModuleGraph graph, LibIndex lib, Predicate<String> runtimeClasses) {
+    public Resolver(Stdlib stdlib, ModuleGraph graph, Predicate<String> libClasses, Predicate<String> runtimeClasses) {
         this.stdlib = stdlib;
         this.graph = graph;
-        this.lib = lib;
+        this.libClasses = libClasses;
         this.runtimeClasses = runtimeClasses;
     }
 
@@ -76,8 +77,8 @@ public final class Resolver {
         return graph;
     }
 
-    public LibIndex lib() {
-        return lib;
+    boolean isLibClass(String name) {
+        return libClasses.test(name);
     }
 
     Predicate<String> runtimeClasses() {

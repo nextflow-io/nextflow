@@ -43,7 +43,6 @@ import nextflow.lang.diag.Severity;
 import nextflow.lang.resolve.FileSourceLoader;
 import nextflow.lang.resolve.LibIndex;
 import nextflow.lang.resolve.Module;
-import nextflow.lang.types.ClassResolver;
 import nextflow.lang.types.Stdlib;
 import org.codehaus.groovy.GroovyBugError;
 import org.codehaus.groovy.ast.ClassNode;
@@ -140,9 +139,10 @@ public class ScriptCompiler {
     public List<SyntaxErrorMessage> getErrors() {
         if( unit == null )
             return null;
-        return unit
-            .getErrorCollector()
-            .getErrors()
+        var errors = unit.getErrorCollector().getErrors();
+        if( errors == null )
+            return List.of();
+        return errors
             .stream()
             .map(e -> e instanceof SyntaxErrorMessage sem ? sem : null)
             .filter(sem -> sem != null)
@@ -155,7 +155,7 @@ public class ScriptCompiler {
 
         // parse and analyze the main script and the included modules
         // (a qualified name is a class only if the runtime has it, incl. lib/)
-        var analysis = new ScriptAnalysis(Stdlib.standard(), new FileSourceLoader(), projectDir, LibIndex.of(projectDir), ClassResolver.of(unit.getClassLoader()), true);
+        var analysis = new ScriptAnalysis(Stdlib.standard(), new FileSourceLoader(), projectDir, LibIndex.of(projectDir), unit::loadClass, true);
         var mainModule = analysis.add(file != null ? file.toPath() : TEXT_PATH, text);
         var main = file != null
             ? unit.createSourceUnit(MAIN_CLASS_NAME, file)
@@ -393,6 +393,23 @@ public class ScriptCompiler {
                 lastDot = name.lastIndexOf('.', lastDot - 1);
             }
             return result;
+        }
+
+        /**
+         * Find a class of the runtime, including lib/, as Groovy does
+         * when it resolves a class name: a Groovy source in lib/ is found
+         * by its file name, even if it declares a class with another name
+         * or in a package.
+         *
+         * @param name
+         */
+        Class<?> loadClass(String name) {
+            try {
+                return getClassLoader().loadClass(name);
+            }
+            catch( ClassNotFoundException | LinkageError e ) {
+                return null;
+            }
         }
 
         private ClassNode lookupClass(String name) {

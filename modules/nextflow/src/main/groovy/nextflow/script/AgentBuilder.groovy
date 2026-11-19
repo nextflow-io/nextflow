@@ -97,7 +97,7 @@ class AgentBuilder {
 
     /**
      * Declare an output with a parameterized type, which is preserved
-     * in a field of a hidden class (see AgentToGroovyVisitor).
+     * in a field of a hidden class (see ScriptTranslator).
      */
     void _output_(String name, Class holder, String field, Closure value = null) {
         output = new AgentOutput(name, holder.getField(field).getGenericType(), value)

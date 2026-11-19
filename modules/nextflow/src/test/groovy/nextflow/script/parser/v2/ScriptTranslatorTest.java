@@ -869,6 +869,24 @@ class ScriptTranslatorTest {
     }
 
     @Test
+    void resolveLibClassesOutsideTheProjectLib(@TempDir Path lib) throws Exception {
+        // e.g. a default-package class in a lib/ jar, or in a directory given with `-lib`
+        Files.writeString(lib.resolve("Ext.groovy"), "class Ext { static String hi() { 'ext' } }\n");
+        // Groovy finds a source by its file name, whatever class it declares
+        Files.writeString(lib.resolve("Wrong.groovy"), "package my.pkg\nclass WRONG { static String hi() { 'wrong' } }\n");
+        var loader = new groovy.lang.GroovyClassLoader(getClass().getClassLoader());
+        loader.addClasspath(lib.toString());
+        var main = write("main.nf", """
+            workflow {
+                println Ext.hi()
+                println Wrong.hi()
+            }
+            """);
+        var result = new ScriptCompiler(false, null, loader, dir).compile(main.toFile());
+        assertThat(result.main()).isNotNull();
+    }
+
+    @Test
     void reportAnalysisErrorsInOrderAndNotTypeErrors() throws IOException {
         var errors = compileErrors("""
             workflow {

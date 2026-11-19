@@ -131,6 +131,35 @@ class LibIndexTest {
         assertErrors(check(root, main));
     }
 
+    /**
+     * The runtime also finds the lib/ classes that the index does not have,
+     * e.g. a class of the default package in a jar, or in a lib directory
+     * given with `-lib`. Lint does not.
+     */
+    @Test
+    void findSimpleNamesInRuntimeClasses(@TempDir Path root) {
+        var main = ScriptResolverTest.tempFile(root, "main.nf", """
+            workflow {
+                JarUtil.hi()
+                Missing.hi()
+            }
+            """);
+        ClassResolver runtime = name -> "JarUtil".equals(name) ? Object.class : null;
+
+        var run = new ScriptAnalysis(Stdlib.standard(), new FileSourceLoader(), root, LibIndex.of(root), runtime, true);
+        var module = run.add(main);
+        run.analyze();
+        assertErrors(Scripts.errors(run.diagnostics(module)),
+            tuple(3, 5, "`Missing` is not defined"));
+
+        var lint = new ScriptAnalysis(Stdlib.standard(), new FileSourceLoader(), root, LibIndex.of(root), runtime, false);
+        module = lint.add(main);
+        lint.analyze();
+        assertErrors(Scripts.errors(lint.diagnostics(module)),
+            tuple(2, 5, "`JarUtil` is not defined"),
+            tuple(3, 5, "`Missing` is not defined"));
+    }
+
     @Test
     void emptyWithoutLibDirectory(@TempDir Path root) {
         assertThat(LibIndex.of(root).names()).isEmpty();

@@ -29,7 +29,7 @@ import nextflow.script.params.v2.ProcessOutputsDef
 /**
  * Implements the DSL for typed processes.
  *
- * @see nextflow.script.control.ScriptToGroovyVisitor
+ * @see nextflow.script.parser.v2.ScriptTranslator
  * @see nextflow.script.dsl.ProcessDsl.StageDsl
  * @see nextflow.script.dsl.ProcessDsl.OutputDslV2
  *

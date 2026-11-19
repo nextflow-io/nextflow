@@ -1770,7 +1770,7 @@ public final class ScriptResolver {
         var groovy = GroovyImports.qualifiedName(name);
         if( groovy != null )
             return Symbol.Builtin.type(TypeDecl.opaque(groovy));
-        if( resolver.lib().contains(name) )
+        if( resolver.isLibClass(name) )
             return Symbol.Builtin.type(TypeDecl.opaque(name));
         return null;
     }

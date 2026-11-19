@@ -31,7 +31,7 @@ import static org.codehaus.groovy.ast.tools.GeneralUtils.*;
  * Inference of the implicit staging directives that a typed input declaration
  * carries: which declarations mean "stage this into the task directory".
  *
- * Shared by {@link ProcessToGroovyVisitorV2} and {@link AgentToGroovyVisitor} so
+ * Shared by the typed processes and the agents of {@link ScriptTranslator} so
  * that the same declaration means the same thing in a process and in an agent —
  * the element type of a {@code Collection<Path>} and the fields of a record type
  * are only visible at compile time, so this cannot be re-derived at runtime.
