@@ -259,6 +259,8 @@ final class ModuleChecker {
         }
         if( params != null && entry != null )
             paramsType = paramsType(params);
+        else if( entry != null )
+            paramsType = checker.declaredParams(module);
 
         if( params != null ) {
             for( var param : params.params() ) {

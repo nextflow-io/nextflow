@@ -38,6 +38,7 @@ import nextflow.lang.resolve.Resolution;
 import nextflow.lang.resolve.Resolver;
 import nextflow.lang.resolve.SourceLoader;
 import nextflow.lang.resolve.Symbol;
+import nextflow.lang.types.Assignability;
 import nextflow.lang.types.ClassResolver;
 import nextflow.lang.types.MethodDecl;
 import nextflow.lang.types.ParamDecl;
@@ -45,6 +46,7 @@ import nextflow.lang.types.PropertyDecl;
 import nextflow.lang.types.Stdlib;
 import nextflow.lang.types.Type;
 import nextflow.lang.types.TypeChecker;
+import nextflow.lang.types.TypeDecl;
 import nextflow.lang.types.Typing;
 
 /**
@@ -190,6 +192,23 @@ public final class ScriptAnalysis {
         if( analyzed )
             throw new IllegalStateException("Scripts cannot be added after the analysis");
         graph.add(modules);
+    }
+
+    /**
+     * Declare the type of {@code params} in the entry workflow of a script
+     * without a params block, e.g. from the parameter schema of the pipeline
+     * (see {@link TypeDecl#ofParams}), so that typed scripts check the
+     * params against it. A param that it does not declare is not reported.
+     *
+     * @param module
+     * @param type the type of {@code params}, whose declaration is a {@code ParamsMap}
+     */
+    public void declareParams(Module module, Type type) {
+        if( analyzed )
+            throw new IllegalStateException("Params cannot be declared after the analysis");
+        if( !Assignability.isParams(type) )
+            throw new IllegalArgumentException("Not a params type: " + type);
+        typeChecker.declareParams(module, type);
     }
 
     /** The modules, including the included modules, in the order in which they were parsed. */

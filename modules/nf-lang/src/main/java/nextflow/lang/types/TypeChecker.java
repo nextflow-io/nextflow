@@ -43,6 +43,7 @@ public final class TypeChecker {
     private final Map<Module,ModuleChecker> checkers = new IdentityHashMap<>();
     private final Map<Module,Typing> typings = new IdentityHashMap<>();
     private final Map<Module,TypeDecl> scriptDecls = new IdentityHashMap<>();
+    private final Map<Module,Type> declaredParams = new IdentityHashMap<>();
     private boolean frozen;
 
     /**
@@ -59,6 +60,22 @@ public final class TypeChecker {
 
     Resolver resolver() {
         return resolver;
+    }
+
+    /**
+     * Declare the type of {@code params} in the entry workflow of a module
+     * without a params block, before the module is checked.
+     *
+     * @param module
+     * @param type
+     */
+    public void declareParams(Module module, Type type) {
+        declaredParams.put(module, type);
+    }
+
+    /** The declared type of {@code params} of a module without a params block, or null. */
+    Type declaredParams(Module module) {
+        return declaredParams.get(module);
     }
 
     /**

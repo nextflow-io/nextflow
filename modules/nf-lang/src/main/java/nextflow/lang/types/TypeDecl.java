@@ -139,11 +139,14 @@ public final class TypeDecl {
      * The type of {@code params} in a script with a params block: the
      * {@code ParamsMap} declaration with the declared params as properties.
      *
+     * The language server also declares the params of a parameter schema
+     * this way (see {@link nextflow.lang.analysis.ScriptAnalysis#declareParams}).
+     *
      * @param base the {@code ParamsMap} declaration
-     * @param node the params block
+     * @param node the params block, or null if the params are not declared in the script
      * @param members the declared params
      */
-    static TypeDecl ofParams(TypeDecl base, Node node, Function<TypeDecl,Members> members) {
+    public static TypeDecl ofParams(TypeDecl base, Node node, Function<TypeDecl,Members> members) {
         return new TypeDecl(base.name(), base.qualifiedName(), base.kind(), List.of(), base.description(), false, false, base.javaClass(), node, members);
     }
 
