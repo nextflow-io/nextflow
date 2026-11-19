@@ -1,7 +1,5 @@
-warning[W0100]: the 'shell:' section is deprecated
+warning[W0100]: The `shell` block is deprecated, use `script` instead
  --> parse/process/shell.nf:7:5
   |
 7 |     shell:
-  |     ^^^^^^ deprecated
-  |
-  = hint: use 'script:', with '${...}' for the values of the process
+  |     ^^^^^

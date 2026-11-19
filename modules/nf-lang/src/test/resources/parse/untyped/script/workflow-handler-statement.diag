@@ -1,7 +1,5 @@
-error[E0100]: statements cannot be mixed with script declarations
+error[E0100]: Statements cannot be mixed with script declarations -- move statements into a process, workflow, or function
  --> parse/untyped/script/workflow-handler-statement.nf:1:1
   |
 1 | workflow.onComplete {
-  | ^^^^^^^^^^^^^^^^^^^^^ statement
-  |
-  = hint: move it into a workflow, a process, or a function; only a script without declarations can be a code snippet
+  | ^^^^^^^^^^^^^^^^^^^^^

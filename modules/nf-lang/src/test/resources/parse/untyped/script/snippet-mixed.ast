@@ -1,7 +1,12 @@
 ScriptFile untyped
-  Decl.Error
+  Snippet
+    ExprStmt
+      Call println
+        Str "hello"
+    Assign =
+      Ident x
+      Call f
   Function f
     Block
       ExprStmt
         Str "f"
-  Decl.Error

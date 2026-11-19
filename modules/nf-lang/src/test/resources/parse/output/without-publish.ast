@@ -8,5 +8,6 @@ ScriptFile
           Str "hello"
   OutputBlock
     WorkflowOutput samples
-      Directive path
-        Str "."
+      ExprStmt
+        Call path
+          Str "."

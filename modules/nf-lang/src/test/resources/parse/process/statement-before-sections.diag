@@ -1,7 +1,5 @@
-error[E0100]: expected a directive, found 'def'
+error[E0100]: Invalid process directive
  --> parse/process/statement-before-sections.nf:5:5
   |
 5 |     def x = 1
-  |     ^^^ expected a directive
-  |
-  = hint: statements belong in the 'script:' or 'exec:' section
+  |     ^^^^^^^^^

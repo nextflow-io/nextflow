@@ -3,3 +3,5 @@ error[E0108]: unknown section label 'publsh:'
   |
 7 |     publsh:
   |     ^^^^^^^ expected 'main:', 'publish:', 'onComplete:', or 'onError:'
+  |
+  = hint: did you mean `publish`?

@@ -4,4 +4,4 @@ error[E0109]: duplicate section 'main:'
 7 |     main:
   |     ^^^^^
   |
-  = hint: workflow sections are 'take:', 'main:', and 'emit:', in that order
+  = hint: workflow sections are 'take:', 'main:', 'emit:', 'publish:', 'onComplete:', and 'onError:', in that order

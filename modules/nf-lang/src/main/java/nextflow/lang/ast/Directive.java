@@ -19,18 +19,17 @@ import java.util.List;
 import nextflow.lang.source.Span;
 
 /**
- * A process directive, or a directive of a workflow output. {@code cpus 4} and {@code cpus(4)} are the same node.
+ * A directive of a process or agent, or a plugin of a config file. {@code cpus 4} and {@code cpus(4)} are the same node.
  * In {@code foo(x) { ... }} the trailing closure is the last argument.
  *
  * @author Ben Sherman <ben.sherman@seqera.io>
  */
-public record Directive(int id, Span span, Name name, List<Arg> args) implements Node, Decl.OutputDirective {
+public record Directive(int id, Span span, Name name, List<Arg> args) implements Node {
     public Directive { args = List.copyOf(args); }
 
     /**
      * This directive as a call, {@code name(args)}, with the same id, so that
-     * both have the same entries in the side tables. The directives of the
-     * output block are resolved and checked as calls.
+     * both have the same entries in the side tables.
      */
     public Expr.Call asCall() {
         return new Expr.Call(id, span, null, Expr.Access.DOT, name, args, null);

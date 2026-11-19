@@ -56,14 +56,14 @@ public final class Nodes {
                 opt(n.output(), action);
                 opt(n.topic(), action);
                 opt(n.when(), action);
-                action.accept(n.body());
+                opt(n.body(), action);
                 opt(n.stub(), action);
         }
         else if (node instanceof Decl.Agent n) {
             n.directives().forEach(action);
                 opt(n.input(), action);
                 opt(n.output(), action);
-                action.accept(n.prompt());
+                opt(n.prompt(), action);
         }
         else if (node instanceof Decl.Workflow n) {
             opt(n.take(), action);
@@ -84,10 +84,7 @@ public final class Nodes {
         }
         else if (node instanceof Decl.WorkflowOutput n) {
             opt(n.type(), action);
-            n.directives().forEach(action);
-        }
-        else if (node instanceof Decl.OutputIndex n) {
-            n.directives().forEach(action);
+            action.accept(n.body());
         }
         else if (node instanceof Decl.RecordType n) {
             n.fields().forEach(action);

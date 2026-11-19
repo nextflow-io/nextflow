@@ -6,7 +6,7 @@ ConfigFile
         Property .id
           Ident meta
   Assign process.ext.args
-    Closure
+    Closure ->
       VarDecl
         Param n: Integer
         Int 1

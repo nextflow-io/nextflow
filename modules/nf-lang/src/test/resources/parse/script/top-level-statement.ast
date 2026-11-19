@@ -1,7 +1,12 @@
 ScriptFile
   FeatureFlag "nextflow.enable.types"
     Bool true
-  Decl.Error
-  Decl.Error
+  Snippet
+    Assign =
+      Ident x
+      Int 1
+    ExprStmt
+      Call println
+        Str "hello"
   Function f
     Block

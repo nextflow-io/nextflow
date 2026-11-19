@@ -1,4 +1,4 @@
-ScriptFile untyped
+ScriptFile
   Include from "./a"
     IncludeName A
   FeatureFlag "nextflow.enable.types"

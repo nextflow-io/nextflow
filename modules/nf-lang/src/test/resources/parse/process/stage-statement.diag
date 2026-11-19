@@ -1,7 +1,5 @@
-error[E0100]: expected a stage call, found 'def'
+error[E0100]: Invalid stage directive
  --> parse/process/stage-statement.nf:8:5
   |
 8 |     def name = 'x.txt'
-  |     ^^^ expected a stage call
-  |
-  = hint: a 'stage:' section holds 'stageAs', 'env', and 'stdin' calls
+  |     ^^^^^^^^^^^^^^^^^^

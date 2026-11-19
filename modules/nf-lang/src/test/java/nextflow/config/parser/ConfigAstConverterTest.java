@@ -187,7 +187,7 @@ class ConfigAstConverterTest {
     @Test
     void reportDeepNesting() {
         var errors = check("a = " + "[".repeat(100_000) + "]".repeat(100_000));
-        assertErrors(errors, tuple(1, 1, "file is nested too deeply"));
+        assertErrors(errors, tuple(1, 505, "the code is nested too deeply -- the maximum depth of nested expressions and blocks is 500"));
     }
 
     @Test

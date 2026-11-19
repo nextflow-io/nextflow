@@ -26,26 +26,33 @@ ScriptFile
         Ident report
   OutputBlock
     WorkflowOutput samples: Channel<Record>
-      Directive path
-        Closure
-          Param sample
-          ExprStmt
-            Binary >>
-              Property .reads
-                Ident sample
-              InterpStr
-                Text "reads/"
-                Interp
-                  Property .id
-                    Ident sample
-                Text "/"
-      OutputIndex
-        Directive path
-          Str "samples.csv"
-        Directive header
-          Bool true
-        Directive sep
-          Str ","
-      Directive label
-        Str "reads"
+      ExprStmt
+        Call path
+          trailing: Closure
+            Param sample
+            ExprStmt
+              Binary >>
+                Property .reads
+                  Ident sample
+                InterpStr
+                  Text "reads/"
+                  Interp
+                    Property .id
+                      Ident sample
+                  Text "/"
+      ExprStmt
+        Call index
+          trailing: Closure
+            ExprStmt
+              Call path
+                Str "samples.csv"
+            ExprStmt
+              Call header
+                Bool true
+            ExprStmt
+              Call sep
+                Str ","
+      ExprStmt
+        Call label
+          Str "reads"
     WorkflowOutput report: Path

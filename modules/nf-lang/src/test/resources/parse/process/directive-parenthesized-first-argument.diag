@@ -1,0 +1,5 @@
+error[E0100]: Invalid process directive
+ --> parse/process/directive-parenthesized-first-argument.nf:4:5
+  |
+4 |     cpus (2) * task.attempt
+  |     ^^^^^^^^^^^^^^^^^^^^^^^

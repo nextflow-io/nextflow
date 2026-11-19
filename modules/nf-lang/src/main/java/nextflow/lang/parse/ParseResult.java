@@ -16,6 +16,7 @@
 package nextflow.lang.parse;
 
 import java.util.List;
+import java.util.Set;
 import nextflow.lang.ast.Node;
 import nextflow.lang.diag.Diagnostic;
 
@@ -24,12 +25,33 @@ import nextflow.lang.diag.Diagnostic;
  * errors (with Error nodes where the source could not be parsed), and the
  * diagnostics of the lexer and parser, in source order.
  *
+ * @param checks the errors of the checks that Nextflow makes on a
+ *     well-formed tree, such as statements mixed with declarations, which
+ *     are not syntax errors
  * @author Ben Sherman <ben.sherman@seqera.io>
  */
-public record ParseResult<T extends Node>(T root, List<Diagnostic> diagnostics) {
+public record ParseResult<T extends Node>(T root, List<Diagnostic> diagnostics, Set<Diagnostic> checks) {
 
     public ParseResult {
         diagnostics = List.copyOf(diagnostics);
+        checks = Set.copyOf(checks);
+    }
+
+    public ParseResult(T root, List<Diagnostic> diagnostics) {
+        this(root, diagnostics, Set.of());
+    }
+
+    /**
+     * True if there are no syntax errors: every error is a check on a tree
+     * in which nothing was skipped or replaced by an Error node.
+     */
+    public boolean wellFormed() {
+        return diagnostics.stream().noneMatch(d -> d.isError() && !checks.contains(d));
+    }
+
+    /** Whether a diagnostic is a syntax error. */
+    public boolean isSyntaxError(Diagnostic d) {
+        return d.isError() && !checks.contains(d);
     }
 
     public boolean hasErrors() {

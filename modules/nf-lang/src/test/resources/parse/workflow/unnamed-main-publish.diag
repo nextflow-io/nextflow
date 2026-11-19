@@ -1,0 +1,5 @@
+warning[W0102]: Workflow output type should be declared in the output block -- the type annotation in the publish statement is ignored
+ --> parse/workflow/unnamed-main-publish.nf:9:5
+  |
+9 |     samples: Channel<Integer> = samples
+  |     ^^^^^^^

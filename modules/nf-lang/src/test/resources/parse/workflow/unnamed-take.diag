@@ -1,7 +1,5 @@
-error[E0108]: 'take:' is not allowed in the entry workflow
+error[E0108]: Entry workflow cannot have a take section
  --> parse/workflow/unnamed-take.nf:4:5
   |
 4 |     take:
-  |     ^^^^^ expected 'main:', 'publish:', 'onComplete:', or 'onError:'
-  |
-  = hint: declare the params of the entry workflow in a 'params' block
+  |     ^^^^

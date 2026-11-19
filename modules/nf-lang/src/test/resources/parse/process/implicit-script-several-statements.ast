@@ -3,9 +3,6 @@ ScriptFile
     Bool true
   Process P
     Script
-      VarDecl
-        Param x
-        Int 1
       ExprStmt
         InterpStr
           Text "echo "

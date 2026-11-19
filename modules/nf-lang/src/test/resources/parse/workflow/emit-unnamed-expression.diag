@@ -1,7 +1,5 @@
-error[E0100]: every emit must be named when there are several
- --> parse/workflow/emit-unnamed-expression.nf:9:5
+error[E0100]: Every emit must be assigned to a name when there are multiple emits
+ --> parse/workflow/emit-unnamed-expression.nf:8:5
   |
-9 |     x.view()
-  |     ^^^^^^^^ not named
-  |
-  = hint: write 'name = value'
+8 |     x
+  |     ^

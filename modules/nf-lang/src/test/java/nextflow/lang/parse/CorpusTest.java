@@ -215,15 +215,13 @@ class CorpusTest {
         }
 
         @TestFactory
-        Stream<DynamicTest> nodeIdsAreUniqueAndDenseWithoutErrors() {
+        Stream<DynamicTest> nodeIdsAreUniqueAndBelowTheNodeCount() {
             return forEach(false, file -> {
                 var result = parse(file);
                 var ids = new ArrayList<Integer>();
                 Nodes.walk(result.root(), node -> ids.add(node.id()));
                 assertThat(new HashSet<>(ids)).as("unique ids").hasSameSizeAs(ids);
                 assertThat(ids).allMatch(id -> id >= 0 && id < nodeCount(result.root()));
-                if (result.diagnostics().isEmpty())
-                    assertThat(ids).hasSize(nodeCount(result.root()));
             });
         }
 

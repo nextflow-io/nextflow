@@ -1,7 +1,5 @@
-error[E0110]: 'params' block without an entry workflow
+error[E0110]: Params block cannot be defined without an entry workflow
  --> parse/params/without-entry-workflow.nf:3:1
   |
 3 | params {
-  | ^^^^^^
-  |
-  = hint: the entry workflow is the unnamed 'workflow { ... }'
+  | ^^^^^^^^

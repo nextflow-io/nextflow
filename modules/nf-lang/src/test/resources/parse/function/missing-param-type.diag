@@ -1,7 +1,0 @@
-error[E0107]: missing type for parameter 'a'
- --> parse/function/missing-param-type.nf:3:7
-  |
-3 | def f(a, b: Integer) {
-  |       ^ expected ': Type'
-  |
-  = hint: write 'a: Type'

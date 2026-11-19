@@ -66,14 +66,18 @@ public sealed interface Decl extends Node {
     record LegacyParam(int id, Span span, Expr target, Expr value) implements Decl {}
 
     /**
-     * A code snippet: an untyped script of only statements, which is its
-     * entry workflow. It is the only declaration of its script.
+     * A code snippet: the statements of a script without declarations,
+     * which are its entry workflow. Statements mixed with declarations
+     * are an error, and are kept as a snippet at the position of the
+     * first statement.
      */
     record Snippet(int id, Span span, Block body) implements Decl {}
 
     /**
      * {@code input}, {@code stage}, {@code output}, {@code topic},
      * {@code when}, and {@code stub} are null if the section is omitted.
+     * {@code body} is null only for an empty process body, which is an
+     * error.
      */
     record Process(int id, Span span, Name name, List<Directive> directives, Section.Inputs input, Section.Stage stage,
                    Section.Output output, Section.Topic topic, Section.When when, Section.Body body, Section.Stub stub) implements Decl {
@@ -84,7 +88,7 @@ public sealed interface Decl extends Node {
      * {@code agent name { ... }}: directives, typed inputs, one output, and a
      * prompt, which a language model answers (lint-only). {@code input} and
      * {@code output} are null if the section is omitted; {@code prompt} is
-     * empty if it is missing (an error).
+     * null only for an empty agent body, which is an error.
      */
     record Agent(int id, Span span, Name name, List<Directive> directives, Section.Input input, Section.Output output,
                  Section.Prompt prompt) implements Decl {
@@ -115,18 +119,13 @@ public sealed interface Decl extends Node {
         public Output { outputs = List.copyOf(outputs); }
     }
 
-    /** A workflow output of the output block. {@code type} is null if omitted. */
-    record WorkflowOutput(int id, Span span, Name name, TypeRef type, List<OutputDirective> directives) implements Node {
-        public WorkflowOutput { directives = List.copyOf(directives); }
-    }
-
-    /** A directive of a workflow output: a {@link Directive}, or {@code index { ... }}. */
-    sealed interface OutputDirective extends Node permits Directive, OutputIndex {}
-
-    /** {@code index { directives }} in a workflow output. */
-    record OutputIndex(int id, Span span, List<Directive> directives) implements OutputDirective {
-        public OutputIndex { directives = List.copyOf(directives); }
-    }
+    /**
+     * A workflow output of the output block: {@code name: Type { body }}.
+     * {@code type} is null if omitted. The body holds the directives of the
+     * output, such as {@code path 'x'} and {@code index { ... }}, as
+     * statements, which are checked by the analysis.
+     */
+    record WorkflowOutput(int id, Span span, Name name, TypeRef type, Block body) implements Node {}
 
     /**
      * {@code record Name { fields }}. Each field is a {@link Param} with a type
@@ -143,8 +142,8 @@ public sealed interface Decl extends Node {
     record EnumConstant(int id, Span span, Name name) implements Node {}
 
     /**
-     * A declaration that could not be parsed. The skipped text is
-     * {@code source.text(span)}.
+     * A declaration that could not be parsed, or a Groovy {@code import},
+     * which is not supported. The skipped text is {@code source.text(span)}.
      */
     record Error(int id, Span span) implements Decl {}
 }

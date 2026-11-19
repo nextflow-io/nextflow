@@ -1,39 +1,29 @@
-error[E0114]: '_' cannot be used as a name
+error[E0114]: `_` is not allowed as an identifier because it is reserved for future use
  --> parse/stmt/reserved-underscore.nf:3:7
   |
 3 | def f(_: String) {
-  |       ^ reserved name
-  |
-  = hint: Nextflow reserves '_' for future use: use another name, e.g. '_unused'
+  |       ^^^^^^^^^
 
-error[E0114]: '_' cannot be used as a name
+error[E0114]: `_` is not allowed as an identifier because it is reserved for future use
  --> parse/stmt/reserved-underscore.nf:4:9
   |
 4 |     def _ = 1
-  |         ^ reserved name
-  |
-  = hint: Nextflow reserves '_' for future use: use another name, e.g. '_unused'
+  |         ^
 
-error[E0114]: '_' cannot be used as a name
+error[E0114]: `_` is not allowed as an identifier because it is reserved for future use
  --> parse/stmt/reserved-underscore.nf:5:5
   |
 5 |     _ = 2
-  |     ^ reserved name
-  |
-  = hint: Nextflow reserves '_' for future use: use another name, e.g. '_unused'
+  |     ^
 
-error[E0114]: '_' cannot be used as a name
+error[E0114]: `_` is not allowed as an identifier because it is reserved for future use
  --> parse/stmt/reserved-underscore.nf:6:13
   |
 6 |     println(_)
-  |             ^ reserved name
-  |
-  = hint: Nextflow reserves '_' for future use: use another name, e.g. '_unused'
+  |             ^
 
-error[E0114]: '_' cannot be used as a name
+error[E0114]: `_` is not allowed as an identifier because it is reserved for future use
  --> parse/stmt/reserved-underscore.nf:7:16
   |
 7 |     [1].each { _ -> null }
-  |                ^ reserved name
-  |
-  = hint: Nextflow reserves '_' for future use: use another name, e.g. '_unused'
+  |                ^

@@ -1,5 +1,0 @@
-error[E0100]: expected an enum constant, found '}'
- --> parse/enum/empty-enum.nf:4:1
-  |
-4 | }
-  | ^ expected an enum constant

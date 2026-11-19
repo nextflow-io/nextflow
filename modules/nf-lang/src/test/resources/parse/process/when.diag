@@ -1,7 +1,5 @@
-warning[W0100]: the 'when:' section is deprecated
+warning[W0100]: The `when` section is deprecated -- use conditional logic in the calling workflow, or the `process.when` config option to disable a process at runtime
  --> parse/process/when.nf:7:5
   |
 7 |     when:
-  |     ^^^^^ deprecated
-  |
-  = hint: check the condition in the calling workflow, e.g. with 'filter'
+  |     ^^^^

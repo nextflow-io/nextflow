@@ -1,18 +1,14 @@
-error[E0114]: 'static' cannot be used as a name
+error[E0114]: `static` is not allowed as an identifier because it is a Groovy keyword
  --> parse/stmt/groovy-keyword-names.nf:3:7
   |
 3 | def f(static: Integer) {
-  |       ^^^^^^ Groovy keyword
-  |
-  = hint: Nextflow reserves the keywords of Groovy: use another name
+  |       ^^^^^^^^^^^^^^^
 
-error[E0114]: 'class' cannot be used as a name
+error[E0114]: `class` is not allowed as an identifier because it is a Groovy keyword
  --> parse/stmt/groovy-keyword-names.nf:4:9
   |
 4 |     def class = 1
-  |         ^^^^^ Groovy keyword
-  |
-  = hint: Nextflow reserves the keywords of Groovy: use another name
+  |         ^^^^^
 
 error[E0114]: 'int' cannot be used as a name
  --> parse/stmt/groovy-keyword-names.nf:5:16

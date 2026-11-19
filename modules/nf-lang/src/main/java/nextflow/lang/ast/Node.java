@@ -18,7 +18,9 @@ package nextflow.lang.ast;
 import nextflow.lang.source.Span;
 
 /**
- * An immutable AST node, with an id that is unique and dense within its file.
+ * An immutable AST node, with an id that is unique within its file and below
+ * the node count of the file. Ids are mostly dense: a few are unused where the
+ * parser rewrites a statement, e.g. into a directive.
  * Semantic info lives in side tables keyed by id ({@link NodeMap}), not in
  * nodes; do not use nodes as hash keys, since record equality is deep. Optional
  * children are null; lists are never null.
@@ -27,7 +29,7 @@ import nextflow.lang.source.Span;
  */
 public sealed interface Node
     permits ScriptFile, ConfigFile,
-            Decl, Decl.IncludeName, Decl.EnumConstant, Decl.WorkflowOutput, Decl.OutputDirective,
+            Decl, Decl.IncludeName, Decl.EnumConstant, Decl.WorkflowOutput,
             Section, Section.InputDecl, Directive, Param, Block, Stmt.ElseBranch,
             Stmt, Stmt.Catch, Arg, Expr.MapEntry, TypeRef, ConfigStmt {
 

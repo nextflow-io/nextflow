@@ -1,7 +1,5 @@
-error[E0100]: expected a record field, found '}'
- --> parse/record/empty-record.nf:4:1
+error[E0110]: Missing record body
+ --> parse/record/empty-record.nf:3:1
   |
-4 | }
-  | ^ expected a record field
-  |
-  = hint: a record has at least one field
+3 | record Empty {
+  | ^^^^^^^^^^^^^^

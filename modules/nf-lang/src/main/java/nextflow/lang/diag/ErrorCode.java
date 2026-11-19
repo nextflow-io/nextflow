@@ -45,7 +45,6 @@ public enum ErrorCode {
     E0108("unknown section label"),
     E0109("section out of order"),
     E0110("missing required section"),
-    E0111("section label not on its own line"),
     E0112("interpolated string where a plain string is required"),
     E0113("invalid feature flag"),
     E0114("reserved name"),
@@ -53,6 +52,8 @@ public enum ErrorCode {
     E0116("legacy syntax in a typed script"),
     E0117("typed syntax in an untyped script"),
     W0100("deprecated syntax"),
+    W0101("missing type annotation"),
+    W0102("ignored type annotation"),
 
     // structural errors
     E0406("agent with several outputs"),

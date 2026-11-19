@@ -1,15 +1,11 @@
-error[E0100]: statements cannot be mixed with script declarations
+error[E0100]: Statements cannot be mixed with script declarations -- move statements into a process, workflow, or function
  --> parse/untyped/script/snippet-mixed.nf:1:1
   |
 1 | println 'hello'
-  | ^^^^^^^^^^^^^^^ statement
-  |
-  = hint: move it into a workflow, a process, or a function; only a script without declarations can be a code snippet
+  | ^^^^^^^^^^^^^^^
 
-error[E0100]: statements cannot be mixed with script declarations
+error[E0100]: Statements cannot be mixed with script declarations -- move statements into a process, workflow, or function
  --> parse/untyped/script/snippet-mixed.nf:7:1
   |
 7 | x = f()
-  | ^^^^^^^ statement
-  |
-  = hint: move it into a workflow, a process, or a function; only a script without declarations can be a code snippet
+  | ^^^^^^^

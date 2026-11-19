@@ -1,4 +1,4 @@
-ScriptFile
+ScriptFile untyped
   FeatureFlag "nextflow.enable.types"
     Expr.Error
   Function f

@@ -1,5 +1,12 @@
 ScriptFile untyped
-  Decl.Error
+  Snippet
+    ExprStmt
+      Call .onComplete
+        receiver: Ident workflow
+        trailing: Closure
+          ExprStmt
+            Call println
+              Str "done"
   UnnamedWorkflow
     Main
       ExprStmt

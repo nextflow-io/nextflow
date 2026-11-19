@@ -4,4 +4,4 @@ error[E0109]: section 'onComplete:' is out of order
 10 |     onComplete:
    |     ^^^^^^^^^^^
    |
-   = hint: entry workflow sections are 'main:', 'publish:', 'onComplete:', and 'onError:', in that order
+   = hint: workflow sections are 'take:', 'main:', 'emit:', 'publish:', 'onComplete:', and 'onError:', in that order

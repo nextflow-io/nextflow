@@ -1,7 +1,5 @@
-error[E0100]: 'import' declarations are not supported
+error[E0100]: Groovy `import` declarations are not supported -- use fully-qualified name inline instead
  --> parse/script/import.nf:2:1
   |
 2 | import java.nio.file.Paths
-  | ^^^^^^ import
-  |
-  = hint: Groovy imports are not supported; use the fully qualified class name instead
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^

@@ -9,7 +9,5 @@ ScriptFile
           receiver: Ident channel
           Int 1
     Publish
-      Param samples
-        Expr.Error
   OutputBlock
     WorkflowOutput samples

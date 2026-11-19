@@ -1,0 +1,8 @@
+ScriptFile untyped
+  FeatureFlag "nextflow.enable.types"
+    Ident x
+  FeatureFlag "nextflow.enable.dsl"
+    Unary -
+      Int 1
+  UnnamedWorkflow
+    Main

@@ -1,7 +1,0 @@
-error[E0107]: missing type for param 'count'
- --> parse/params/missing-type.nf:4:5
-  |
-4 |     count = 3
-  |     ^^^^^ expected ': Type'
-  |
-  = hint: write 'count: Type'

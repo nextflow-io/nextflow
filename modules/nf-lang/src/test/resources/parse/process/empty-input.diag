@@ -1,5 +1,5 @@
-error[E0100]: expected a process input, found identifier 'script'
+error[E0100]: expected an input, found identifier 'script'
  --> parse/process/empty-input.nf:5:5
   |
 5 |     script:
-  |     ^^^^^^ expected a process input
+  |     ^^^^^^ expected an input

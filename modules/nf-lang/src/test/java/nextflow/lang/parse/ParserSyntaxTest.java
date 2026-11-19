@@ -175,10 +175,15 @@ class ParserSyntaxTest {
             assertThat(assign.targets()).extracting(Expr.Ident::name).containsExactly("a", "b");
         }
 
-        @ParameterizedTest
-        @ValueSource(strings = {"(a) = b", "((a)) = b"})
-        void parenthesizedNameIsNotAMultipleAssignment(String source) {
-            assertThat(errors(script("def f() {\n" + source + "\n}"))).containsExactly(ErrorCode.E0106);
+        @Test
+        void parenthesizedNameIsAnAssignmentTarget() {
+            // as in Nextflow, `(a) = b` assigns a one-element tuple
+            assertThat(errors(script("def f() {\n(a) = b\n}"))).isEmpty();
+        }
+
+        @Test
+        void nestedParenthesesAreNotAnAssignmentTarget() {
+            assertThat(errors(script("def f() {\n((a)) = b\n}"))).containsExactly(ErrorCode.E0106);
         }
 
         @Test
@@ -242,7 +247,8 @@ class ParserSyntaxTest {
             """)
         void onlyAnAssignmentToAParamsPropertyIsALegacyParam(String source, boolean legacy) {
             var root = rawScript(source + "\nworkflow {\n    println(1)\n}\n").root();
-            assertThat(root.decls().get(0)).isInstanceOf(legacy ? Decl.LegacyParam.class : Decl.Error.class);
+            // a statement mixed with declarations is reported and kept as a snippet
+            assertThat(root.decls().get(0)).isInstanceOf(legacy ? Decl.LegacyParam.class : Decl.Snippet.class);
         }
 
         @Test

@@ -20,8 +20,10 @@ ScriptFile
         Ident report
   OutputBlock
     WorkflowOutput samples
-      Directive path
-        Str "."
+      ExprStmt
+        Call path
+          Str "."
     WorkflowOutput report
-      Directive path
-        Str "."
+      ExprStmt
+        Call path
+          Str "."

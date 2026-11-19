@@ -1,23 +1,17 @@
-error[E0117]: typed input in an untyped process
+error[E0117]: Typed input declaration is not allowed in legacy process -- set `nextflow.enable.types = true` to use typed processes in this script
  --> parse/untyped/process/typed-input.nf:3:5
   |
 3 |     id: String
-  |     ^^^^^^^^^^ typed input
-  |
-  = hint: enable static typing with 'nextflow.enable.types = true' at the top of the script, or write a qualifier, e.g. 'val x' or 'path x'
+  |     ^^^^^^^^^^
 
-error[E0117]: typed input in an untyped process
+error[E0117]: Typed input declaration is not allowed in legacy process -- set `nextflow.enable.types = true` to use typed processes in this script
  --> parse/untyped/process/typed-input.nf:4:5
   |
 4 |     record(meta: Map, reads: Path)
-  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ typed input
-  |
-  = hint: enable static typing with 'nextflow.enable.types = true' at the top of the script, or write a qualifier, e.g. 'val x' or 'path x'
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-error[E0117]: typed output in an untyped process
+error[E0117]: Typed output declaration is not allowed in legacy process -- set `nextflow.enable.types = true` to use typed processes in this script
  --> parse/untyped/process/typed-input.nf:8:5
   |
 8 |     out: Path = file('out.txt')
-  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^ typed output
-  |
-  = hint: enable static typing with 'nextflow.enable.types = true' at the top of the script, or write a qualifier, e.g. 'val x' or "path '*.txt', emit: txt"
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^

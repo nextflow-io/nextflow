@@ -73,10 +73,11 @@ public sealed interface Expr extends Arg {
     record MapEntry(int id, Span span, Expr key, Expr value) implements Node {}
 
     /**
-     * {@code { a, b: T -> body }}. No params means no {@code ->} (there is no
-     * implicit {@code it}).
+     * {@code { a, b: T -> body }}. {@code arrow} is true if the params are
+     * declared with {@code ->}: {@code { -> x }} takes no argument, while
+     * {@code { x }} has the implicit param {@code it} in an untyped script.
      */
-    record Closure(int id, Span span, List<Param> params, Block body) implements Expr {
+    record Closure(int id, Span span, List<Param> params, boolean arrow, Block body) implements Expr {
         public Closure { params = List.copyOf(params); }
     }
 

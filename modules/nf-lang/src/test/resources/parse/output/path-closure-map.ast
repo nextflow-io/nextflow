@@ -18,18 +18,19 @@ ScriptFile
         Ident samples
   OutputBlock
     WorkflowOutput samples
-      Directive path
-        Closure
-          Param sample
-          ExprStmt
-            Map
-              MapEntry
-                Paren
-                  Property .reads
-                    Ident sample
-                InterpStr
-                  Text "reads/"
-                  Interp
-                    Property .id
+      ExprStmt
+        Call path
+          trailing: Closure
+            Param sample
+            ExprStmt
+              Map
+                MapEntry
+                  Paren
+                    Property .reads
                       Ident sample
-                  Text "/"
+                  InterpStr
+                    Text "reads/"
+                    Interp
+                      Property .id
+                        Ident sample
+                    Text "/"

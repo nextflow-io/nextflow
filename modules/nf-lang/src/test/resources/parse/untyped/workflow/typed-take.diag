@@ -1,15 +1,11 @@
-error[E0117]: typed input in an untyped workflow
+error[E0117]: Typed input is not allowed in legacy workflow -- set `nextflow.enable.types = true` to use typed workflows in this script
  --> parse/untyped/workflow/typed-take.nf:3:5
   |
 3 |     reads: Channel<Path>
-  |     ^^^^^^^^^^^^^^^^^^^^ typed input
-  |
-  = hint: enable static typing with 'nextflow.enable.types = true' at the top of the script, or write the name alone
+  |     ^^^^^^^^^^^^^^^^^^^^
 
-error[E0117]: typed emit in an untyped workflow
+error[E0117]: Typed output is not allowed in legacy workflow -- set `nextflow.enable.types = true` to use typed workflows in this script
  --> parse/untyped/workflow/typed-take.nf:9:5
   |
 9 |     counts: Value<Integer> = counts
-  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ typed emit
-  |
-  = hint: enable static typing with 'nextflow.enable.types = true' at the top of the script, or write 'name = value'
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

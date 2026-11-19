@@ -28,6 +28,7 @@ import nextflow.lang.ast.Expr;
 import nextflow.lang.ast.Node;
 import nextflow.lang.ast.Nodes;
 import nextflow.lang.ast.ScriptFile;
+import nextflow.lang.ast.Section;
 import nextflow.lang.ast.Stmt;
 import nextflow.lang.ast.TypeRef;
 import nextflow.lang.diag.Diagnostic;
@@ -86,7 +87,7 @@ class ParserTest {
 
         @Test
         void eachCategoryHasAnErrorNode() {
-            assertThat(nodes(script("x = 1\ndef f() {\n}").root())).hasAtLeastOneElementOfType(Decl.Error.class);
+            assertThat(nodes(script("def f() {\n}\n} x").root())).hasAtLeastOneElementOfType(Decl.Error.class);
             assertThat(nodes(script("def f() {\n    1 2\n}").root())).hasAtLeastOneElementOfType(Stmt.Error.class);
             assertThat(nodes(script("def f() {\n    x = )\n}").root())).hasAtLeastOneElementOfType(Expr.Error.class);
             assertThat(nodes(script("def f(x: 1) {\n}").root())).hasAtLeastOneElementOfType(TypeRef.Error.class);
@@ -260,10 +261,12 @@ class ParserTest {
         }
 
         @Test
-        void modeIsFixedBeforeTheFirstDeclaration() {
-            var result = rawScript("def f() {\n}\n" + FLAG);
-            assertThat(errors(result)).containsExactly(ErrorCode.E0113);
-            assertThat(result.root().typed()).isFalse();
+        void flagAppliesToTheDeclarationsAfterIt() {
+            // as in Nextflow, a later flag makes the script typed, but not the declarations before it
+            var result = rawScript("process P {\n  input:\n  val x\n  script:\n  ''\n}\n" + FLAG + "\n");
+            assertThat(result.diagnostics()).isEmpty();
+            assertThat(result.root().typed()).isTrue();
+            assertThat(find(result.root(), Decl.Process.class).input()).isInstanceOf(Section.LegacyInput.class);
         }
 
         @Test
@@ -277,41 +280,27 @@ class ParserTest {
             assertThat(flag.name().text()).isEqualTo("nextflow.enable.types");
         }
 
+        // the names and the types of the values are checked by the analysis, as in Nextflow
         @ParameterizedTest
         @ValueSource(strings = {"nextflow.enable.dsl = 2", "nextflow.enable.strict = true", "nextflow.enable.moduleBinaries = false",
-            "nextflow.enable.configProcessNamesValidation = false", "nextflow.preview.recursion = true"})
-        void flagsOfNextflowAreAccepted(String flag) {
+            "nextflow.enable.configProcessNamesValidation = false", "nextflow.preview.recursion = true", "nextflow.enable.nosuch = true",
+            "nextflow.enable.dsl = '2'", "nextflow.enable.types = 'true'", "nextflow.enable.strict = true\nnextflow.enable.strict = false"})
+        void flagsWithLiteralValuesAreAccepted(String flag) {
             assertThat(script(flag).diagnostics()).isEmpty();
         }
 
+        @ParameterizedTest
+        @ValueSource(strings = {"nextflow.enable.types = x", "nextflow.enable.dsl = -1", "nextflow.enable.types = [true]"})
+        void valueMustBeALiteral(String flag) {
+            var result = rawScript(flag);
+            assertThat(errors(result)).containsExactly(ErrorCode.E0113);
+            assertThat(result.diagnostics().get(0).message()).isEqualTo("Feature flag value must be a literal value (number, string, true/false)");
+            assertThat(result.wellFormed()).isTrue();
+        }
+
         @Test
-        void flagsMayPrecedeTheTypesFlag() {
-            assertThat(rawScript("nextflow.enable.strict = true\n" + FLAG).diagnostics()).isEmpty();
-        }
-
-        @ParameterizedTest
-        @ValueSource(strings = {"nextflow.enable.types.x = true", "nextflow.enable.nosuch = true", "nextflow.preview.output = true"})
-        void unknownFlagsAreErrors(String flag) {
-            assertThat(errors(script(flag))).containsExactly(ErrorCode.E0113);
-        }
-
-        @ParameterizedTest
-        @ValueSource(strings = {"nextflow.enable.dsl = 1", "nextflow.enable.dsl = '2'", "nextflow.enable.strict = 'true'",
-            "nextflow.preview.recursion = 1"})
-        void valueMustHaveTheFlagsType(String flag) {
-            assertThat(errors(script(flag))).containsExactly(ErrorCode.E0113);
-        }
-
-        @ParameterizedTest
-        @ValueSource(strings = {"nextflow.enable.types = 'true'", "nextflow.enable.types = x"})
-        void otherValuesAreUnsupported(String flag) {
-            assertThat(errors(rawScript(flag))).containsExactly(ErrorCode.E0113);
-        }
-
-        @ParameterizedTest
-        @ValueSource(strings = {FLAG, "nextflow.enable.strict = true\nnextflow.enable.strict = false"})
-        void flagCannotBeRepeated(String flags) {
-            assertThat(errors(script(flags))).containsExactly(ErrorCode.E0113);
+        void onlyTrueEnablesTypes() {
+            assertThat(rawScript("nextflow.enable.types = 'true'").root().typed()).isFalse();
         }
     }
 

@@ -4,4 +4,4 @@ error[E0109]: section 'take:' is out of order
 7 |     take:
   |     ^^^^^
   |
-  = hint: workflow sections are 'take:', 'main:', and 'emit:', in that order
+  = hint: workflow sections are 'take:', 'main:', 'emit:', 'publish:', 'onComplete:', and 'onError:', in that order

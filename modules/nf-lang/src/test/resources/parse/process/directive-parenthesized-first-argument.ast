@@ -2,12 +2,6 @@ ScriptFile
   FeatureFlag "nextflow.enable.types"
     Bool true
   Process P
-    Directive cpus
-      Binary *
-        Paren
-          Int 2
-        Property .attempt
-          Ident task
     Directive tag
       Binary +
         Paren

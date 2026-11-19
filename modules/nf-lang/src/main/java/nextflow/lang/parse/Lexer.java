@@ -560,14 +560,13 @@ public final class Lexer {
     /**
      * Whether a value can start here, so that a '/' starts a slashy string and
      * a '.' before a digit starts a number: only where a value cannot end, so
-     * not after a name, literal, or closing bracket. A newline is skipped, so
-     * that a line starting with '/' continues the expression before it.
+     * not after a name, literal, or closing bracket. As in Nextflow, a value
+     * can start after a newline, so a line that starts with '/' starts a
+     * slashy string.
      */
     private boolean valueAllowed() {
         var i = count - 1;
-        if (i >= 0 && kinds[i] == NL)
-            i--;
-        if (i < 0)
+        if (i < 0 || kinds[i] == NL)
             return true;
         return switch (kinds[i]) {
             case IDENT, INTEGER, FLOAT, STRING, STRING_END, NULL, TRUE, FALSE, RPAREN, RBRACKET, RBRACE -> false;

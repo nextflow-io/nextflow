@@ -1,7 +1,0 @@
-error[E0113]: unknown feature flag 'nextflow.preview.output'
- --> parse/script/feature-flag-unknown.nf:2:1
-  |
-2 | nextflow.preview.output = true
-  | ^^^^^^^^^^^^^^^^^^^^^^^
-  |
-  = hint: the feature flags are 'nextflow.enable.types', 'nextflow.enable.dsl', 'nextflow.enable.configProcessNamesValidation', 'nextflow.enable.moduleBinaries', 'nextflow.enable.strict', 'nextflow.preview.recursion'

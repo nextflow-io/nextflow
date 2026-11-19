@@ -20,6 +20,7 @@ import static nextflow.lang.parse.TokenKind.*;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import nextflow.lang.ast.Arg;
 import nextflow.lang.ast.AstDump;
@@ -56,8 +57,6 @@ public final class Parser {
     private static final String[] WORKFLOW_LABELS = {"take", "main", "emit", "publish", "onComplete", "onError"};
     private static final String[] AGENT_LABELS = {"input", "output", "prompt"};
     private static final String TYPES_FLAG = "nextflow.enable.types";
-    private static final String ENABLE_TYPES_HINT = "enable static typing with 'nextflow.enable.types = true' at the top of the script";
-    private static final String UNTYPED_HINT = "remove 'nextflow.enable.types = true' to make the script untyped";
     private static final String ENTRY_SECTIONS = "'main:', 'publish:', 'onComplete:', and 'onError:'";
 
     private final SourceFile source;
@@ -72,19 +71,21 @@ public final class Parser {
     private int prevEnd;
     private int nextId;
     private int lastErrorOffset = -1;
+    /** The number of syntax errors: errors other than the checks of a well-formed tree. */
+    private int syntaxErrors;
+    /** The depth of nested statements and expressions, which is limited. */
+    private int nesting;
+    private boolean tooDeep;
     /**
-     * Whether the script is typed ({@code nextflow.enable.types = true}),
-     * fixed before its first declaration other than a feature flag. False in
-     * config files, whose closures have only the Groovy-style forms.
+     * Whether static typing is enabled ({@code nextflow.enable.types = true})
+     * by a feature flag before the current declaration, as in Nextflow.
+     * False in config files.
      */
-    private boolean typed = true;
+    private boolean typed;
     /** True in a config file, whose closures have only the Groovy-style types of Nextflow's config grammar. */
     private boolean config;
-    /**
-     * True in the output block and a {@code topic:} section, where {@code >>}
-     * is the operator of a publish or topic statement.
-     */
     private final List<Diagnostic> diagnostics = new ArrayList<>();
+    private final List<Diagnostic> checks = new ArrayList<>();
 
     private Parser(Tokens tokens) {
         this.source = tokens.source();
@@ -97,9 +98,14 @@ public final class Parser {
     }
 
     public static ParseResult<ScriptFile> parseScript(SourceFile source) {
-        var parser = new Parser(Lexer.lex(source, true));
+        return parseScript(Lexer.lex(source, true));
+    }
+
+    /** Parse a script from its tokens, as produced by {@link Lexer#lex}. */
+    public static ParseResult<ScriptFile> parseScript(Tokens tokens) {
+        var parser = new Parser(tokens);
         var root = parser.script();
-        return new ParseResult<>(root, parser.allDiagnostics());
+        return parser.result(root);
     }
 
     public static ParseResult<ConfigFile> parseConfig(SourceFile source) {
@@ -110,7 +116,7 @@ public final class Parser {
     public static ParseResult<ConfigFile> parseConfig(Tokens tokens) {
         var parser = new Parser(tokens);
         var root = parser.configFile();
-        return new ParseResult<>(root, parser.allDiagnostics());
+        return parser.result(root);
     }
 
     /** Parse a single expression that makes up the whole source. */
@@ -122,6 +128,10 @@ public final class Parser {
         if (parser.cur() != EOF)
             parser.unexpected("end of expression", null);
         return new ParseResult<>(expr, parser.allDiagnostics());
+    }
+
+    private <T extends Node> ParseResult<T> result(T root) {
+        return new ParseResult<>(root, allDiagnostics(), new HashSet<>(checks));
     }
 
     private List<Diagnostic> allDiagnostics() {
@@ -138,69 +148,84 @@ public final class Parser {
     private ScriptFile script() {
         var items = new ArrayList<Node>();
         skipNls();
-        // the mode is fixed by the feature flags before the first other declaration or statement
-        var modeFixed = false;
-        var typesFlag = false;
-        // flags are checked as they come; the other checks below run only if needed
-        List<String> flags = null;
-        var afterDecl = false;
+        // as in Nextflow, a feature flag applies to the declarations after it
+        typed = false;
         var hasStmts = false;
-        var hasLegacyParams = false;
+        var seenParams = false;
+        var seenLegacy = false;
+        var seenOutput = false;
+        var seenEntry = false;
+        Decl.Params params = null;
+        Decl.Output output = null;
         while (cur() != EOF) {
             Node item;
             if (atWord("nextflow") && peek(1) == DOT) {
                 var flag = featureFlag();
-                if (flags == null)
-                    flags = new ArrayList<>(2);
-                checkFeatureFlag(flag, flags, afterDecl);
-                typesFlag |= !modeFixed && enablesTypes(flag);
+                typed |= enablesTypes(flag);
                 item = flag;
             }
+            else if (atTopLevelStatement()) {
+                item = topLevelStatement();
+                if (!(item instanceof Decl.LegacyParam))
+                    hasStmts = true;
+            }
             else {
-                if (!modeFixed) {
-                    typed = typesFlag;
-                    modeFixed = true;
-                }
-                if (atTopLevelStatement()) {
-                    item = topLevelStatement();
-                    if (item instanceof Decl.LegacyParam)
-                        hasLegacyParams = afterDecl = true;
-                    else
-                        hasStmts = true;
-                }
-                else {
-                    item = declaration();
-                    afterDecl |= !(item instanceof Decl.Error);
-                }
+                item = declaration();
+            }
+            // the checks of Nextflow on the order of declarations
+            // TODO(java21): pattern switch
+            if (item instanceof Decl.Params d) {
+                if (seenParams)
+                    check(ErrorCode.E0110, d.span(), "Params block defined more than once");
+                if (seenLegacy)
+                    check(ErrorCode.E0110, d.span(), "Params block cannot be mixed with legacy parameter declarations");
+                seenParams = true;
+                params = d;
+            }
+            else if (item instanceof Decl.LegacyParam d) {
+                if (typed)
+                    check(ErrorCode.E0116, d.span(), "Legacy parameter is not allowed with `nextflow.enable.types = true` -- use the `params` block instead");
+                else if (seenParams)
+                    check(ErrorCode.E0110, d.span(), "Legacy parameter declarations cannot be mixed with the params block");
+                seenLegacy = true;
+            }
+            else if (item instanceof Decl.Output d) {
+                if (seenOutput)
+                    check(ErrorCode.E0110, d.span(), "Output block defined more than once");
+                seenOutput = true;
+                output = d;
+            }
+            else if (item instanceof Decl.UnnamedWorkflow d) {
+                if (seenEntry)
+                    check(ErrorCode.E0110, d.span(), "Entry workflow defined more than once");
+                seenEntry = true;
             }
             items.add(item);
             if (cur() == EOF)
                 break;
             // an Error declaration already ends at the next declaration
             if (!atSep() && !(item instanceof Decl.Error)) {
-                expectedSep("declaration");
+                expectedSep(item instanceof Stmt ? "statement" : "declaration");
                 if (!atDeclStart())
                     items.add(syncDecl(start()));
             }
             skipSeps();
         }
-        if (!modeFixed)
-            typed = typesFlag;
+        if (!seenEntry && params != null)
+            check(ErrorCode.E0110, params.span(), "Params block cannot be defined without an entry workflow");
+        if (!seenEntry && output != null)
+            check(ErrorCode.E0110, output.span(), "Output block cannot be defined without an entry workflow");
         var decls = hasStmts ? topLevel(items) : asDecls(items);
-        var hasParamsBlock = checkEntryDecls(decls);
-        if (hasLegacyParams)
-            checkLegacyParams(decls, hasParamsBlock);
-        var id = id();
-        return new ScriptFile(id, new Span(0, text.length()), source, tokens.shebang(), decls, tokens.comments(), nextId, typed);
+        var anyTyped = typed;
+        return new ScriptFile(id(), new Span(0, text.length()), source, tokens.shebang(), decls, tokens.comments(), nextId, anyTyped);
     }
 
     /**
-     * Whether a feature flag enables static typing: a
-     * {@code nextflow.enable.types} flag whose value is not {@code false}
-     * (a malformed value counts as enabled, to avoid a cascade).
+     * Whether a feature flag enables static typing:
+     * {@code nextflow.enable.types = true}.
      */
-    private static boolean enablesTypes(Decl.FeatureFlag flag) {
-        return flag.name().text().equals(TYPES_FLAG) && !(flag.value() instanceof Expr.BoolLit b && !b.value());
+    static boolean enablesTypes(Decl.FeatureFlag flag) {
+        return flag.name().text().equals(TYPES_FLAG) && flag.value() instanceof Expr.BoolLit b && b.value();
     }
 
     /**
@@ -209,7 +234,7 @@ public final class Parser {
      */
     private boolean atTopLevelStatement() {
         return switch (cur()) {
-            case INCLUDE, PROCESS, ENUM, LBRACE -> false;
+            case INCLUDE, PROCESS, ENUM -> false;
             // `def f(...)` and `def T f(...)` are functions, `def x = 1` and `def T x = 1` statements
             case DEF -> peek(1) == LPAREN || peek(1).isName() && switch (peek(2)) {
                 case ASSIGN, COLON, NL, SEMI, EOF -> true;
@@ -219,8 +244,10 @@ public final class Parser {
             case IDENT -> {
                 if (atWord("nextflow") && peek(1) == DOT)
                     yield false;
-                if (atWord("workflow") || atWord("record"))
+                if (atWord("workflow"))
                     yield peek(1) == DOT;
+                if (atWord("record"))
+                    yield !peek(1).isName();
                 if (atWord("params") || atWord("output"))
                     yield peek(1) != LBRACE;
                 if (atWord("agent") && peek(1).isName())
@@ -248,17 +275,18 @@ public final class Parser {
             && (p.receiver() instanceof Expr.Ident i && i.name().equals("params") || isParamsPath(p.receiver()));
     }
 
-    /**
-     * The declarations of a script. A script of only statements is a code
-     * snippet; statements mixed with declarations (a feature flag included)
-     * are errors, as in Nextflow.
-     */
     @SuppressWarnings("unchecked")
     private static List<Decl> asDecls(List<Node> items) {
         // without statements, every item is a declaration
         return (List<Decl>) (List<?>) items;
     }
 
+    /**
+     * The declarations of a script with statements. The statements are a
+     * code snippet, at the position of the first statement. Statements
+     * mixed with declarations (a feature flag included) are an error, as in
+     * Nextflow.
+     */
     private List<Decl> topLevel(List<Node> items) {
         var hasDecls = false;
         var stmts = new ArrayList<Stmt>();
@@ -268,30 +296,20 @@ public final class Parser {
             else
                 hasDecls |= !(item instanceof Decl.Error);
         }
-        var decls = new ArrayList<Decl>();
-        if (!hasDecls) {
-            var span = new Span(stmts.get(0).span().start(), stmts.get(stmts.size() - 1).span().end());
-            var snippet = new Decl.Snippet(id(), span, new Block(id(), span, stmts));
-            for (var item : items) {
-                if (item == stmts.get(0))
-                    decls.add(snippet);
-                else if (item instanceof Decl decl)
-                    decls.add(decl);
-            }
-            return decls;
-        }
-        var hint = typed
-            ? "move it into the 'main:' section of a workflow, a process, or a function"
-            : "move it into a workflow, a process, or a function; only a script without declarations can be a code snippet";
-        for (var item : items) {
-            if (item instanceof Stmt stmt) {
+        if (hasDecls) {
+            for (var stmt : stmts) {
                 if (!misspelledDeclaration(stmt))
-                    error(ErrorCode.E0100, stmt.span(), "statements cannot be mixed with script declarations", "statement", hint);
-                decls.add(new Decl.Error(id(), stmt.span()));
+                    check(ErrorCode.E0100, stmt.span(), "Statements cannot be mixed with script declarations -- move statements into a process, workflow, or function");
             }
-            else {
-                decls.add((Decl) item);
-            }
+        }
+        var span = new Span(stmts.get(0).span().start(), stmts.get(stmts.size() - 1).span().end());
+        var snippet = new Decl.Snippet(id(), span, new Block(id(), span, stmts));
+        var decls = new ArrayList<Decl>();
+        for (var item : items) {
+            if (item == stmts.get(0))
+                decls.add(snippet);
+            else if (item instanceof Decl decl)
+                decls.add(decl);
         }
         return decls;
     }
@@ -309,26 +327,9 @@ public final class Parser {
         var keyword = Suggestions.closest(c.name().text(), DECLARATION_KEYWORDS);
         if (keyword == null)
             return false;
-        error(ErrorCode.E0100, c.name().span(), "expected a declaration, found identifier '" + c.name().text() + "'",
-            "expected a declaration", Suggestions.hint(keyword));
+        check(Diagnostic.error(ErrorCode.E0100, "expected a declaration, found identifier '" + c.name().text() + "'", source, c.name().span(),
+            "expected a declaration").withHint(Suggestions.hint(keyword)));
         return true;
-    }
-
-    /**
-     * Legacy params belong to untyped scripts, and cannot be mixed with the
-     * params block.
-     */
-    private void checkLegacyParams(List<Decl> decls, boolean hasParamsBlock) {
-        for (var decl : decls) {
-            if (!(decl instanceof Decl.LegacyParam param))
-                continue;
-            if (typed)
-                error(ErrorCode.E0116, param.span(), "legacy param declaration in a typed script", "legacy param",
-                    "declare the param in the 'params' block, e.g. 'params { input: String }'; or " + UNTYPED_HINT);
-            else if (hasParamsBlock)
-                error(ErrorCode.E0110, param.span(), "legacy params cannot be mixed with the 'params' block", null,
-                    "declare every param in the 'params' block");
-        }
     }
 
     private Decl declaration() {
@@ -362,9 +363,11 @@ public final class Parser {
         }
         var start = start();
         if (atWord("import") && atLineStart()) {
-            errorAtCur(ErrorCode.E0100, "'import' declarations are not supported", "import",
-                "Groovy imports are not supported; use the fully qualified class name instead");
-            return syncDecl(start);
+            advance();
+            syncStmt();
+            var span = spanFrom(start);
+            check(ErrorCode.E0100, span, "Groovy `import` declarations are not supported -- use fully-qualified name inline instead");
+            return new Decl.Error(id(), span);
         }
         var hint = "a declaration starts with 'include', 'def', 'process', 'workflow', 'agent', 'record', 'enum', 'params', or 'output'";
         errorAtCur(ErrorCode.E0100, "expected a declaration, found " + describeCur(), "expected a declaration", hint);
@@ -400,8 +403,9 @@ public final class Parser {
     }
 
     /**
-     * {@code nextflow.enable.types = true}. The name and value are checked by
-     * {@link #checkFeatureFlags}.
+     * {@code nextflow.enable.types = true}. The value must be a literal, as
+     * in Nextflow; the name and the type of the value are checked by the
+     * analysis.
      */
     private Decl.FeatureFlag featureFlag() {
         var start = start();
@@ -439,88 +443,11 @@ public final class Parser {
         else {
             value = new Expr.Error(id(), Span.at(errorOffset()));
         }
-        return new Decl.FeatureFlag(id(), spanFrom(start), name, value);
-    }
-
-    /**
-     * The feature flags of Nextflow: {@code dsl}, which must be {@code 2},
-     * static typing, which makes the script typed, and Boolean flags that nf
-     * accepts and ignores (or rejects at run time, see {@code Unsupported}).
-     */
-    private static final List<String> BOOLEAN_FLAGS = List.of("nextflow.enable.configProcessNamesValidation",
-        "nextflow.enable.moduleBinaries", "nextflow.enable.strict", "nextflow.preview.recursion");
-    private static final String DSL_FLAG = "nextflow.enable.dsl";
-
-    /**
-     * Feature flags come before any other declaration, each at most once.
-     * Without {@code nextflow.enable.types = true}, the script is untyped.
-     */
-    private void checkFeatureFlag(Decl.FeatureFlag flag, List<String> seen, boolean afterDecl) {
-        if (flag.name().isMissing() || flag.value() instanceof Expr.Error)
-            return;
-        var name = flag.name().text();
-        var value = flag.value();
-        if (name.equals(DSL_FLAG)) {
-            if (!(value instanceof Expr.IntLit n && n.value() == 2)) {
-                error(ErrorCode.E0113, value.span(), "unsupported value for feature flag '" + DSL_FLAG + "'",
-                    "expected '2'", "remove the flag: DSL2 is the only syntax");
-                return;
-            }
-        }
-        else if (name.equals(TYPES_FLAG) || BOOLEAN_FLAGS.contains(name)) {
-            if (!(value instanceof Expr.BoolLit)) {
-                error(ErrorCode.E0113, value.span(), "feature flag '" + name + "' takes 'true' or 'false'",
-                    "expected 'true' or 'false'", null);
-                return;
-            }
-        }
-        else {
-            error(ErrorCode.E0113, flag.name().span(), "unknown feature flag '" + name + "'", null,
-                "the feature flags are '" + TYPES_FLAG + "', '" + DSL_FLAG + "', '" + String.join("', '", BOOLEAN_FLAGS) + "'");
-            return;
-        }
-        if (seen.contains(name)) {
-            error(ErrorCode.E0113, flag.span(), "duplicate feature flag '" + name + "'", null, "remove it");
-        }
-        else if (afterDecl) {
-            error(ErrorCode.E0113, flag.span(), "feature flag after a declaration", null,
-                "move it to the top of the script, before any other declaration");
-        }
-        seen.add(name);
-    }
-
-    /**
-     * The params block, entry workflow, and output block go together: the
-     * params block and the output block need an entry workflow, the output
-     * block needs a {@code publish:} section, and the reverse. Returns
-     * whether there is a params block.
-     */
-    private boolean checkEntryDecls(List<Decl> decls) {
-        Decl.Params params = null;
-        Decl.UnnamedWorkflow entry = null;
-        Decl.Output output = null;
-        for (var decl : decls) {
-            if (decl instanceof Decl.Params d && params == null)
-                params = d;
-            else if (decl instanceof Decl.UnnamedWorkflow d && entry == null)
-                entry = d;
-            else if (decl instanceof Decl.Output d && output == null)
-                output = d;
-        }
-        var hint = "the entry workflow is the unnamed 'workflow { ... }'";
-        if (params != null && entry == null)
-            error(ErrorCode.E0110, params.span().prefix("params"), "'params' block without an entry workflow", null, hint);
-        if (output != null && entry == null)
-            error(ErrorCode.E0110, output.span().prefix("output"), "output block without an entry workflow", null, hint);
-        if (entry == null)
-            return params != null;
-        if (output != null && entry.publish() == null)
-            error(ErrorCode.E0110, output.span().prefix("output"), "output block without a 'publish:' section", null,
-                "assign the workflow outputs in the 'publish:' section of the entry workflow");
-        if (output == null && entry.publish() != null)
-            error(ErrorCode.E0110, entry.publish().span().prefix("publish:"), "'publish:' section without an output block", null,
-                "declare each workflow output in an 'output { ... }' block");
-        return params != null;
+        var result = new Decl.FeatureFlag(id(), spanFrom(start), name, value);
+        if (!(value instanceof Expr.Error || value instanceof Expr.IntLit || value instanceof Expr.FloatLit
+            || value instanceof Expr.StrLit || value instanceof Expr.BoolLit || value instanceof Expr.NullLit))
+            check(ErrorCode.E0113, result.span(), "Feature flag value must be a literal value (number, string, true/false)");
+        return result;
     }
 
     private Decl.Include include() {
@@ -561,10 +488,8 @@ public final class Parser {
         var start = start();
         var def = accept(DEF);
         TypeRef returnType = null;
-        if (!def || atLegacyTypeAfterDef()) {
+        if (!def || atLegacyTypeAfterDef())
             returnType = legacyType();
-            legacyTypeInTypedScript(returnType, "write the return type after the parameters, e.g. 'def f(x: Integer) -> String'");
-        }
         var name = expectName("a function name");
         var params = new ArrayList<Param>();
         var open = pos;
@@ -579,36 +504,33 @@ public final class Parser {
         if (returnType == null && accept(ARROW))
             returnType = type(TypeUse.ANNOTATION);
         var body = block();
-        return new Decl.Function(id(), spanFrom(start), name, params, returnType, body);
+        var result = new Decl.Function(id(), spanFrom(start), name, params, returnType, body);
+        declaredName(name, result.span());
+        return result;
     }
 
     /**
      * A function parameter: {@code name [: Type] [= value]}, or the
      * Groovy-style {@code [def] [Type] name [= value]}. {@code def} is
-     * dropped. The params of an untyped script may omit their types.
+     * dropped.
      */
     private Param functionParam() {
         var start = start();
         var def = accept(DEF);
         TypeRef type = null;
-        if (atLegacyTypeAfterDef()) {
+        if (atLegacyTypeAfterDef())
             type = legacyType();
-            legacyTypeInTypedScript(type, "write the type after the name, e.g. 'x: String'");
-        }
-        else if (!def) {
-            return param(typed, true, "parameter");
-        }
+        else if (!def)
+            return param(true, "parameter");
         var name = expectName("a parameter name");
-        if (type == null && typed && !name.isMissing()) {
-            error(ErrorCode.E0107, name.span(), "missing type for parameter '" + name.text() + "'",
-                "expected ': Type'", "write '" + name.text() + ": Type'");
-        }
         Expr value = null;
         if (accept(ASSIGN)) {
             skipNls();
             value = expr();
         }
-        return new Param(id(), spanFrom(start), name, type, value);
+        var result = new Param(id(), spanFrom(start), name, type, value);
+        declaredName(name, result.span());
+        return result;
     }
 
     private Decl.RecordType recordType() {
@@ -619,18 +541,23 @@ public final class Parser {
         var open = pos;
         if (expectOpenBrace()) {
             skipNls();
-            if (cur() == RBRACE)
-                unexpected("a record field", "a record has at least one field");
             while (cur() != RBRACE && cur() != EOF) {
-                fields.add(param(true, false, "field"));
+                var field = param(false, "field");
+                if (field.type() == null && !field.name().isMissing())
+                    check(ErrorCode.E0107, field.span(), "Missing field type");
+                fields.add(field);
                 if (!endOfItem())
                     break;
             }
             expectClose(RBRACE, open);
         }
-        return new Decl.RecordType(id(), spanFrom(start), name, fields);
+        var result = new Decl.RecordType(id(), spanFrom(start), name, fields);
+        if (fields.isEmpty())
+            check(ErrorCode.E0110, result.span(), "Missing record body");
+        return result;
     }
 
+    /** {@code enum Name { A, B, C }}, possibly empty, with an optional trailing comma. */
     private Decl.EnumType enumType() {
         var start = start();
         advance();
@@ -639,21 +566,18 @@ public final class Parser {
         var open = pos;
         if (expectOpenBrace()) {
             skipNls();
-            if (cur() != IDENT)
-                unexpected("an enum constant", null);
-            while (cur() == IDENT) {
+            while (cur().isName()) {
                 var span = curSpan();
                 advance();
                 constants.add(new Decl.EnumConstant(id(), span, new Name(span, text(span))));
+                skipNls();
                 if (accept(COMMA)) {
                     skipNls();
                     continue;
                 }
-                skipNls();
-                if (cur() == IDENT)
+                if (cur().isName())
                     unexpected("',' or '}'", "separate enum constants with ','");
-                else
-                    break;
+                break;
             }
             expectClose(RBRACE, open);
         }
@@ -666,7 +590,8 @@ public final class Parser {
      * A named workflow, or the unnamed entry workflow, which has
      * {@code main:}, {@code publish:}, {@code onComplete:}, and
      * {@code onError:} sections instead of {@code take:}, {@code main:}, and
-     * {@code emit:}.
+     * {@code emit:}. A misplaced section is reported and dropped, as are
+     * the invalid lines of a section.
      */
     private Decl workflow() {
         var start = start();
@@ -679,9 +604,12 @@ public final class Parser {
         Section.Publish publish = null;
         Section.OnComplete onComplete = null;
         Section.OnError onError = null;
+        var empty = false;
         var open = pos;
-        if (expectOpenBrace()) {
+        var opened = expectOpenBrace();
+        if (opened) {
             skipNls();
+            empty = cur() == RBRACE;
             // A body of only statements is an implicit 'main:' section.
             var implicitMain = false;
             if (cur() != RBRACE && cur() != EOF && !atLabelLike()) {
@@ -707,6 +635,7 @@ public final class Parser {
                 }
                 var labelStart = start();
                 var label = word();
+                var labelSpan = curSpan();
                 var labelRank = switch (label) {
                     case "take" -> 1;
                     case "main" -> 2;
@@ -720,13 +649,8 @@ public final class Parser {
                     unknownSection(label, WORKFLOW_LABELS, entry ? ENTRY_SECTIONS.replace(" and ", " or ") : "'take:', 'main:', or 'emit:'");
                     continue;
                 }
-                var misplaced = entry ? label.equals("take") || label.equals("emit") : labelRank >= 4;
-                if (misplaced)
-                    misplacedSection(label, entry);
-                else
-                    checkSectionOrder(label, labelRank, rank, labelStart, entry
-                        ? "entry workflow sections are " + ENTRY_SECTIONS + ", in that order"
-                        : "workflow sections are 'take:', 'main:', and 'emit:', in that order");
+                checkSectionOrder(label, labelRank, rank, labelStart,
+                    "workflow sections are 'take:', 'main:', 'emit:', 'publish:', 'onComplete:', and 'onError:', in that order");
                 var duplicate = labelRank == rank;
                 rank = Math.max(rank, labelRank);
                 sectionLabel();
@@ -739,6 +663,18 @@ public final class Parser {
                     default -> new Section.OnError(id(), Span.at(labelStart), nonEmptySectionBody(WORKFLOW_LABELS, label));
                 };
                 section = withSpan(section, spanFrom(labelStart));
+                // as in Nextflow, a misplaced section is an error, but not a syntax error
+                var misplaced = entry ? labelRank == 1 || labelRank == 3 : labelRank >= 4;
+                if (misplaced) {
+                    var what = switch (label) {
+                        case "take" -> "a take section";
+                        case "emit" -> "an emit section";
+                        case "publish" -> "a publish section";
+                        case "onComplete" -> "an onComplete section";
+                        default -> "an onError section";
+                    };
+                    check(ErrorCode.E0108, entry ? labelSpan : section.span(), (entry ? "Entry workflow" : "Named workflow") + " cannot have " + what);
+                }
                 if (duplicate || misplaced)
                     continue;
                 // TODO(java21): pattern switch
@@ -757,13 +693,14 @@ public final class Parser {
             }
             expectClose(RBRACE, open);
         }
-        if (main == null && emit != null) {
-            // `emit:` without `main:`, as in Nextflow
-            var at = Span.at(emit.span().start());
+        if (main == null && (emit != null || empty)) {
+            // `emit:` without `main:`, or an empty body, as in Nextflow
+            var at = Span.at(emit != null ? emit.span().start() : prevEnd);
             main = new Section.Main(id(), at, new Block(id(), at, List.of()));
         }
         else if (main == null) {
-            error(ErrorCode.E0110, name == null || name.isMissing() ? Span.at(start) : name.span(), "workflow is missing a 'main:' section",
+            if (opened)
+                error(ErrorCode.E0110, name == null || name.isMissing() ? Span.at(start) : name.span(), "workflow is missing a 'main:' section",
                 null, entry ? "the entry workflow has " + ENTRY_SECTIONS + " sections, in that order"
                     : "a workflow body has 'take:', 'main:', and 'emit:' sections, in that order");
             main = new Section.Main(id(), Span.at(prevEnd), new Block(id(), Span.at(prevEnd), List.of()));
@@ -774,50 +711,36 @@ public final class Parser {
     }
 
     /**
-     * {@code take:} or {@code emit:} in the entry workflow, or
-     * {@code publish:}, {@code onComplete:}, or {@code onError:} in a named
-     * workflow.
-     */
-    private void misplacedSection(String label, boolean entry) {
-        var span = new Span(start(), ends[pos + 1]);
-        if (entry) {
-            error(ErrorCode.E0108, span, "'" + label + ":' is not allowed in the entry workflow", "expected " + ENTRY_SECTIONS.replace(" and ", " or "),
-                label.equals("take") ? "declare the params of the entry workflow in a 'params' block"
-                    : "assign the outputs of the entry workflow in its 'publish:' section");
-        }
-        else {
-            error(ErrorCode.E0108, span, "'" + label + ":' is not allowed in a named workflow", "expected 'take:', 'main:', or 'emit:'",
-                label.equals("publish") ? "only the entry workflow, 'workflow { ... }', publishes outputs: use 'emit:' in a named workflow"
-                    : "only the entry workflow, 'workflow { ... }', has 'onComplete:' and 'onError:' sections");
-        }
-    }
-
-    /**
-     * The assignments of a {@code publish:} section, {@code name = value} or
-     * {@code name: Type = value}.
+     * The assignments of a {@code publish:} section, {@code name = value}.
+     * A type annotation is ignored, with a warning, as in Nextflow.
      */
     private Section.Publish publishSection(int labelStart) {
         var outputs = new ArrayList<Param>();
-        if (cur() == RBRACE || cur() == EOF || atLabel())
+        if (cur() == RBRACE || cur() == EOF || atSectionEnd(WORKFLOW_LABELS))
             unexpected("a workflow output", null);
-        while (cur() != RBRACE && cur() != EOF && !atLabel()) {
-            var start = start();
-            var name = expectName("a workflow output name");
-            TypeRef type = null;
-            if (!name.isMissing() && accept(COLON))
-                type = type(TypeUse.ANNOTATION);
-            Expr value;
-            if (cur() == ASSIGN) {
-                advance();
-                skipNls();
-                value = expr();
+        while (cur() != RBRACE && cur() != EOF && !atSectionEnd(WORKFLOW_LABELS)) {
+            if (cur().isName() && (peek(1) == COLON || peek(1) == ASSIGN || atItemEnd(1))) {
+                var start = start();
+                var name = name();
+                TypeRef type = null;
+                if (accept(COLON))
+                    type = type(TypeUse.ANNOTATION);
+                declaredName(name, spanFrom(start));
+                if (accept(ASSIGN)) {
+                    skipNls();
+                    var value = expr();
+                    if (type != null)
+                        warning(ErrorCode.W0102, name.span(), "Workflow output type should be declared in the output block -- the type annotation in the publish statement is ignored", null, null);
+                    outputs.add(new Param(id(), spanFrom(start), name, type, value));
+                }
+                else {
+                    check(ErrorCode.E0100, spanFrom(start), "Invalid workflow publish statement -- must be an assignment");
+                }
             }
             else {
-                if (!name.isMissing())
-                    unexpected("'='", "a publish statement assigns a workflow output: 'name = value'");
-                value = new Expr.Error(id(), Span.at(errorOffset()));
+                var stmt = statement();
+                check(ErrorCode.E0100, stmt.span(), "Invalid workflow publish statement -- must be an assignment");
             }
-            outputs.add(new Param(id(), spanFrom(start), name, type, value));
             if (!endOfItem())
                 break;
         }
@@ -826,13 +749,24 @@ public final class Parser {
 
     private Section.Take takeSection(int labelStart) {
         var params = new ArrayList<Param>();
-        if (cur() == RBRACE || cur() == EOF || atLabel())
+        if (cur() == RBRACE || cur() == EOF || atSectionEnd(WORKFLOW_LABELS) && !atInputNamedLikeLabel())
             unexpected("a workflow input", null);
-        while (cur() != RBRACE && cur() != EOF && !atLabel()) {
-            var take = param(typed, false, "input");
-            if (!typed && take.type() != null)
-                typedError(take.span(), "input", "workflow", "write the name alone");
-            params.add(take);
+        while (cur() != RBRACE && cur() != EOF && (!atSectionEnd(WORKFLOW_LABELS) || atInputNamedLikeLabel())) {
+            if (cur().isName() && (peek(1) == COLON || peek(1) == COMMA || atItemEnd(1))) {
+                var take = param(false, "input");
+                if (!typed && take.type() != null) {
+                    check(ErrorCode.E0117, take.span(), "Typed input is not allowed in legacy workflow -- set `nextflow.enable.types = true` to use typed workflows in this script");
+                }
+                else {
+                    if (typed && take.type() == null && !take.name().isMissing())
+                        warning(ErrorCode.W0101, take.name().span(), "Typed workflow input should have a type annotation", null, null);
+                    params.add(take);
+                }
+            }
+            else {
+                var stmt = statement();
+                check(ErrorCode.E0100, stmt.span(), "Invalid workflow take");
+            }
             if (!endOfItem())
                 break;
         }
@@ -840,12 +774,8 @@ public final class Parser {
     }
 
     private Section.Emit emitSection(int labelStart) {
-        var outputs = outputs(false);
-        if (!typed && outputs.named() != null) {
-            for (var output : outputs.named())
-                if (output.type() != null)
-                    typedError(output.span(), "emit", "workflow", "write 'name = value'");
-        }
+        var items = outputItems(WORKFLOW_LABELS);
+        var outputs = outputs(items, OutputKind.EMIT, null);
         if (outputs.named() == null)
             return new Section.EmitValue(id(), spanFrom(labelStart), outputs.value());
         return new Section.EmitNamed(id(), spanFrom(labelStart), outputs.named());
@@ -857,30 +787,26 @@ public final class Parser {
      */
     private record Outputs(Expr value, List<Param> named) {}
 
+    private enum OutputKind { EMIT, PROCESS, AGENT }
+
     /**
-     * The items of {@code emit:} or {@code output:}, one per line:
-     * {@code name: Type = value}, {@code name = value}, {@code name: Type},
-     * a bare name, or an expression, which must then be the only item. A name
-     * without a value refers to the variable of the same name.
+     * The lines of {@code emit:} or {@code output:}, as in Nextflow:
+     * {@code name: Type = value}, {@code name = value}, {@code name: Type}, a
+     * bare name ({@link Expr.Ident}), or any other statement, which is
+     * checked by {@link #outputs}.
      */
-    private Outputs outputs(boolean processOutput) {
-        var what = processOutput ? "output" : "emit";
+    private List<Node> outputItems(String[] labels) {
         var items = new ArrayList<Node>();
-        if (cur() == RBRACE || cur() == EOF || atLabel())
-            unexpected("a " + what, null);
-        while (cur() != RBRACE && cur() != EOF && !atLabel()) {
-            // `stdout()` and `tuple(a, b)` are output functions; `stdout emit: out` and `tuple val(a), path(b)` qualifiers
-            // a process output is typed here (a typed process or an agent)
-            if (processOutput && cur() == IDENT && commandArgAt(1) && isOutputQualifier(word())) {
-                legacyLine("output", "a process output is an expression, or 'name: Type = value' lines");
-                items.add(new Expr.Error(id(), Span.at(prevEnd)));
-            }
-            else if (cur() == IDENT && (peek(1) == COLON || peek(1) == ASSIGN)) {
+        if (cur() == RBRACE || cur() == EOF || atSectionEnd(labels))
+            unexpected("an output", null);
+        while (cur() != RBRACE && cur() != EOF && !atSectionEnd(labels)) {
+            if (cur().isName() && (peek(1) == COLON || peek(1) == ASSIGN)) {
                 var start = start();
                 var name = name();
                 TypeRef type = null;
                 if (accept(COLON))
                     type = type(TypeUse.ANNOTATION);
+                declaredName(name, spanFrom(start));
                 Expr value;
                 if (accept(ASSIGN)) {
                     skipNls();
@@ -891,26 +817,71 @@ public final class Parser {
                 }
                 items.add(new Param(id(), spanFrom(start), name, type, value));
             }
+            else if (cur().isName() && atItemEnd(1)) {
+                var name = name();
+                declaredName(name, name.span());
+                items.add(new Expr.Ident(id(), name.span(), name.text()));
+            }
             else {
-                items.add(expr());
+                items.add(statement());
             }
             if (!endOfItem())
                 break;
         }
-        if (items.isEmpty())
-            return new Outputs(new Expr.Error(id(), Span.at(errorOffset())), null);
-        if (items.size() == 1 && items.get(0) instanceof Expr value)
-            return new Outputs(value, null);
-        var named = new ArrayList<Param>();
+        return items;
+    }
+
+    /**
+     * Check the lines of {@code emit:} or {@code output:}, as Nextflow does:
+     * an expression statement must be the only output, and a legacy
+     * workflow has no typed emits. Invalid lines are reported and dropped.
+     *
+     * @param labelSpan the span of the section label of a process or agent
+     */
+    private Outputs outputs(List<Node> items, OutputKind kind, Span labelSpan) {
+        var values = new ArrayList<Node>();
+        var hasExpr = false;
         for (var item : items) {
             // TODO(java21): pattern switch
-            if (item instanceof Param p)
+            if (item instanceof Stmt.ExprStmt s) {
+                values.add(s.expr());
+                hasExpr = true;
+            }
+            else if (item instanceof Stmt stmt) {
+                if (!(stmt instanceof Stmt.Error))
+                    check(ErrorCode.E0100, stmt.span(), kind == OutputKind.EMIT
+                        ? "Invalid workflow emit -- must be a name, assignment, or expression"
+                        : "Invalid output declaration in typed process -- must be a name, assignment, or expression");
+            }
+            else if (item instanceof Param p && kind == OutputKind.EMIT && !typed && p.type() != null) {
+                check(ErrorCode.E0117, p.span(), "Typed output is not allowed in legacy workflow -- set `nextflow.enable.types = true` to use typed workflows in this script");
+            }
+            else {
+                values.add(item);
+            }
+        }
+        if (!items.isEmpty()) {
+            var span = new Span(items.get(0).span().start(), items.get(items.size() - 1).span().end());
+            if (kind == OutputKind.AGENT && values.size() > 1)
+                check(ErrorCode.E0406, new Span(labelSpan.start(), span.end()), "Agent should have only one output -- combine outputs into a record");
+            else if (kind == OutputKind.EMIT && hasExpr && values.size() > 1)
+                check(ErrorCode.E0100, span, "Every emit must be assigned to a name when there are multiple emits");
+            else if (kind == OutputKind.PROCESS && hasExpr && values.size() > 1)
+                check(ErrorCode.E0100, new Span(labelSpan.start(), span.end()), "Every output must be assigned to a name when there are multiple outputs");
+            else if (kind == OutputKind.PROCESS && values.size() > 1)
+                warning(ErrorCode.W0400, labelSpan, "Typed process should have only one output -- consider combining outputs into a record", null, null);
+        }
+        if (values.isEmpty())
+            return new Outputs(null, List.of());
+        if (values.size() == 1 && values.get(0) instanceof Expr value)
+            return new Outputs(value, null);
+        var named = new ArrayList<Param>();
+        for (var value : values) {
+            // TODO(java21): pattern switch
+            if (value instanceof Param p)
                 named.add(p);
-            else if (item instanceof Expr.Ident i)
+            else if (value instanceof Expr.Ident i)
                 named.add(new Param(id(), i.span(), new Name(i.span(), i.name()), null, i));
-            else if (!(item instanceof Expr.Error))
-                error(ErrorCode.E0100, item.span(), "every " + what + " must be named when there are several",
-                    "not named", "write 'name = value'");
         }
         return new Outputs(null, named);
     }
@@ -926,7 +897,13 @@ public final class Parser {
         if (expectOpenBrace()) {
             skipNls();
             while (cur() != RBRACE && cur() != EOF) {
-                params.add(param(true, true, "param"));
+                if (cur().isName() && (peek(1) == COLON || peek(1) == ASSIGN || atItemEnd(1))) {
+                    params.add(param(true, "param"));
+                }
+                else {
+                    var stmt = statement();
+                    check(ErrorCode.E0100, stmt.span(), "Invalid parameter declaration");
+                }
                 if (!endOfItem())
                     break;
             }
@@ -936,8 +913,9 @@ public final class Parser {
     }
 
     /**
-     * {@code output { name: Type { directives } }}. In the output block, a
-     * {@code >>} is the operator of a publish statement.
+     * {@code output { name: Type { body } }}. The body of a workflow output
+     * holds its directives as statements, which are checked by the
+     * analysis, as in Nextflow.
      */
     private Decl.Output outputBlock() {
         var start = start();
@@ -947,7 +925,13 @@ public final class Parser {
         if (expectOpenBrace()) {
             skipNls();
             while (cur() != RBRACE && cur() != EOF) {
-                outputs.add(workflowOutput());
+                if (cur().isName() && (peek(1) == COLON || peek(1) == LBRACE)) {
+                    outputs.add(workflowOutput());
+                }
+                else {
+                    var stmt = statement();
+                    check(ErrorCode.E0100, stmt.span(), "Invalid output declaration");
+                }
                 if (!endOfItem())
                     break;
             }
@@ -958,75 +942,63 @@ public final class Parser {
 
     private Decl.WorkflowOutput workflowOutput() {
         var start = start();
-        var name = expectName("a workflow output name");
+        var name = name();
         TypeRef type = null;
-        if (!name.isMissing() && accept(COLON))
+        if (accept(COLON))
             type = type(TypeUse.ANNOTATION);
-        var directives = new ArrayList<Decl.OutputDirective>();
-        var open = pos;
-        if (!name.isMissing() && expectOpenBrace()) {
-            directives.addAll(outputDirectives(true));
-            expectClose(RBRACE, open);
-        }
-        return new Decl.WorkflowOutput(id(), spanFrom(start), name, type, directives);
-    }
-
-    /**
-     * The directives of a workflow output, after its '{', up to '}'.
-     * {@code index { ... }} holds directives of its own.
-     */
-    private List<Decl.OutputDirective> outputDirectives(boolean allowIndex) {
-        var directives = new ArrayList<Decl.OutputDirective>();
-        skipNls();
-        while (cur() != RBRACE && cur() != EOF) {
-            if (allowIndex && atWord("index") && peek(1) == LBRACE) {
-                var start = start();
-                advance();
-                var open = pos;
-                advance();
-                var index = outputDirectives(false).stream().map(d -> (Directive) d).toList();
-                expectClose(RBRACE, open);
-                directives.add(new Decl.OutputIndex(id(), spanFrom(start), index));
-            }
-            else {
-                var directive = command(allowIndex ? "an output directive" : "an index directive", false);
-                if (directive != null)
-                    directives.add(directive);
-            }
-            if (!endOfItem())
-                break;
-        }
-        return directives;
+        var body = block();
+        var result = new Decl.WorkflowOutput(id(), spanFrom(start), name, type, body);
+        declaredName(name, result.span());
+        return result;
     }
 
     // ---- process ----------------------------------------------------------
 
+    /**
+     * A section of a process or agent as parsed, before its lines are
+     * checked: lines that are statements ({@link Stmt}) or typed
+     * declarations ({@link Param}, {@link Section.Destructure}), the
+     * condition of {@code when:}, or the body of a script section.
+     */
+    private static final class RawSection {
+        final String label;
+        final int labelStart;
+        final Span labelSpan;
+        final List<Node> items = new ArrayList<>();
+        Expr condition;
+        Block body;
+        int end;
+
+        RawSection(String label, int labelStart, Span labelSpan) {
+            this.label = label;
+            this.labelStart = labelStart;
+            this.labelSpan = labelSpan;
+        }
+
+        Span span() {
+            return new Span(labelStart, end);
+        }
+    }
+
+    /**
+     * A process, as in Nextflow: directives, then the sections in order. A
+     * body without sections is an implicit {@code script:}. Without a
+     * script section, the last statement of the last section is the
+     * script, which is an error if there are other sections.
+     */
     private Decl.Process process() {
         var start = start();
         advance();
         var name = expectName("a process name");
-        var directives = new ArrayList<Directive>();
-        Section.Inputs input = null;
-        Section.Stage stage = null;
-        Section.Output output = null;
-        Section.Topic topic = null;
-        Section.When when = null;
-        Section.Body body = null;
-        Section.Stub stub = null;
+        var lead = new ArrayList<Stmt>();
+        var sections = new ArrayList<RawSection>();
+        var empty = false;
         var open = pos;
-        if (expectOpenBrace()) {
+        var opened = expectOpenBrace();
+        if (opened) {
             skipNls();
-            while (cur() != RBRACE && cur() != EOF && !atSectionEnd(PROCESS_LABELS)) {
-                if (cur() != IDENT || peek(1) == ASSIGN) {
-                    body = implicitScript(!directives.isEmpty());
-                    break;
-                }
-                var directive = directive();
-                if (directive != null)
-                    directives.add(directive);
-                if (!endOfItem())
-                    break;
-            }
+            empty = cur() == RBRACE;
+            lead.addAll(statements(PROCESS_LABELS, false, true));
             var rank = 0;
             // `output:` and `topic:` may also follow the script and stub, if they are not before it
             var outputsFirst = false;
@@ -1039,6 +1011,7 @@ public final class Parser {
                 }
                 var labelStart = start();
                 var label = word();
+                var labelSpan = curSpan();
                 var labelRank = switch (label) {
                     case "input" -> 1;
                     case "stage" -> 2;
@@ -1065,59 +1038,324 @@ public final class Parser {
                 var duplicate = labelRank == rank;
                 rank = Math.max(rank, labelRank);
                 if (label.equals("when"))
-                    warning(ErrorCode.W0100, new Span(labelStart, ends[pos + 1]), "the 'when:' section is deprecated", "deprecated",
-                        "check the condition in the calling workflow, e.g. with 'filter'");
+                    warning(ErrorCode.W0100, labelSpan, "The `when` section is deprecated -- use conditional logic in the calling workflow, or the `process.when` config option to disable a process at runtime", null, null);
                 else if (label.equals("shell"))
-                    warning(ErrorCode.W0100, new Span(labelStart, ends[pos + 1]), "the 'shell:' section is deprecated", "deprecated",
-                        "use 'script:', with '${...}' for the values of the process");
-                else if (!typed && (label.equals("stage") || label.equals("topic")))
-                    error(ErrorCode.E0117, new Span(labelStart, ends[pos + 1]), "the '" + label + ":' section is not supported in an untyped process",
-                        "typed syntax", ENABLE_TYPES_HINT + (label.equals("stage")
-                            ? ", or stage the inputs with qualifier options such as 'stageAs:'"
-                            : ", or send the outputs to a topic with the 'topic:' option of an output"));
+                    warning(ErrorCode.W0100, labelSpan, "The `shell` block is deprecated, use `script` instead", null, null);
                 sectionLabel();
-                Section section = switch (label) {
-                    case "input" -> typed ? inputSection(labelStart) : legacyInputSection(labelStart);
-                    case "stage" -> stageSection(labelStart);
-                    case "output" -> typed ? outputSection(labelStart, false) : legacyOutputSection(labelStart);
-                    case "topic" -> topicSection(labelStart);
-                    case "when" -> {
-                        var condition = expr();
-                        endOfItem();
-                        yield new Section.When(id(), spanFrom(labelStart), condition);
+                var section = new RawSection(label, labelStart, labelSpan);
+                switch (label) {
+                    case "input" -> {
+                        if (typed)
+                            typedInputItems(section.items, PROCESS_LABELS);
+                        else
+                            legacyItems(section.items, "input");
                     }
-                    case "script" -> new Section.Script(id(), Span.at(labelStart), nonEmptySectionBody(PROCESS_LABELS, label));
-                    case "shell" -> new Section.Shell(id(), Span.at(labelStart), nonEmptySectionBody(PROCESS_LABELS, label));
-                    case "stub" -> new Section.Stub(id(), Span.at(labelStart), nonEmptySectionBody(PROCESS_LABELS, label));
-                    default -> new Section.Exec(id(), Span.at(labelStart), nonEmptySectionBody(PROCESS_LABELS, label));
-                };
-                section = withSpan(section, spanFrom(labelStart));
-                if (duplicate)
-                    continue;
-                // TODO(java21): pattern switch
-                if (section instanceof Section.Inputs s)
-                    input = input == null ? s : input;
-                else if (section instanceof Section.Stage s)
-                    stage = stage == null ? s : stage;
-                else if (section instanceof Section.Output s)
-                    output = output == null ? s : output;
-                else if (section instanceof Section.Topic s)
-                    topic = topic == null ? s : topic;
-                else if (section instanceof Section.When s)
-                    when = when == null ? s : when;
-                else if (section instanceof Section.Body s)
-                    body = body == null ? s : body;
-                else if (section instanceof Section.Stub s)
-                    stub = stub == null ? s : stub;
+                    case "output" -> {
+                        if (typed)
+                            section.items.addAll(outputItems(PROCESS_LABELS));
+                        else
+                            legacyItems(section.items, "output");
+                    }
+                    case "stage", "topic" -> {
+                        section.items.addAll(statements(PROCESS_LABELS, false, true));
+                        if (section.items.isEmpty())
+                            unexpected("a statement", "the '" + label + ":' section cannot be empty");
+                    }
+                    case "when" -> {
+                        section.condition = expr();
+                        endOfItem();
+                        section.items.addAll(statements(PROCESS_LABELS, false, false));
+                    }
+                    default -> section.body = nonEmptySectionBody(PROCESS_LABELS, label);
+                }
+                section.end = prevEnd;
+                if (!duplicate)
+                    sections.add(section);
             }
             expectClose(RBRACE, open);
         }
+        if (empty) {
+            var result = new Decl.Process(id(), spanFrom(start), name, List.of(), null, null, null, null, null, null, null);
+            check(ErrorCode.E0110, result.span(), "Missing process script body");
+            return result;
+        }
+
+        // the implicit script
+        Section.Body body = null;
+        var hasBody = sections.stream().anyMatch(s -> s.body != null && !s.label.equals("stub"));
+        if (!hasBody && sections.isEmpty() && !lead.isEmpty()) {
+            body = implicitScript(lead.remove(lead.size() - 1), !lead.isEmpty());
+        }
+        else if (!hasBody && !sections.isEmpty()) {
+            var last = sections.get(sections.size() - 1);
+            if (last.condition != null && !last.items.isEmpty()) {
+                var stmts = new ArrayList<Stmt>();
+                for (var item : last.items)
+                    stmts.add((Stmt) item);
+                last.items.clear();
+                var span = new Span(stmts.get(0).span().start(), stmts.get(stmts.size() - 1).span().end());
+                check(ErrorCode.E0110, span, "The `script:` or `exec:` label is required when other sections are present");
+                body = new Section.Script(id(), span, new Block(id(), span, stmts));
+                last.end = last.condition.span().end();
+            }
+            else if (last.body == null && last.items.size() > 1) {
+                // a section has at least one line, as in Nextflow
+                var stmt = asStatement(last.items.get(last.items.size() - 1));
+                if (stmt != null) {
+                    last.items.remove(last.items.size() - 1);
+                    last.end = last.items.get(last.items.size() - 1).span().end();
+                    body = implicitScript(stmt, true);
+                }
+            }
+        }
+
+        var directives = directives(lead, "Invalid process directive");
+        Section.Inputs input = null;
+        Section.Stage stage = null;
+        Section.Output output = null;
+        Section.Topic topic = null;
+        Section.When when = null;
+        Section.Stub stub = null;
+        for (var s : sections) {
+            switch (s.label) {
+                case "input" -> input = typed ? typedInputSection(s) : legacyInputSection(s);
+                case "stage" -> {
+                    var calls = new ArrayList<Expr.Call>();
+                    for (var d : directives(s.items, "Invalid stage directive"))
+                        calls.add(d.asCall());
+                    stage = new Section.Stage(id(), s.span(), calls);
+                    if (!typed)
+                        check(ErrorCode.E0117, stage.span(), "The `stage:` section is not supported in a legacy process");
+                }
+                case "output" -> output = typed ? typedOutputSection(s, OutputKind.PROCESS) : legacyOutputSection(s);
+                case "topic" -> {
+                    var topics = new ArrayList<Expr.Binary>();
+                    for (var item : s.items) {
+                        if (item instanceof Stmt.ExprStmt es && es.expr() instanceof Expr.Binary b && b.op() == Expr.BinaryOp.RIGHT_SHIFT)
+                            topics.add(b);
+                        else if (!(item instanceof Stmt.Error))
+                            check(ErrorCode.E0100, item.span(), "Invalid process topic statement");
+                    }
+                    topic = new Section.Topic(id(), s.span(), topics);
+                    if (!typed)
+                        check(ErrorCode.E0117, topic.span(), "The `topic:` section is not supported in a legacy process");
+                }
+                case "when" -> {
+                    if (!s.items.isEmpty())
+                        error(ErrorCode.E0100, s.items.get(0).span(), "expected a section label or '}', found a statement", null,
+                            "the 'when:' section is a single expression");
+                    when = new Section.When(id(), s.span(), s.condition);
+                }
+                case "script" -> body = new Section.Script(id(), s.span(), s.body);
+                case "shell" -> body = new Section.Shell(id(), s.span(), s.body);
+                case "exec" -> body = new Section.Exec(id(), s.span(), s.body);
+                default -> stub = new Section.Stub(id(), s.span(), s.body);
+            }
+        }
         if (body == null) {
-            error(ErrorCode.E0110, name.isMissing() ? Span.at(start) : name.span(), "process is missing a 'script:' or 'exec:' section",
+            if (opened)
+                error(ErrorCode.E0110, name.isMissing() ? Span.at(start) : name.span(), "process is missing a 'script:' or 'exec:' section",
                 null, "a process body has directives, then 'input:', 'stage:', 'output:', 'topic:', 'script:' or 'exec:', and 'stub:' sections");
             body = new Section.Script(id(), Span.at(prevEnd), new Block(id(), Span.at(prevEnd), List.of()));
         }
         return new Decl.Process(id(), spanFrom(start), name, directives, input, stage, output, topic, when, body, stub);
+    }
+
+    /**
+     * The statement at the end of a process body without a script section,
+     * which is the script. {@code labelRequired} if other sections are
+     * present.
+     */
+    private Section.Script implicitScript(Stmt stmt, boolean labelRequired) {
+        if (labelRequired)
+            check(ErrorCode.E0110, stmt.span(), "The `script:` or `exec:` label is required when other sections are present");
+        return new Section.Script(id(), stmt.span(), new Block(id(), stmt.span(), List.of(stmt)));
+    }
+
+    /**
+     * A line of a section as a statement, if it can be one: a statement, or
+     * a bare name.
+     */
+    private Stmt asStatement(Node item) {
+        // TODO(java21): pattern switch
+        if (item instanceof Stmt stmt)
+            return stmt;
+        if (item instanceof Expr.Ident i)
+            return new Stmt.ExprStmt(id(), i.span(), i);
+        if (item instanceof Param p && p.type() == null && p.value() == null)
+            return new Stmt.ExprStmt(id(), p.span(), new Expr.Ident(id(), p.name().span(), p.name().text()));
+        return null;
+    }
+
+    /**
+     * The lines of an untyped {@code input:} or {@code output:}, which are
+     * statements. A typed line is reported and skipped.
+     */
+    private void legacyItems(List<Node> items, String what) {
+        if (cur() == RBRACE || cur() == EOF || atSectionEnd(PROCESS_LABELS))
+            unexpected("a process " + what, null);
+        while (cur() != RBRACE && cur() != EOF && (!atSectionEnd(PROCESS_LABELS) || what.equals("input") && atInputNamedLikeLabel())) {
+            var start = start();
+            if (what.equals("input") && (cur().isName() && peek(1) == COLON || atDestructure())) {
+                if (atDestructure())
+                    destructure();
+                else
+                    param(false, "input");
+                check(ErrorCode.E0117, spanFrom(start), "Typed input declaration is not allowed in legacy process -- set `nextflow.enable.types = true` to use typed processes in this script");
+            }
+            else if (what.equals("output") && cur().isName() && (peek(1) == COLON || peek(1) == ASSIGN)) {
+                name();
+                if (accept(COLON))
+                    type(TypeUse.ANNOTATION);
+                if (accept(ASSIGN)) {
+                    skipNls();
+                    expr();
+                }
+                check(ErrorCode.E0117, spanFrom(start), "Typed output declaration is not allowed in legacy process -- set `nextflow.enable.types = true` to use typed processes in this script");
+            }
+            else {
+                items.add(directiveStatement());
+            }
+            if (!endOfItem())
+                break;
+        }
+    }
+
+    private Section.LegacyInput legacyInputSection(RawSection s) {
+        return new Section.LegacyInput(id(), s.span(), directives(s.items, "Invalid process input"));
+    }
+
+    private Section.OutputLegacy legacyOutputSection(RawSection s) {
+        return new Section.OutputLegacy(id(), s.span(), directives(s.items, "Invalid process output"));
+    }
+
+    /**
+     * The lines of a typed {@code input:}: {@code name: Type}, or
+     * {@code record(...)} / {@code tuple(...)} of them. Any other line is a
+     * statement, which is checked by {@link #typedInputSection}.
+     */
+    private void typedInputItems(List<Node> items, String[] labels) {
+        if (cur() == RBRACE || cur() == EOF || atSectionEnd(labels) && !atInputNamedLikeLabel())
+            unexpected("an input", null);
+        while (cur() != RBRACE && cur() != EOF && (!atSectionEnd(labels) || atInputNamedLikeLabel())) {
+            if (atDestructure()) {
+                items.add(destructure());
+            }
+            else if (cur().isName() && (peek(1) == COLON || atItemEnd(1))) {
+                var input = param(false, "input");
+                if (input.type() == null && !input.name().isMissing())
+                    warning(ErrorCode.W0101, input.name().span(), "Process input should have a type annotation", null, null);
+                items.add(input);
+            }
+            else {
+                items.add(statement());
+            }
+            if (!endOfItem())
+                break;
+        }
+    }
+
+    /** At {@code record(a: A, b: B)} or {@code tuple(a: A, b: B)}, where the types may be omitted. */
+    private boolean atDestructure() {
+        if (!(atWord("record") || atWord("tuple")) || peek(1) != LPAREN)
+            return false;
+        var i = pos + 2;
+        while (true) {
+            if (!kinds[i].isName())
+                return false;
+            i++;
+            if (kinds[i] == COLON) {
+                i = scanType(i + 1, true);
+                if (i < 0)
+                    return false;
+            }
+            if (kinds[i] == RPAREN)
+                return true;
+            if (kinds[i] != COMMA)
+                return false;
+            i++;
+            if (kinds[i] == RPAREN)
+                return true;
+        }
+    }
+
+    private Section.Destructure destructure() {
+        var start = start();
+        var kind = atWord("record") ? Section.DestructureKind.RECORD : Section.DestructureKind.TUPLE;
+        advance();
+        var open = pos;
+        advance();
+        var fields = new ArrayList<Param>();
+        while (cur() != RPAREN && cur() != EOF && cur() != RBRACE) {
+            var field = param(false, "input");
+            if (field.type() == null && !field.name().isMissing()) {
+                warning(ErrorCode.W0101, field.name().span(), kind == Section.DestructureKind.RECORD
+                    ? "Record field should have a type annotation"
+                    : "Tuple component should have a type annotation", null, null);
+            }
+            fields.add(field);
+            if (!accept(COMMA))
+                break;
+        }
+        expectClose(RPAREN, open);
+        var result = new Section.Destructure(id(), spanFrom(start), kind, fields);
+        if (kind == Section.DestructureKind.TUPLE && fields.size() == 1)
+            check(ErrorCode.E0100, result.span(), "Process tuple input must have more than one component");
+        return result;
+    }
+
+    private Section.Input typedInputSection(RawSection s) {
+        var inputs = new ArrayList<Section.InputDecl>();
+        for (var item : s.items) {
+            // TODO(java21): pattern switch
+            if (item instanceof Section.InputDecl input)
+                inputs.add(input);
+            else if (!(item instanceof Stmt.Error))
+                check(ErrorCode.E0100, item.span(), "Invalid input declaration in typed process");
+        }
+        return new Section.Input(id(), s.span(), inputs);
+    }
+
+    private Section.Output typedOutputSection(RawSection s, OutputKind kind) {
+        var outputs = outputs(s.items, kind, s.labelSpan);
+        if (outputs.named() == null)
+            return new Section.OutputValue(id(), s.span(), outputs.value());
+        return new Section.OutputNamed(id(), s.span(), outputs.named());
+    }
+
+    /**
+     * The statements of a directive section as directives, as Nextflow
+     * checks them: a call without a receiver, a bare name (a call without
+     * arguments), or {@code name - value} (a call with a negative number).
+     * Any other statement is reported and dropped.
+     */
+    private List<Directive> directives(List<? extends Node> stmts, String invalid) {
+        var result = new ArrayList<Directive>();
+        for (var stmt : stmts) {
+            if (stmt instanceof Stmt.ExprStmt s) {
+                var e = s.expr();
+                // TODO(java21): pattern switch
+                if (e instanceof Expr.Ident i) {
+                    result.add(new Directive(id(), s.span(), new Name(i.span(), i.name()), List.of()));
+                    continue;
+                }
+                if (e instanceof Expr.Binary b && b.op() == Expr.BinaryOp.SUB && b.left() instanceof Expr.Ident i) {
+                    var value = new Expr.Unary(id(), b.right().span(), Expr.UnaryOp.NEG, b.right());
+                    result.add(new Directive(id(), s.span(), new Name(i.span(), i.name()), List.of(value)));
+                    continue;
+                }
+                if (e instanceof Expr.Call c && c.receiver() == null) {
+                    var args = new ArrayList<Arg>(c.args());
+                    if (c.trailing() != null)
+                        args.add(c.trailing());
+                    result.add(new Directive(id(), s.span(), c.name(), args));
+                    continue;
+                }
+            }
+            if (!(stmt instanceof Stmt.Error))
+                check(ErrorCode.E0100, stmt.span(), invalid);
+        }
+        return result;
     }
 
     /**
@@ -1129,20 +1367,17 @@ public final class Parser {
         var start = start();
         advance();
         var name = expectName("an agent name");
-        var directives = new ArrayList<Directive>();
+        var lead = new ArrayList<Stmt>();
         Section.Input input = null;
         Section.Output output = null;
         Section.Prompt prompt = null;
+        var empty = false;
         var open = pos;
-        if (expectOpenBrace()) {
+        var opened = expectOpenBrace();
+        if (opened) {
             skipNls();
-            while (cur() != RBRACE && cur() != EOF && !atSectionEnd(AGENT_LABELS)) {
-                var directive = directive();
-                if (directive != null)
-                    directives.add(directive);
-                if (!endOfItem())
-                    break;
-            }
+            empty = cur() == RBRACE;
+            lead.addAll(statements(AGENT_LABELS, false, true));
             var rank = 0;
             while (cur() != RBRACE && cur() != EOF) {
                 if (!atLabelLike()) {
@@ -1153,6 +1388,7 @@ public final class Parser {
                 }
                 var labelStart = start();
                 var label = word();
+                var labelSpan = curSpan();
                 var labelRank = switch (label) {
                     case "input" -> 1;
                     case "output" -> 2;
@@ -1167,316 +1403,37 @@ public final class Parser {
                 var duplicate = labelRank == rank;
                 rank = Math.max(rank, labelRank);
                 sectionLabel();
-                // the inputs and outputs of an agent are typed, also in an untyped script
-                Section section = switch (label) {
-                    case "input" -> inputSection(labelStart);
-                    case "output" -> outputSection(labelStart, true);
-                    default -> new Section.Prompt(id(), Span.at(labelStart), nonEmptySectionBody(AGENT_LABELS, label));
-                };
-                section = withSpan(section, spanFrom(labelStart));
+                var section = new RawSection(label, labelStart, labelSpan);
+                switch (label) {
+                    case "input" -> typedInputItems(section.items, AGENT_LABELS);
+                    case "output" -> section.items.addAll(outputItems(AGENT_LABELS));
+                    default -> section.body = nonEmptySectionBody(AGENT_LABELS, label);
+                }
+                section.end = prevEnd;
                 if (duplicate)
                     continue;
                 // TODO(java21): pattern switch
-                if (section instanceof Section.Input s)
-                    input = input == null ? s : input;
-                else if (section instanceof Section.Output s)
-                    output = output == null ? s : output;
-                else if (section instanceof Section.Prompt s)
-                    prompt = prompt == null ? s : prompt;
+                if (label.equals("input") && input == null)
+                    input = typedInputSection(section);
+                else if (label.equals("output") && output == null)
+                    output = typedOutputSection(section, OutputKind.AGENT);
+                else if (label.equals("prompt") && prompt == null)
+                    prompt = new Section.Prompt(id(), section.span(), section.body);
             }
             expectClose(RBRACE, open);
         }
+        if (empty) {
+            var result = new Decl.Agent(id(), spanFrom(start), name, List.of(), null, null, null);
+            check(ErrorCode.E0110, result.span(), "Missing agent body");
+            return result;
+        }
         if (prompt == null) {
-            error(ErrorCode.E0110, name.isMissing() ? Span.at(start) : name.span(), "agent is missing a 'prompt:' section",
+            if (opened)
+                error(ErrorCode.E0110, name.isMissing() ? Span.at(start) : name.span(), "agent is missing a 'prompt:' section",
                 null, "an agent body has directives, then 'input:', 'output:', and 'prompt:' sections");
             prompt = new Section.Prompt(id(), Span.at(prevEnd), new Block(id(), Span.at(prevEnd), List.of()));
         }
-        return new Decl.Agent(id(), spanFrom(start), name, directives, input, output, prompt);
-    }
-
-    /**
-     * A process body without section labels, which is an implicit
-     * {@code script:}. It must be a single statement, without directives
-     * before it. Returns null if a section label follows: then the
-     * statements were misplaced before the sections.
-     */
-    private Section.Script implicitScript(boolean afterDirectives) {
-        var firstSpan = curSpan();
-        var found = describeCur();
-        var hint = cur() == STRING || cur() == STRING_START
-            ? "write the script in a 'script:' section"
-            : "statements belong in the 'script:' or 'exec:' section";
-        var body = sectionBody(PROCESS_LABELS);
-        if (cur() != RBRACE && cur() != EOF) {
-            error(ErrorCode.E0100, firstSpan, "expected a directive, found " + found, "expected a directive", hint);
-            return null;
-        }
-        if (afterDirectives) {
-            error(ErrorCode.E0110, body.span(), "the 'script:' or 'exec:' label is required when other sections are present",
-                "expected 'script:' or 'exec:' before this", "write 'script:' or 'exec:' on the line before the script");
-        }
-        else if (body.stmts().size() > 1) {
-            error(ErrorCode.E0110, body.span(), "the 'script:' or 'exec:' label is required when the body has several statements",
-                "expected 'script:' or 'exec:' before this", "a process body without labels is a single statement, the script");
-        }
-        return new Section.Script(id(), body.span(), body);
-    }
-
-    /**
-     * {@code output:} as {@code emit:}. Several outputs warn, as in Nextflow:
-     * a process call has a single result.
-     */
-    private Section.Output outputSection(int labelStart, boolean agent) {
-        var outputs = outputs(true);
-        if (outputs.named() == null)
-            return new Section.OutputValue(id(), spanFrom(labelStart), outputs.value());
-        var labelSpan = new Span(labelStart, labelStart + "output:".length());
-        if (outputs.named().size() > 1 && agent)
-            error(ErrorCode.E0406, labelSpan, "agent with several outputs", "several outputs",
-                "an agent has one output: combine them into a record, e.g. 'record(a: a, b: b)'");
-        else if (outputs.named().size() > 1)
-            warning(ErrorCode.W0400, labelSpan, "process with several outputs", "several outputs",
-                "a process should have one output: combine them into a record, e.g. 'record(a: a, b: b)'");
-        return new Section.OutputNamed(id(), spanFrom(labelStart), outputs.named());
-    }
-
-    /**
-     * A line of process qualifiers in a typed process: one E0116 for the
-     * line, which is skipped.
-     */
-    private void legacyLine(String what, String hint) {
-        var start = start();
-        syncStmt();
-        error(ErrorCode.E0116, new Span(start, prevEnd), "legacy process " + what + " in a typed process", "legacy " + what,
-            hint + "; or " + UNTYPED_HINT);
-    }
-
-    /**
-     * Whether the token at {@code offset}, on the line of a name or property,
-     * starts the arguments of a call without parentheses: a token that can
-     * start an expression but not continue one.
-     */
-    private boolean commandArgAt(int offset) {
-        return switch (peek(offset)) {
-            case IDENT, FROM, PROCESS, INTEGER, FLOAT, STRING, STRING_START, TRUE, FALSE, NULL, NOT, TILDE, NEW -> true;
-            default -> peek(offset).isMemberName() && peek(offset + 1) == COLON;
-        };
-    }
-
-    /** The qualifiers of the outputs of an untyped process, which a typed process does not have. */
-    private static boolean isOutputQualifier(String word) {
-        return switch (word) {
-            case "val", "path", "file", "env", "eval", "stdout", "tuple" -> true;
-            default -> false;
-        };
-    }
-
-    /**
-     * The {@code input:} of an untyped process: one qualifier per line,
-     * {@code val x}, {@code path(x, stageAs: 'a/*')}, {@code tuple val(a), path(b)},
-     * or a bare qualifier such as {@code stdin}.
-     */
-    private Section.LegacyInput legacyInputSection(int labelStart) {
-        var inputs = new ArrayList<Directive>();
-        if (cur() == RBRACE || cur() == EOF || atLabel())
-            unexpected("a process input", null);
-        while (cur() != RBRACE && cur() != EOF && !atLabel()) {
-            if (cur() == IDENT && peek(1) == COLON
-                || (atWord("record") || atWord("tuple")) && peek(1) == LPAREN && peek(2).isName() && peek(3) == COLON) {
-                typedLine("input", "process", "write a qualifier, e.g. 'val x' or 'path x'");
-            }
-            else {
-                var input = command("a process input", true);
-                if (input != null)
-                    inputs.add(input);
-            }
-            if (!endOfItem())
-                break;
-        }
-        return new Section.LegacyInput(id(), spanFrom(labelStart), inputs);
-    }
-
-    /**
-     * The {@code output:} of an untyped process, as {@link #legacyInputSection}:
-     * {@code path '*.txt', emit: txt}, or a bare qualifier such as {@code stdout}.
-     */
-    private Section.OutputLegacy legacyOutputSection(int labelStart) {
-        var outputs = new ArrayList<Directive>();
-        if (cur() == RBRACE || cur() == EOF || atLabel())
-            unexpected("a process output", null);
-        while (cur() != RBRACE && cur() != EOF && !atLabel()) {
-            if (cur() == IDENT && (peek(1) == COLON || peek(1) == ASSIGN)) {
-                typedLine("output", "process", "write a qualifier, e.g. 'val x' or \"path '*.txt', emit: txt\"");
-            }
-            else {
-                var output = command("a process output", true);
-                if (output != null)
-                    outputs.add(output);
-            }
-            if (!endOfItem())
-                break;
-        }
-        return new Section.OutputLegacy(id(), spanFrom(labelStart), outputs);
-    }
-
-    /** A typed line in an untyped process: one E0117 for the line, which is skipped. */
-    private void typedLine(String what, String where, String hint) {
-        var start = start();
-        syncStmt();
-        typedError(new Span(start, prevEnd), what, where, hint);
-    }
-
-    private void typedError(Span span, String what, String where, String hint) {
-        error(ErrorCode.E0117, span, "typed " + what + " in an untyped " + where, "typed " + what, ENABLE_TYPES_HINT + ", or " + hint);
-    }
-
-    /** A directive, or null if the statement is not one. */
-    private Directive directive() {
-        return command("a directive", true);
-    }
-
-    /**
-     * A command ({@code name args} or {@code name(args)}), or null if the
-     * statement is not one.
-     *
-     * @param allowBare whether a name alone is a command without arguments
-     */
-    private Directive command(String what, boolean allowBare) {
-        var start = start();
-        if (cur() != IDENT) {
-            String hint;
-            if (what.equals("a stage call"))
-                hint = "a 'stage:' section holds 'stageAs', 'env', and 'stdin' calls";
-            else if (cur() == STRING || cur() == STRING_START)
-                hint = "write the script in a 'script:' section";
-            else if (cur() == DEF || cur() == IF)
-                hint = "statements belong in the 'script:' or 'exec:' section";
-            else
-                hint = null;
-            errorAtCur(ErrorCode.E0100, "expected " + what + ", found " + describeCur(), "expected " + what, hint);
-            syncStmt();
-            return null;
-        }
-        var name = name();
-        var args = new ArrayList<Arg>();
-        if (cur() == LBRACKET) {
-            // Nextflow parses `shell ['a', 'b']` as an index expression, `shell['a', 'b']`
-            var hint = name.text().equals("shell")
-                ? "write the words as several arguments, e.g. \"shell '/bin/bash', '-eu'\""
-                : "put the list in parentheses, e.g. \"" + name.text() + "([...])\"";
-            errorAtCur(ErrorCode.E0100, "a list cannot be the first argument of " + what + " without parentheses",
-                "parsed as an index expression", hint);
-        }
-        if (cur() == LPAREN) {
-            var open = pos;
-            var parenStart = start();
-            advance();
-            var list = args(RPAREN);
-            expectClose(RPAREN, open);
-            if (atStmtEnd() || cur() == LBRACE) {
-                args.addAll(list);
-                if (cur() == LBRACE)
-                    args.add(closure(true));
-            }
-            else if (list.size() == 1 && list.get(0) instanceof Expr first) {
-                // `cpus (2) * x`: the parentheses start the first argument
-                var paren = new Expr.Paren(id(), spanFrom(parenStart), first);
-                args.add(binaryFrom(selectors(paren), 1));
-                while (accept(COMMA)) {
-                    skipNls();
-                    args.add(arg());
-                }
-            }
-            else {
-                args.addAll(list);
-                unexpected("end of directive", "only a single parenthesized expression can start a directive argument");
-            }
-        }
-        else if (atStmtEnd()) {
-            // a bare directive, such as `debug`, is a directive without arguments
-            if (!allowBare)
-                errorAtCur(ErrorCode.E0100, "expected a value for call '" + name.text() + "'", "expected a value", null);
-        }
-        else {
-            args.add(arg());
-            while (accept(COMMA)) {
-                skipNls();
-                args.add(arg());
-            }
-        }
-        checkNamedArgs(args);
-        return new Directive(id(), spanFrom(start), name, args);
-    }
-
-    /**
-     * The calls of a {@code stage:} section, written as commands, like
-     * directives: {@code stageAs reads, 'x.fq'} is {@code stageAs(reads, 'x.fq')}.
-     */
-    private Section.Stage stageSection(int labelStart) {
-        var calls = new ArrayList<Expr.Call>();
-        if (cur() == RBRACE || cur() == EOF || atLabel())
-            unexpected("a stage call", "the 'stage:' section cannot be empty");
-        while (cur() != RBRACE && cur() != EOF && !atLabel()) {
-            var command = command("a stage call", false);
-            if (command != null)
-                calls.add(new Expr.Call(command.id(), command.span(), null, Expr.Access.DOT, command.name(), command.args(), null));
-            if (!endOfItem())
-                break;
-        }
-        return new Section.Stage(id(), spanFrom(labelStart), calls);
-    }
-
-    /**
-     * The statements of a {@code topic:} section, {@code value >> 'name'}. In
-     * this section, a {@code >>} is the operator of a topic statement.
-     */
-    private Section.Topic topicSection(int labelStart) {
-        var topics = new ArrayList<Expr.Binary>();
-        if (cur() == RBRACE || cur() == EOF || atLabel())
-            unexpected("a topic statement", "the 'topic:' section cannot be empty");
-        while (cur() != RBRACE && cur() != EOF && !atLabel()) {
-            var value = expr();
-            if (value instanceof Expr.Binary b && b.op() == Expr.BinaryOp.RIGHT_SHIFT)
-                topics.add(b);
-            else if (!(value instanceof Expr.Error))
-                error(ErrorCode.E0100, value.span(), "expected a topic statement", "not a topic statement",
-                    "a topic statement sends a value to a topic, e.g. \"value >> 'versions'\"");
-            if (!endOfItem())
-                break;
-        }
-        return new Section.Topic(id(), spanFrom(labelStart), topics);
-    }
-
-    private Section.Input inputSection(int labelStart) {
-        var inputs = new ArrayList<Section.InputDecl>();
-        if (cur() == RBRACE || cur() == EOF || atLabel())
-            unexpected("a process input", null);
-        while (cur() != RBRACE && cur() != EOF && !atLabel()) {
-            if (cur() == IDENT && !(atWord("record") || atWord("tuple")) && peek(1) == LPAREN || cur() == IDENT && commandArgAt(1)) {
-                legacyLine("input", "a process input is 'name: Type', or 'tuple(...)' / 'record(...)' of them");
-            }
-            else if ((atWord("record") || atWord("tuple")) && peek(1) == LPAREN) {
-                var start = start();
-                var kind = atWord("record") ? Section.DestructureKind.RECORD : Section.DestructureKind.TUPLE;
-                advance();
-                var open = pos;
-                advance();
-                var fields = new ArrayList<Param>();
-                while (cur() != RPAREN && cur() != EOF && cur() != RBRACE) {
-                    fields.add(param(true, false, "input"));
-                    if (!accept(COMMA))
-                        break;
-                }
-                expectClose(RPAREN, open);
-                inputs.add(new Section.Destructure(id(), spanFrom(start), kind, fields));
-            }
-            else {
-                inputs.add(param(true, false, "input"));
-            }
-            if (!endOfItem())
-                break;
-        }
-        return new Section.Input(id(), spanFrom(labelStart), inputs);
+        return new Decl.Agent(id(), spanFrom(start), name, directives(lead, "Invalid agent directive"), input, output, prompt);
     }
 
     // ---- sections ---------------------------------------------------------
@@ -1510,15 +1467,36 @@ public final class Parser {
         return false;
     }
 
-    /** Consume a section label. Its content must start on the next line. */
+    /**
+     * At an input whose name is a section label, {@code output: Path},
+     * which is an input if a type follows on the same line, as in
+     * Nextflow.
+     */
+    private boolean atInputNamedLikeLabel() {
+        if (!atLabelLike() || kinds[pos + 2] != IDENT || !isCapitalized(pos + 2))
+            return false;
+        var i = scanType(pos + 2, true);
+        return i >= 0 && switch (kinds[i]) {
+            case NL, SEMI, RBRACE, EOF -> true;
+            default -> false;
+        };
+    }
+
+    /** Whether the token at {@code offset} ends an item of a section: a separator, '}', or the end of file. */
+    private boolean atItemEnd(int offset) {
+        return switch (peek(offset)) {
+            case NL, SEMI, RBRACE, EOF -> true;
+            default -> false;
+        };
+    }
+
+    /**
+     * Consume a section label. Its content may start on the same line, as
+     * in Nextflow.
+     */
     private void sectionLabel() {
-        var labelSpan = new Span(start(), ends[pos + 1]);
         advance();
         advance();
-        if (cur() != NL && cur() != EOF && cur() != RBRACE) {
-            error(ErrorCode.E0111, labelSpan, "section label '" + text(labelSpan) + "' must be on its own line",
-                null, "start the section on the next line");
-        }
         skipNls();
     }
 
@@ -1529,7 +1507,10 @@ public final class Parser {
             case "input", "stage", "output", "topic", "when", "script", "exec", "shell", "stub" -> "'" + label + ":' is a process section";
             case "take", "main", "emit", "publish", "onComplete", "onError" -> "'" + label + ":' is a workflow section";
             case "prompt" -> "'prompt:' is an agent section";
-            default -> null;
+            default -> {
+                var closest = Suggestions.closest(label, List.of(labels));
+                yield closest != null ? Suggestions.hint(closest) : null;
+            }
         };
         error(ErrorCode.E0108, span, "unknown section label '" + label + ":'", "expected " + valid, hint);
         advance();
@@ -1552,7 +1533,7 @@ public final class Parser {
     /** The statements of a section, up to the next label or '}'. */
     private Block sectionBody(String[] labels) {
         var start = prevEnd;
-        var stmts = statements(labels, false);
+        var stmts = statements(labels, false, false);
         var span = stmts.isEmpty() ? Span.at(start) : new Span(stmts.get(0).span().start(), stmts.get(stmts.size() - 1).span().end());
         return new Block(id(), span, stmts);
     }
@@ -1583,44 +1564,17 @@ public final class Parser {
             return new Section.OnComplete(s.id(), span, s.body());
         if (section instanceof Section.OnError s)
             return new Section.OnError(s.id(), span, s.body());
-        if (section instanceof Section.Prompt s)
-            return new Section.Prompt(s.id(), span, s.body());
         if (section instanceof Section.Publish s)
             return new Section.Publish(s.id(), span, s.outputs());
-        if (section instanceof Section.Input s)
-            return new Section.Input(s.id(), span, s.inputs());
-        if (section instanceof Section.LegacyInput s)
-            return new Section.LegacyInput(s.id(), span, s.inputs());
-        if (section instanceof Section.OutputLegacy s)
-            return new Section.OutputLegacy(s.id(), span, s.outputs());
-        if (section instanceof Section.Stage s)
-            return new Section.Stage(s.id(), span, s.calls());
-        if (section instanceof Section.OutputValue s)
-            return new Section.OutputValue(s.id(), span, s.value());
-        if (section instanceof Section.OutputNamed s)
-            return new Section.OutputNamed(s.id(), span, s.outputs());
-        if (section instanceof Section.When s)
-            return new Section.When(s.id(), span, s.condition());
-        if (section instanceof Section.Shell s)
-            return new Section.Shell(s.id(), span, s.body());
-        if (section instanceof Section.Topic s)
-            return new Section.Topic(s.id(), span, s.topics());
-        if (section instanceof Section.Script s)
-            return new Section.Script(s.id(), span, s.body());
-        if (section instanceof Section.Exec s)
-            return new Section.Exec(s.id(), span, s.body());
-        if (section instanceof Section.Stub s)
-            return new Section.Stub(s.id(), span, s.body());
         throw new IllegalArgumentException(section.toString());
     }
 
     // ---- shared declarations ----------------------------------------------
 
     /** {@code name [: type] [= value]}. */
-    private Param param(boolean typeRequired, boolean allowDefault, String what) {
+    private Param param(boolean allowDefault, String what) {
         var start = start();
-        // the message is built only on error
-        var name = cur().isName() ? checkReserved(name()) : expectName("a " + what + " name");
+        var name = cur().isName() ? name() : expectName("a " + what + " name");
         TypeRef type = null;
         if (cur() == COLON) {
             if (config)
@@ -1628,16 +1582,26 @@ public final class Parser {
             advance();
             type = type(TypeUse.ANNOTATION);
         }
-        else if (typeRequired && !name.isMissing()) {
-            error(ErrorCode.E0107, name.span(), "missing type for " + what + " '" + name.text() + "'",
-                "expected ': Type'", "write '" + name.text() + ": Type'");
-        }
         Expr value = null;
         if (allowDefault && accept(ASSIGN)) {
             skipNls();
             value = expr();
         }
-        return new Param(id(), spanFrom(start), name, type, value);
+        var result = new Param(id(), spanFrom(start), name, type, value);
+        declaredName(name, result.span());
+        return result;
+    }
+
+    /**
+     * Whether the token at {@code offset}, on the line of a name or property,
+     * starts the arguments of a call without parentheses: a token that can
+     * start an expression but not continue one.
+     */
+    private boolean commandArgAt(int offset) {
+        return switch (peek(offset)) {
+            case IDENT, FROM, PROCESS, INTEGER, FLOAT, STRING, STRING_START, TRUE, FALSE, NULL, NOT, TILDE, NEW -> true;
+            default -> peek(offset).isMemberName() && peek(offset + 1) == COLON;
+        };
     }
 
     // ======================================================================
@@ -1649,7 +1613,7 @@ public final class Parser {
         var open = pos;
         if (!expectOpenBrace())
             return new Block(id(), Span.at(prevEnd), List.of());
-        var stmts = statements(null, false);
+        var stmts = statements(null, false, false);
         expectClose(RBRACE, open);
         return new Block(id(), spanFrom(start), stmts);
     }
@@ -1659,13 +1623,15 @@ public final class Parser {
      * null), also up to the next section label. In the body of a trailing
      * closure ({@code stmtLabels}), a statement may have labels.
      */
-    private List<Stmt> statements(String[] labels, boolean stmtLabels) {
+    private List<Stmt> statements(String[] labels, boolean stmtLabels, boolean directives) {
         var stmts = new ArrayList<Stmt>();
         skipNls();
         while (cur() != RBRACE && cur() != EOF) {
             if (labels != null && atSectionEnd(labels))
                 break;
-            var stmt = stmtLabels && cur().isName() && peek(1) == COLON ? labeled() : statement();
+            var stmt = stmtLabels && cur().isName() && peek(1) == COLON ? labeled()
+                : directives ? directiveStatement()
+                : statement();
             stmts.add(stmt);
             if (atStmtEnd()) {
                 skipSeps();
@@ -1681,6 +1647,19 @@ public final class Parser {
             skipSeps();
         }
         return stmts;
+    }
+
+    /**
+     * A statement in a section of directives, or of untyped inputs or
+     * outputs. A list after a name, {@code shell ['bash', '-e']}, is an
+     * index expression in Nextflow, which is reported as such.
+     */
+    private Stmt directiveStatement() {
+        if (cur() != IDENT || peek(1) != LBRACKET || adjacent(1, LBRACKET))
+            return statement();
+        var d = command("a directive", true);
+        var call = new Expr.Call(id(), d.span(), null, Expr.Access.DOT, d.name(), d.args(), null);
+        return new Stmt.ExprStmt(id(), d.span(), call);
     }
 
     /**
@@ -1722,7 +1701,42 @@ public final class Parser {
         return new Stmt.Labeled(id(), spanFrom(start), label, stmt);
     }
 
+    /**
+     * The maximum depth of nested statements and expressions, which keeps
+     * the recursion of the parser and of the passes after it within the
+     * stack. Real code is far below it.
+     */
+    private static final int MAX_NESTING = 500;
+
+    /**
+     * Enter a nested statement or expression. Returns false if the nesting is
+     * too deep: then the error is reported once, the rest of the file is
+     * skipped, and the caller returns an Error node.
+     */
+    private boolean enter() {
+        if (++nesting <= MAX_NESTING)
+            return true;
+        if (!tooDeep) {
+            errorAtCur(ErrorCode.E0100, "the code is nested too deeply", null, "the maximum depth of nested expressions and blocks is " + MAX_NESTING);
+            tooDeep = true;
+        }
+        while (cur() != EOF)
+            advance();
+        return false;
+    }
+
     private Stmt statement() {
+        try {
+            if (!enter())
+                return new Stmt.Error(id(), Span.at(prevEnd));
+            return statement0();
+        }
+        finally {
+            nesting--;
+        }
+    }
+
+    private Stmt statement0() {
         return switch (cur()) {
             case IDENT -> atLegacyDecl() ? legacyDecl() : exprOrAssign();
             case LPAREN -> peek(1).isName() && peek(2) == COMMA ? multiAssign() : exprOrAssign();
@@ -1744,11 +1758,15 @@ public final class Parser {
 
     private Stmt exprOrAssign() {
         var start = start();
+        var diagnosticCount = diagnostics.size();
+        var errorCount = syntaxErrors;
         var target = expr();
         var op = assignOp();
         if (op == null) {
             if ((target instanceof Expr.Ident || target instanceof Expr.Property) && commandArgAt(0))
                 target = commandCall(target);
+            else if (cur() == COMMA && syntaxErrors == errorCount && !tooDeep)
+                target = parenCommand(target, diagnosticCount);
             return new Stmt.ExprStmt(id(), spanFrom(start), target);
         }
         // `>>=` and `>>>=` are lexed as adjacent '>' tokens followed by '>='
@@ -1765,7 +1783,8 @@ public final class Parser {
             error(ErrorCode.E0106, target.span(), "nested parentheses are not allowed in a multiple assignment", "nested parentheses",
                 "write the names in one pair of parentheses, e.g. '(a, b) = value'");
         }
-        else if (!(target instanceof Expr.Ident || target instanceof Expr.Property || target instanceof Expr.Index || target instanceof Expr.Error)) {
+        else if (!(target instanceof Expr.Ident || target instanceof Expr.Property || target instanceof Expr.Index || target instanceof Expr.Error
+            || target instanceof Expr.Paren p && p.expr() instanceof Expr.Ident)) {
             error(ErrorCode.E0106, target.span(), "invalid assignment target", "cannot assign to this",
                 "the target of an assignment must be a name, a property, or an index expression");
         }
@@ -1794,6 +1813,87 @@ public final class Parser {
         throw new IllegalArgumentException("not a callee: " + callee);
     }
 
+    /**
+     * A call without parentheses whose first argument starts with a
+     * parenthesis or a closure, {@code path('*.txt'), emit: txt} or
+     * {@code publishDir { dir }, mode: 'link'}, which was parsed as a call
+     * up to the ','. As in Nextflow, the leftmost call of the expression
+     * becomes a command, {@code path(('*.txt'), emit: txt)}, whose
+     * arguments are parsed again.
+     */
+    private Expr parenCommand(Expr target, int diagnosticCount) {
+        var call = leftmostCall(target);
+        if (call == null)
+            return target;
+        var paren = call.name().span().end();
+        var i = paren;
+        while (i < text.length() && (text.charAt(i) == ' ' || text.charAt(i) == '\t'))
+            i++;
+        if (i >= text.length())
+            return target;
+        var c = text.charAt(i);
+        if (!(c == '(' && call.trailing() == null || c == '{' && call.args().isEmpty()))
+            return target;
+        // the diagnostics of the arguments are reported again
+        diagnostics.subList(diagnosticCount, diagnostics.size()).removeIf(d -> d.span().start() >= paren);
+        pos = tokenAt(i);
+        prevEnd = paren;
+        var args = new ArrayList<Arg>();
+        args.add(arg());
+        while (accept(COMMA)) {
+            skipNls();
+            args.add(arg());
+        }
+        checkNamedArgs(args);
+        return new Expr.Call(id(), spanFrom(target.span().start()), call.receiver(), call.access(), call.name(), args, null);
+    }
+
+    /**
+     * The leftmost call of an expression with a receiver chain, or null:
+     * the call that the leftmost operand starts with.
+     */
+    private static Expr.Call leftmostCall(Expr e) {
+        Expr.Call result = null;
+        while (true) {
+            // TODO(java21): pattern switch
+            if (e instanceof Expr.Call c) {
+                result = c;
+                if (c.receiver() == null)
+                    return result;
+                e = c.receiver();
+            }
+            else if (e instanceof Expr.Property p)
+                e = p.receiver();
+            else if (e instanceof Expr.Index x)
+                e = x.receiver();
+            else if (e instanceof Expr.Binary b)
+                e = b.left();
+            else if (e instanceof Expr.Ternary t)
+                e = t.cond();
+            else if (e instanceof Expr.Cast c)
+                e = c.expr();
+            else if (e instanceof Expr.InstanceOf x)
+                e = x.expr();
+            else if (e instanceof Expr.Invoke v)
+                e = v.target();
+            else
+                return result;
+        }
+    }
+
+    /** The index of the token that starts at an offset. */
+    private int tokenAt(int offset) {
+        int lo = 0, hi = last;
+        while (lo < hi) {
+            var mid = (lo + hi) >>> 1;
+            if (starts[mid] < offset)
+                lo = mid + 1;
+            else
+                hi = mid;
+        }
+        return lo;
+    }
+
     /** {@code (a, b) = value}. */
     private Stmt.MultiAssign multiAssign() {
         var start = start();
@@ -1803,8 +1903,10 @@ public final class Parser {
         while (true) {
             skipNls();
             var name = expectName("a variable name");
-            if (!name.isMissing())
+            if (!name.isMissing()) {
+                declaredName(name, name.span());
                 targets.add(new Expr.Ident(id(), name.span(), name.text()));
+            }
             if (!accept(COMMA))
                 break;
         }
@@ -1834,7 +1936,7 @@ public final class Parser {
             var open = pos;
             advance();
             while (cur() != RPAREN && cur() != EOF && cur() != RBRACE) {
-                names.add(param(false, false, "variable"));
+                names.add(param(false, "variable"));
                 if (!accept(COMMA) || noTrailingComma("a variable name"))
                     break;
             }
@@ -1846,7 +1948,7 @@ public final class Parser {
             }
         }
         else {
-            names.add(param(false, false, "variable"));
+            names.add(param(false, "variable"));
         }
         Expr init = null;
         if (accept(ASSIGN)) {
@@ -1995,8 +2097,7 @@ public final class Parser {
     private Stmt.VarDecl legacyDecl(int start) {
         var type = legacyType();
         var name = expectName("a variable name");
-        if (typed && !(type instanceof TypeRef.Error))
-            legacyTypeInTypedScript(type, legacyDeclHint(start, type, name));
+        declaredName(name, name.span());
         var param = new Param(id(), spanFrom(type.span().start()), name, type, null);
         Expr init = null;
         if (accept(ASSIGN)) {
@@ -2004,22 +2105,6 @@ public final class Parser {
             init = expr();
         }
         return new Stmt.VarDecl(id(), spanFrom(start), List.of(param), false, init);
-    }
-
-    private String legacyDeclHint(int start, TypeRef type, Name name) {
-        if (name.isMissing() || !(type instanceof TypeRef.Named named))
-            return "write 'def name: Type'";
-        var typeName = named.name().text();
-        // `FOO ch` is a declaration in Nextflow too, not a call
-        if (start == type.span().start() && named.args().isEmpty() && typeName.equals(typeName.toUpperCase()))
-            return "write 'def " + name.text() + ": " + typeName + "', or call the process with parentheses, '" + typeName + "(" + name.text() + ")'";
-        return "write 'def " + name.text() + ": " + AstDump.type(type) + "'";
-    }
-
-    /** Reports a Groovy-style type in a typed script (E0116). */
-    private void legacyTypeInTypedScript(TypeRef type, String hint) {
-        if (typed && !(type instanceof TypeRef.Error))
-            error(ErrorCode.E0116, type.span(), "legacy type annotation in a typed script", "legacy type", hint + "; or " + UNTYPED_HINT);
     }
 
     private Stmt.If ifStmt() {
@@ -2125,6 +2210,7 @@ public final class Parser {
 
     private Param catchVariable() {
         var name = expectName("a variable name");
+        declaredName(name, name.span());
         return new Param(id(), name.span(), name, null, null);
     }
 
@@ -2182,7 +2268,14 @@ public final class Parser {
     }
 
     private Expr binary(int minLevel) {
-        return binaryFrom(unary(), minLevel);
+        try {
+            if (!enter())
+                return new Expr.Error(id(), Span.at(prevEnd));
+            return binaryFrom(unary(), minLevel);
+        }
+        finally {
+            nesting--;
+        }
     }
 
     private static final int POWER_LEVEL = Expr.BinaryOp.POWER.precedence;
@@ -2393,12 +2486,22 @@ public final class Parser {
         skipNls();
         Expr operand;
         if (kind == NOT || kind == TILDE)
-            operand = unary();
+            operand = nestedUnary();
         else if (kind == MINUS && cur() == INTEGER && !selectorFollows(1))
             operand = binaryFrom(intLiteral(true), POWER_LEVEL);
         else
             operand = binary(POWER_LEVEL);
         return new Expr.Unary(id(), spanFrom(start), op, operand);
+    }
+
+    /** The operand of {@code !} or {@code ~}, whose nesting is limited. */
+    private Expr nestedUnary() {
+        try {
+            return enter() ? unary() : new Expr.Error(id(), Span.at(prevEnd));
+        }
+        finally {
+            nesting--;
+        }
     }
 
     /**
@@ -2416,12 +2519,12 @@ public final class Parser {
         if (cur().isName()) {
             var start = start();
             var name = name();
-            // in a script, a Groovy keyword as a reference or call name is reported by the resolver
             if (config)
                 checkGroovyKeyword(name);
+            else
+                checkVarName(name.text(), name.span());
             if (cur() == LPAREN || cur() == LBRACE)
                 return selectors(call(start, null, Expr.Access.DOT, name));
-            checkUnderscore(name);
             return selectors(new Expr.Ident(id(), name.span(), name.text()));
         }
         return selectors(primary());
@@ -2974,7 +3077,8 @@ public final class Parser {
         var open = pos;
         advance();
         var params = new ArrayList<Param>();
-        if (atClosureParams()) {
+        var arrow = atClosureParams();
+        if (arrow) {
             skipNls();
             if (cur() != ARROW) {
                 while (true) {
@@ -2988,11 +3092,11 @@ public final class Parser {
             expect(ARROW);
         }
         // Nextflow's config grammar has no statement labels
-        var stmts = statements(null, trailing && !config);
+        var stmts = statements(null, trailing && !config, false);
         var bodySpan = stmts.isEmpty() ? Span.at(prevEnd) : new Span(stmts.get(0).span().start(), stmts.get(stmts.size() - 1).span().end());
         var body = new Block(id(), bodySpan, stmts);
         expectClose(RBRACE, open);
-        return new Expr.Closure(id(), spanFrom(start), params, body);
+        return new Expr.Closure(id(), spanFrom(start), params, arrow, body);
     }
 
     /**
@@ -3123,14 +3227,16 @@ public final class Parser {
         if (cur().isName() && peek(1) != COLON && peek(1) != COMMA && peek(1) != ARROW && peek(1) != NL && peek(1) != ASSIGN)
             type = legacyType();
         else if (!def)
-            return param(false, true, "parameter");
+            return param(true, "parameter");
         var name = expectName("a parameter name");
         Expr value = null;
         if (accept(ASSIGN)) {
             skipNls();
             value = expr();
         }
-        return new Param(id(), spanFrom(start), name, type, value);
+        var result = new Param(id(), spanFrom(start), name, type, value);
+        declaredName(name, result.span());
+        return result;
     }
 
     // ======================================================================
@@ -3272,6 +3378,70 @@ public final class Parser {
                  LPAREN, LBRACKET, LBRACE, NOT, MINUS, NEW -> true;
             default -> false;
         };
+    }
+
+    /**
+     * A command ({@code name args} or {@code name(args)}), or null if the
+     * statement is not one.
+     *
+     * @param allowBare whether a name alone is a command without arguments
+     */
+    private Directive command(String what, boolean allowBare) {
+        var start = start();
+        if (cur() != IDENT) {
+            errorAtCur(ErrorCode.E0100, "expected " + what + ", found " + describeCur(), "expected " + what, null);
+            syncStmt();
+            return null;
+        }
+        var name = name();
+        var args = new ArrayList<Arg>();
+        if (cur() == LBRACKET) {
+            // Nextflow parses `shell ['a', 'b']` as an index expression, `shell['a', 'b']`
+            var hint = name.text().equals("shell")
+                ? "write the words as several arguments, e.g. \"shell '/bin/bash', '-eu'\""
+                : "put the list in parentheses, e.g. \"" + name.text() + "([...])\"";
+            errorAtCur(ErrorCode.E0100, "a list cannot be the first argument of " + what + " without parentheses",
+                "parsed as an index expression", hint);
+        }
+        if (cur() == LPAREN) {
+            var open = pos;
+            var parenStart = start();
+            advance();
+            var list = args(RPAREN);
+            expectClose(RPAREN, open);
+            if (atStmtEnd() || cur() == LBRACE) {
+                args.addAll(list);
+                if (cur() == LBRACE)
+                    args.add(closure(true));
+            }
+            else if (list.size() == 1 && list.get(0) instanceof Expr first) {
+                // `cpus (2) * x`: the parentheses start the first argument
+                var paren = new Expr.Paren(id(), spanFrom(parenStart), first);
+                args.add(binaryFrom(selectors(paren), 1));
+                while (accept(COMMA)) {
+                    skipNls();
+                    args.add(arg());
+                }
+            }
+            else {
+                args.addAll(list);
+                unexpected("end of directive", "only a single parenthesized expression can start a directive argument");
+            }
+        }
+        else if (atStmtEnd()) {
+            // a bare directive, such as `debug`, is a directive without arguments
+            if (!allowBare)
+                errorAtCur(ErrorCode.E0100, "expected a value for call '" + name.text() + "'", "expected a value", null);
+        }
+        else {
+            args.add(arg());
+            while (accept(COMMA)) {
+                skipNls();
+                args.add(arg());
+            }
+        }
+        checkNamedArgs(args);
+        return new Directive(id(), spanFrom(start), name, args);
     }
 
     // ======================================================================
@@ -3570,22 +3740,50 @@ public final class Parser {
 
     private Name expectName(String what) {
         if (cur().isName())
-            return checkReserved(name());
+            return name();
         var hint = cur().isKeyword() ? "'" + text(curSpan()) + "' is a reserved keyword and cannot be used as a name" : null;
         return missingName(what, hint);
     }
 
     /**
-     * Reports {@code _}, which Nextflow reserves, or a Groovy keyword, such
-     * as {@code class} or {@code int}, as a declared name.
+     * Reports a reserved name that is declared: in a config file, a Groovy
+     * keyword; in a script, a primitive type name (a syntax error), or a
+     * name that {@link #checkVarName} reports.
      */
-    private Name checkReserved(Name name) {
-        checkUnderscore(name);
-        if (GroovyKeywords.contains(name.text())) {
+    private void declaredName(Name name, Span span) {
+        if (name.isMissing())
+            return;
+        if (config) {
+            if (GroovyKeywords.contains(name.text())) {
+                var m = GroovyKeywords.message(name.text());
+                error(ErrorCode.E0114, name.span(), m.message(), GroovyKeywords.LABEL, m.hint());
+            }
+            return;
+        }
+        if (GroovyKeywords.isPrimitiveType(name.text())) {
             var m = GroovyKeywords.message(name.text());
             error(ErrorCode.E0114, name.span(), m.message(), GroovyKeywords.LABEL, m.hint());
+            return;
         }
-        return name;
+        checkVarName(name.text(), span);
+    }
+
+    /**
+     * The check of Nextflow on a declared or referenced name in a script:
+     * {@code _} and the Groovy keywords that are not primitive type names
+     * are reserved.
+     */
+    private void checkVarName(String name, Span span) {
+        if (name.equals("_"))
+            check(ErrorCode.E0114, span, "`_` is not allowed as an identifier because it is reserved for future use");
+        if (!GroovyKeywords.contains(name) || GroovyKeywords.isPrimitiveType(name) || name.equals("import"))
+            return;
+        if (name.equals("for") || name.equals("while"))
+            check(ErrorCode.E0114, span, "`" + name + "` loops are no longer supported");
+        else if (name.equals("switch"))
+            check(ErrorCode.E0114, span, "`switch` statements are no longer supported");
+        else
+            check(ErrorCode.E0114, span, "`" + name + "` is not allowed as an identifier because it is a Groovy keyword");
     }
 
     /**
@@ -3598,13 +3796,6 @@ public final class Parser {
             var m = GroovyKeywords.message(name.text());
             error(ErrorCode.E0114, name.span(), m.message(), GroovyKeywords.LABEL, m.hint());
         }
-    }
-
-    /** Reports {@code _}, which Nextflow reserves in scripts, as a name. */
-    private void checkUnderscore(Name name) {
-        if (!config && name.text().equals("_"))
-            error(ErrorCode.E0114, name.span(), "'_' cannot be used as a name", "reserved name",
-                "Nextflow reserves '_' for future use: use another name, e.g. '_unused'");
     }
 
     private Name missingName(String what, String hint) {
@@ -3757,12 +3948,27 @@ public final class Parser {
      * Returns the diagnostic, or null.
      */
     private Diagnostic error(ErrorCode code, Span span, String message, String label, String hint) {
-        if (span.start() == lastErrorOffset)
+        if (tooDeep || span.start() == lastErrorOffset)
             return null;
         lastErrorOffset = span.start();
+        syntaxErrors++;
         var d = Diagnostic.error(code, message, source, span, label).withHint(hint);
         diagnostics.add(d);
         return d;
+    }
+
+    /**
+     * Report an error of a check that Nextflow makes on a well-formed tree,
+     * such as statements mixed with declarations, which is not a syntax
+     * error. These keep the wording of Nextflow.
+     */
+    private void check(ErrorCode code, Span span, String message) {
+        check(Diagnostic.error(code, message, source, span, null));
+    }
+
+    private void check(Diagnostic d) {
+        diagnostics.add(d);
+        checks.add(d);
     }
 
     /** Report a warning, which does not count as a syntax error. */

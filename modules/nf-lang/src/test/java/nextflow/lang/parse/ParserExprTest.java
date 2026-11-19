@@ -443,7 +443,7 @@ class ParserExprTest {
         }
 
         @ParameterizedTest(name = "{0}")
-        @ValueSource(strings = {"a\n.b", "a\n?.b", "a\n? b\n: c", "a\n?: b", "a\n* b", "a\n/ b", "a\n% b", "a\n== b",
+        @ValueSource(strings = {"a\n.b", "a\n?.b", "a\n? b\n: c", "a\n?: b", "a\n* b", "a\n% b", "a\n== b",
             "a\n!= b", "a\n=~ b", "a\n==~ b", "a\n< b", "a\n<= b", "a\n> b", "a\n>= b", "a\n&& b", "a\n|| b", "a\n.. b", "a\nin b", "a\nas T",
             "a\n| b", "a\n& b", "a\n^ b", "a\n<=> b", "a\n<< b", "a\n>> b", "a\n..< b", "a\n!in b", "a\ninstanceof T", "a\n*.b"})
         void continueBeforeATokenThatCannotStartAStatement(String source) {
@@ -454,6 +454,11 @@ class ParserExprTest {
         @ValueSource(strings = {"a\n+ b", "a\n- b", "a\n!b", "a\n~b", "a\n(b)", "a\n[0]", "f\n{ }"})
         void tokenThatCanStartAStatementEndsTheExpression(String source) {
             assertThat(errors(source)).containsExactly(ErrorCode.E0100);
+        }
+
+        @Test
+        void slashAtTheStartOfALineStartsASlashyString() {
+            assertThat(errors("a\n/ b/")).containsExactly(ErrorCode.E0100);
         }
 
         @Test

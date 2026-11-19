@@ -1,7 +1,11 @@
-error[E0110]: the 'script:' or 'exec:' label is required when the body has several statements
+error[E0100]: Invalid process directive
  --> parse/process/implicit-script-several-statements.nf:4:5
   |
 4 |     def x = 1
-  |     ^^^^^^^^^ expected 'script:' or 'exec:' before this
+  |     ^^^^^^^^^
+
+error[E0110]: The `script:` or `exec:` label is required when other sections are present
+ --> parse/process/implicit-script-several-statements.nf:5:5
   |
-  = hint: a process body without labels is a single statement, the script
+5 |     "echo ${x}"
+  |     ^^^^^^^^^^^

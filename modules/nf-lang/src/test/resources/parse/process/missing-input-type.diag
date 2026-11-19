@@ -1,7 +1,5 @@
-error[E0107]: missing type for input 'x'
+warning[W0101]: Process input should have a type annotation
  --> parse/process/missing-input-type.nf:5:5
   |
 5 |     x
-  |     ^ expected ': Type'
-  |
-  = hint: write 'x: Type'
+  |     ^

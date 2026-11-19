@@ -1,5 +1,16 @@
 ScriptFile
   FeatureFlag "nextflow.enable.types"
     Bool true
-  Decl.Error
-  Decl.Error
+  Snippet
+    ExprStmt
+      Call proces
+        Call FOO
+          trailing: Closure
+            Labeled script
+              ExprStmt
+                Str "true"
+    ExprStmt
+      Call workflw
+        trailing: Closure
+          ExprStmt
+            Call FOO

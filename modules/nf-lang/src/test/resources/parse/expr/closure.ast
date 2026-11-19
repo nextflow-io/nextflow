@@ -5,7 +5,7 @@ ScriptFile
     Block
       VarDecl
         Param z
-        Closure
+        Closure ->
           ExprStmt
             Ident x
       VarDecl

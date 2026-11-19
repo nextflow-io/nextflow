@@ -87,8 +87,6 @@ public final class AstDump {
             return "OutputBlock";
         if (node instanceof Decl.WorkflowOutput n)
             return "WorkflowOutput " + name(n.name()) + (n.type() != null ? ": " + type(n.type()) : "");
-        if (node instanceof Decl.OutputIndex n)
-            return "OutputIndex";
         if (node instanceof Decl.RecordType n)
             return "Record " + name(n.name());
         if (node instanceof Decl.EnumType n)
@@ -198,7 +196,7 @@ public final class AstDump {
         if (node instanceof Expr.MapEntry n)
             return "MapEntry";
         if (node instanceof Expr.Closure n)
-            return "Closure";
+            return n.arrow() && n.params().isEmpty() ? "Closure ->" : "Closure";
         if (node instanceof Expr.Property n)
             return "Property " + n.access().text + name(n.name());
         if (node instanceof Expr.Call n)
@@ -265,14 +263,14 @@ public final class AstDump {
                 opt(n.output(), depth, null);
                 opt(n.topic(), depth, null);
                 opt(n.when(), depth, null);
-                node(n.body(), depth, null);
+                opt(n.body(), depth, null);
                 opt(n.stub(), depth, null);
         }
         else if (node instanceof Decl.Agent n) {
             all(n.directives(), depth);
                 opt(n.input(), depth, null);
                 opt(n.output(), depth, null);
-                node(n.prompt(), depth, null);
+                opt(n.prompt(), depth, null);
         }
         else if (node instanceof Decl.Workflow n) {
             opt(n.take(), depth, null);
@@ -292,10 +290,7 @@ public final class AstDump {
             all(n.outputs(), depth);
         }
         else if (node instanceof Decl.WorkflowOutput n) {
-            all(n.directives(), depth);
-        }
-        else if (node instanceof Decl.OutputIndex n) {
-            all(n.directives(), depth);
+            all(n.body().stmts(), depth);
         }
         else if (node instanceof Decl.RecordType n) {
             all(n.fields(), depth);

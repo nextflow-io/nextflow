@@ -410,8 +410,14 @@ class LexerTest {
         }
 
         @Test
-        void slashAtTheStartOfALineAfterAValueIsDivision() {
-            assertThat(lex("{\nx\n/ 2\n}")).isEqualTo("LBRACE NL IDENT(x) NL SLASH INTEGER(2) NL RBRACE");
+        void slashAtTheStartOfALineStartsASlashyString() {
+            // as in Nextflow, a value can start after a newline
+            assertThat(lex("{\nx\n/ 2/\n}")).isEqualTo("LBRACE NL IDENT(x) NL STRING(/ 2/) NL RBRACE");
+        }
+
+        @Test
+        void slashAtTheStartOfALineInParenthesesIsDivision() {
+            assertThat(lex("(x\n/ 2)")).isEqualTo("LPAREN IDENT(x) SLASH INTEGER(2) RPAREN");
         }
 
         @Test

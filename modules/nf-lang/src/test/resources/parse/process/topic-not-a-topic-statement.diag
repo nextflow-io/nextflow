@@ -1,7 +1,5 @@
-error[E0100]: expected a topic statement
+error[E0100]: Invalid process topic statement
  --> parse/process/topic-not-a-topic-statement.nf:5:5
   |
 5 |     eval('cat --version')
-  |     ^^^^^^^^^^^^^^^^^^^^^ not a topic statement
-  |
-  = hint: a topic statement sends a value to a topic, e.g. "value >> 'versions'"
+  |     ^^^^^^^^^^^^^^^^^^^^^

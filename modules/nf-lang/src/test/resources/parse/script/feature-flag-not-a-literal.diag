@@ -1,0 +1,11 @@
+error[E0113]: Feature flag value must be a literal value (number, string, true/false)
+ --> parse/script/feature-flag-not-a-literal.nf:1:1
+  |
+1 | nextflow.enable.types = x
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0113]: Feature flag value must be a literal value (number, string, true/false)
+ --> parse/script/feature-flag-not-a-literal.nf:2:1
+  |
+2 | nextflow.enable.dsl = -1
+  | ^^^^^^^^^^^^^^^^^^^^^^^^

@@ -3,4 +3,3 @@ ScriptFile
     Bool true
   Enum E
     Constant A
-    Constant B
