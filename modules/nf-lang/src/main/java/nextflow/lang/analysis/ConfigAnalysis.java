@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Map;
 
 import nextflow.lang.diag.Diagnostic;
+import nextflow.lang.parse.Lexer;
 import nextflow.lang.parse.Parser;
 import nextflow.lang.resolve.ConfigModule;
 import nextflow.lang.resolve.ConfigResolver;
@@ -37,7 +38,8 @@ import nextflow.lang.source.SourceFile;
 import nextflow.lang.types.Stdlib;
 
 /**
- * The analysis of config files, for lint and the language server.
+ * The analysis of config files, for lint, the runtime and the language
+ * server.
  *
  * <pre>
  * var analysis = new ConfigAnalysis(Stdlib.standard(), new FileSourceLoader());
@@ -90,8 +92,29 @@ public final class ConfigAnalysis {
         }
         if( text == null )
             return null;
-        var source = new SourceFile(key.toString(), text);
-        var config = new ConfigModule(key, source, Parser.parseConfig(source));
+        return add(key, text);
+    }
+
+    /**
+     * Parse a config file from its text, e.g. a file that the runtime has
+     * already read, which may not be on the default file system.
+     *
+     * <p>The path is used to check the files that are included. It may be
+     * null for a config text without a file, whose includes are not checked.
+     *
+     * @param path
+     * @param text
+     */
+    public ConfigModule add(Path path, String text) {
+        if( analyzed )
+            throw new IllegalStateException("Config files cannot be added after the analysis");
+        var key = path != null ? path.toAbsolutePath().normalize() : null;
+        var existing = configs.get(key);
+        if( existing != null )
+            return existing;
+        var source = new SourceFile(String.valueOf(key), text);
+        var tokens = Lexer.lex(source, false);
+        var config = new ConfigModule(key, source, tokens, Parser.parseConfig(tokens));
         configs.put(key, config);
         return config;
     }

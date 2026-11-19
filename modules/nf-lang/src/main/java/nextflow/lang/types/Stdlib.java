@@ -157,8 +157,8 @@ public final class Stdlib {
         VersionNumber.class
     );
 
+    // the imports of the runtime config compiler (`Bag` is a standard type)
     private static final List<Class<?>> DEFAULT_CONFIG_IMPORTS = List.of(
-        nextflow.script.types.Bag.class,
         nextflow.script.types.Duration.class,
         nextflow.script.types.MemoryUnit.class
     );

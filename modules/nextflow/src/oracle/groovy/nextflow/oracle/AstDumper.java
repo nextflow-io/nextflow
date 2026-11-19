@@ -27,13 +27,6 @@ import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
 import groovy.lang.groovydoc.Groovydoc;
-import nextflow.config.ast.ConfigApplyBlockNode;
-import nextflow.config.ast.ConfigAssignNode;
-import nextflow.config.ast.ConfigBlockNode;
-import nextflow.config.ast.ConfigIncludeNode;
-import nextflow.config.ast.ConfigIncompleteNode;
-import nextflow.config.ast.ConfigNode;
-import nextflow.config.ast.ConfigStatement;
 import nextflow.script.ast.ASTNodeMarker;
 import nextflow.script.ast.AgentNode;
 import nextflow.script.ast.FeatureFlagNode;
@@ -150,8 +143,6 @@ public class AstDumper {
             if( sn.getOutputs() != null )
                 outputBlock(sn.getOutputs());
         }
-        if( module instanceof ConfigNode cn )
-            list("statements", cn.getConfigStatements(), s -> stmt(null, s));
         imports(module);
         stmt("block", module.getStatementBlock());
         list("methods", module.getMethods(), mn -> method(null, mn));
@@ -475,44 +466,8 @@ public class AstDumper {
             stmt("body", ss.getCode());
             close();
         }
-        else if( node instanceof ConfigStatement cs ) {
-            configStatement(label, cs, desc);
-        }
         else {
             // EmptyStatement, InvalidDeclaration, and any statement not covered above
-            open(label, node, desc);
-            close();
-        }
-    }
-
-    private void configStatement(String label, ConfigStatement node, String desc) {
-        if( node instanceof ConfigAssignNode an ) {
-            open(label, node, desc + " names=" + an.names);
-            expr("value", an.value);
-            close();
-        }
-        else if( node instanceof ConfigBlockNode bn ) {
-            open(label, node, desc + (bn.kind != null ? " kind=" + bn.kind : "") + " name=" + quote(bn.name));
-            for( var s : bn.statements )
-                stmt(null, s);
-            close();
-        }
-        else if( node instanceof ConfigApplyBlockNode bn ) {
-            open(label, node, desc + " name=" + bn.name);
-            for( var s : bn.statements )
-                expr(null, s);
-            close();
-        }
-        else if( node instanceof ConfigIncludeNode in ) {
-            open(label, node, desc);
-            expr("source", in.source);
-            close();
-        }
-        else if( node instanceof ConfigIncompleteNode in ) {
-            open(label, node, desc + " text=" + quote(in.text));
-            close();
-        }
-        else {
             open(label, node, desc);
             close();
         }

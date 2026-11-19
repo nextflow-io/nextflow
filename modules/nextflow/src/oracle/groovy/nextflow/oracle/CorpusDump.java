@@ -33,7 +33,6 @@ import ch.qos.logback.classic.Level;
 import groovy.lang.GroovyClassLoader;
 import groovy.transform.CompilationUnitAware;
 import nextflow.config.control.ConfigLinter;
-import nextflow.config.control.ConfigParser;
 import nextflow.config.parser.v2.ConfigCompiler;
 import nextflow.lang.analysis.ConfigAnalysis;
 import nextflow.lang.analysis.ScriptAnalysis;
@@ -73,7 +72,8 @@ import org.slf4j.LoggerFactory;
  * and config file, one text file per category:
  *
  *   syntax/  errors reported by the parser and AST builder
- *   ast/     the AST produced by the AST builder
+ *   ast/     the Groovy-based AST of scripts produced by the AST builder
+ *            (config files are translated to Groovy directly, see groovy/)
  *   lint/    errors and warnings reported by `nextflow lint`
  *   format/  the output of `nextflow lint -format` (`*.unstable` when
  *            formatting the output again changes it, `*.missing-comments`
@@ -223,8 +223,7 @@ public class CorpusDump {
         // the Groovy AST of scripts is only dumped, lint uses the new analysis
         var scriptParser = new ScriptParser(project, classLoader);
         var scriptLinter = new ScriptLinter(project);
-        // the Groovy AST of config files is only dumped, lint uses the new analysis
-        var configParser = new ConfigParser();
+        // config files have no intermediate Groovy AST, so only their syntax errors are dumped
         var configLinter = new ConfigLinter();
 
         for( var file : files ) {
@@ -234,8 +233,10 @@ public class CorpusDump {
                 scriptLinter.add(file.toFile());
             }
             else {
-                source = configParser.parse(file.toFile());
                 configLinter.add(file.toFile());
+                var config = configLinter.analysis().config(file);
+                source = new SourceUnit(file.toFile(), new CompilerConfiguration(), null, null);
+                ScriptLinter.reportParse(source, config.parse(), config.source());
             }
 
             // the analysis mutates the AST, so dump it first

@@ -70,12 +70,6 @@ public class Types {
         ClassHelper.makeCached(VersionNumber.class)
     );
 
-    public static final List<ClassNode> DEFAULT_CONFIG_IMPORTS = List.of(
-        ClassHelper.makeCached(Bag.class),
-        ClassHelper.makeCached(Duration.class),
-        ClassHelper.makeCached(MemoryUnit.class)
-    );
-
     private static final ClassNode PARAMS_TYPE = ClassHelper.makeCached(ParamsMap.class);
     private static final ClassNode RECORD_TYPE = ClassHelper.makeCached(Record.class);
 

@@ -78,6 +78,10 @@ dependencies {
     api 'com.networknt:json-schema-validator:1.5.9'
 
     testImplementation "org.subethamail:subethasmtp:${subethasmtpVersion}"
+    // the BOM also aligns the root build's junit-platform-launcher to the JUnit version
+    testImplementation platform("org.junit:junit-bom:${junitVersion}")
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testImplementation "org.assertj:assertj-core:${assertjVersion}"
     testImplementation (project(':nf-lineage'))
     testImplementation "org.wiremock:wiremock-standalone:${wiremockVersion}"
     // plugin classes only: its META-INF/extensions.idx must stay off the test classpath,

@@ -84,7 +84,7 @@ class ConfigLintParityTest {
             "error 9:12-9:25 `Foo` is not defined");
     }
 
-    /** The name of the config file is the name of its Groovy class, which resolves as a type. */
+    /** The name of the config file is not a type (the runtime gives the config class a generated name). */
     @Test
     void configClassName() {
         assertLint("""
@@ -93,6 +93,7 @@ class ConfigLintParityTest {
             params.k = Nextflow
             process.ext.args = { nextflow }
             """,
+            "error 1:12-1:20 `nextflow` is not defined",
             "error 3:12-3:20 `Nextflow` is not defined");
     }
 

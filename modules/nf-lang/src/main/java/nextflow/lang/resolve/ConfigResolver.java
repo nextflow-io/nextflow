@@ -90,6 +90,7 @@ public final class ConfigResolver {
     private final NodeMap<Symbol> refs;
     private final NodeMap<Symbol> decls;
     private final NodeMap<Type> typeRefs;
+    private final NodeMap<TypeDecl> typeDecls;
     private final BitSet dynamic = new BitSet();
     private final TypeNames types;
 
@@ -117,7 +118,8 @@ public final class ConfigResolver {
         this.refs = new NodeMap<>(n);
         this.decls = new NodeMap<>(n);
         this.typeRefs = new NodeMap<>(n);
-        this.types = new TypeNames(stdlib, source, spans, refs, typeRefs, new NodeMap<>(n), dynamic, new BitSet(), this::lookupTypeName, diagnostics::add, false);
+        this.typeDecls = new NodeMap<>(n);
+        this.types = new TypeNames(stdlib, source, spans, refs, typeRefs, typeDecls, dynamic, new BitSet(), this::lookupTypeName, diagnostics::add, false);
         this.scope = new Scope(null, stdlib.decl(ConfigDsl.class));
     }
 
@@ -139,7 +141,7 @@ public final class ConfigResolver {
                 message += " (hint: use `env('...')` to access environment variable)";
             error(ErrorCode.E0220, message, spans.of(id));
         }
-        resolution = new Resolution(refs, decls, typeRefs, Map.of(), diagnostics);
+        resolution = new Resolution(refs, decls, typeRefs, typeDecls, Map.of(), diagnostics);
         return resolution;
     }
 
@@ -162,7 +164,7 @@ public final class ConfigResolver {
      */
     private void checkInclude(ConfigStmt.Include node) {
         var source = literalText(unparen(node.path()));
-        if( source == null )
+        if( source == null || module.uri() == null )
             return;
         try {
             var includeUri = includeUri(module.uri(), source);
@@ -729,13 +731,12 @@ public final class ConfigResolver {
     }
 
     /**
-     * Find a type by its simple name: the class of the config file (which
-     * Groovy names after the file), a standard type, a default import of
+     * Find a type by its simple name: a standard type, a default import of
      * config files, or a class of a package that Groovy imports by default.
+     * The class of the config file itself is not a type name, since the
+     * runtime gives it a generated name.
      */
     private Symbol lookupTypeName(String name) {
-        if( name.equals(configClassName()) )
-            return Symbol.Builtin.type(TypeDecl.opaque(name));
         var decl = stdlib.standardType(name);
         if( decl == null )
             decl = stdlib.configImport(name);
@@ -747,12 +748,6 @@ public final class ConfigResolver {
         if( groovy != null )
             return Symbol.Builtin.type(TypeDecl.opaque(groovy));
         return null;
-    }
-
-    private String configClassName() {
-        var fileName = module.path().getFileName().toString();
-        var dot = fileName.lastIndexOf('.');
-        return dot > 0 ? fileName.substring(0, dot) : fileName;
     }
 
     // -- helpers

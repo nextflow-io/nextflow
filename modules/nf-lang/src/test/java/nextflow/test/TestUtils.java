@@ -22,7 +22,6 @@ import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
 
-import nextflow.config.control.ConfigParser;
 import nextflow.script.control.Compiler;
 import nextflow.script.control.PhaseAware;
 import nextflow.script.control.Phases;
@@ -52,22 +51,6 @@ public final class TestUtils {
     }
 
     public static List<SyntaxException> check(ScriptParser parser, List<Path> files) {
-        for( var path : files )
-            parser.parse(path.toFile());
-        parser.analyze();
-        return getErrors(files, parser.compiler());
-    }
-
-    /**
-     * Parse and analyze a config file and return its errors.
-     */
-    public static List<SyntaxException> check(ConfigParser parser, String contents) {
-        var source = parser.parse("nextflow.config", contents);
-        parser.analyze();
-        return getErrors(source);
-    }
-
-    public static List<SyntaxException> check(ConfigParser parser, List<Path> files) {
         for( var path : files )
             parser.parse(path.toFile());
         parser.analyze();

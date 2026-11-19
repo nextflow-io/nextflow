@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package nextflow.config.control;
+package nextflow.config;
 
 import org.codehaus.groovy.ast.ClassCodeExpressionTransformer;
 import org.codehaus.groovy.ast.expr.ClosureExpression;

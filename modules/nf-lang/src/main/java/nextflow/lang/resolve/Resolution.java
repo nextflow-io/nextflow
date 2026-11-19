@@ -21,6 +21,7 @@ import java.util.Map;
 import nextflow.lang.ast.NodeMap;
 import nextflow.lang.diag.Diagnostic;
 import nextflow.lang.types.Type;
+import nextflow.lang.types.TypeDecl;
 
 /**
  * The names of one module, resolved.
@@ -35,6 +36,9 @@ import nextflow.lang.types.Type;
  *     {@code Expr.Ident} of an implicit declaration, and the {@code Expr.Closure}
  *     of an implicit {@code it}
  * @param typeRefs the resolved type of each {@code TypeRef} that names a type
+ * @param typeDecls the declaration of the class that each {@code TypeRef}
+ *     names, as written: e.g. {@code Long} for {@code Long}, whose type in
+ *     {@code typeRefs} is the standard type {@code Integer}
  * @param topLevel the declarations of the module by name (functions may be
  *     overloaded), and its includes
  * @param diagnostics in the order of the checks, see {@code ScriptAnalysis}
@@ -44,6 +48,7 @@ public record Resolution(
     NodeMap<Symbol> refs,
     NodeMap<Symbol> decls,
     NodeMap<Type> typeRefs,
+    NodeMap<TypeDecl> typeDecls,
     Map<String,List<Symbol>> topLevel,
     List<Diagnostic> diagnostics
 ) {

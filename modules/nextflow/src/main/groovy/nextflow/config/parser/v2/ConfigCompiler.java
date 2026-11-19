@@ -17,6 +17,8 @@
 package nextflow.config.parser.v2;
 
 import java.io.IOException;
+import java.io.Reader;
+import java.net.URI;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -24,29 +26,36 @@ import com.google.common.hash.Hashing;
 import groovy.lang.Binding;
 import groovy.lang.GroovyClassLoader;
 import groovy.lang.Script;
-import nextflow.config.control.ConfigResolveVisitor;
-import nextflow.config.control.ConfigToGroovyVisitor;
-import nextflow.config.control.ResolveIncludeVisitor;
-import nextflow.config.control.StringReaderSourceWithURI;
-import nextflow.config.control.StripSecretsVisitor;
-import nextflow.config.parser.ConfigParserPluginFactory;
-import nextflow.script.control.Compiler;
-import nextflow.script.control.GStringToStringVisitor;
-import nextflow.script.control.PathCompareVisitor;
-import org.codehaus.groovy.ast.ASTNode;
-import org.codehaus.groovy.ast.ClassHelper;
+import nextflow.lang.analysis.ConfigAnalysis;
+import nextflow.lang.diag.Diagnostic;
+import nextflow.lang.resolve.FileSourceLoader;
+import nextflow.lang.types.Stdlib;
+import org.codehaus.groovy.GroovyBugError;
 import org.codehaus.groovy.ast.ClassNode;
+import org.codehaus.groovy.ast.ModuleNode;
+import org.codehaus.groovy.control.ClassNodeResolver;
 import org.codehaus.groovy.control.CompilationUnit;
 import org.codehaus.groovy.control.CompilerConfiguration;
+import org.codehaus.groovy.control.ErrorCollector;
+import org.codehaus.groovy.control.MultipleCompilationErrorsException;
+import org.codehaus.groovy.control.ParserPlugin;
+import org.codehaus.groovy.control.ParserPluginFactory;
 import org.codehaus.groovy.control.Phases;
 import org.codehaus.groovy.control.SourceUnit;
 import org.codehaus.groovy.control.customizers.ImportCustomizer;
+import org.codehaus.groovy.control.io.ReaderSource;
 import org.codehaus.groovy.control.io.StringReaderSource;
 import org.codehaus.groovy.control.messages.SyntaxErrorMessage;
 import org.codehaus.groovy.runtime.InvokerHelper;
+import org.codehaus.groovy.syntax.Reduction;
+import org.codehaus.groovy.syntax.SyntaxException;
 
 /**
  * Compile a Nextflow config file into a Groovy class.
+ *
+ * <p>The config file is parsed and analyzed with nf-lang ({@link ConfigAnalysis}),
+ * as lint does, and translated into a Groovy AST ({@link ConfigTranslator}),
+ * which Groovy compiles from the conversion phase onwards.
  *
  * @see groovy.lang.GroovyShell::parse()
  * @see groovy.lang.GroovyClassLoader::doParseClass()
@@ -69,8 +78,6 @@ public class ConfigCompiler {
 
     private boolean stripSecrets;
 
-    private Compiler compiler;
-
     private SourceUnit sourceUnit;
 
     public ConfigCompiler(boolean renderClosureAsString, boolean stripSecrets) {
@@ -92,23 +99,21 @@ public class ConfigCompiler {
         var config = new CompilerConfiguration();
         config.addCompilationCustomizers(importCustomizer);
         config.setScriptBaseClass(BASE_CLASS_NAME);
-        config.setPluginFactory(new ConfigParserPluginFactory());
+        config.setPluginFactory(new ParserPluginFactory() {
+            @Override
+            public ParserPlugin createParserPlugin() {
+                return new ConfigParserPlugin();
+            }
+        });
 
         return config;
     }
 
     public Script compile(String text, Path path) throws IOException {
-        return compile0(text, path);
-    }
-
-    private Script compile0(String text, Path path) throws IOException {
         // prepare compiler and source unit
         var unit = new ConfigCompilationUnit(config, loader);
         sourceUnit = unit.createSourceUnit(text, path);
         var collector = new ConfigClassLoader(loader).createCollector(unit, sourceUnit);
-
-        compiler = new Compiler(unit);
-        compiler.addSource(sourceUnit);
 
         // compile config file
         unit.addSource(sourceUnit);
@@ -149,54 +154,25 @@ public class ConfigCompiler {
 
     private class ConfigCompilationUnit extends CompilationUnit {
 
-        private static final List<ClassNode> DEFAULT_IMPORTS = defaultImports();
-
-        private static List<ClassNode> defaultImports() {
-            return DEFAULT_IMPORT_NAMES.stream()
-                .map(name -> ClassHelper.makeWithoutCaching(name))
-                .toList();
-        }
+        private final ClassNodeResolver classNodeResolver = new ClassNodeResolver();
 
         ConfigCompilationUnit(CompilerConfiguration configuration, GroovyClassLoader loader) {
             super(configuration, null, loader);
-            super.addPhaseOperation(source -> analyze(source), Phases.CONVERSION);
         }
 
-        private void analyze(SourceUnit source) {
-            // initialize script class
-            var cn = source.getAST().getClasses().get(0);
-
-            // perform strict syntax checking
-            if( source.getSource() instanceof StringReaderSourceWithURI ) {
-                var includeResolver = new ResolveIncludeVisitor(source);
-                includeResolver.visit();
-                for( var error : includeResolver.getErrors() )
-                    source.getErrorCollector().addErrorAndContinue(error);
-            }
-            new ConfigResolveVisitor(source, this, DEFAULT_IMPORTS).visit();
-            if( source.getErrorCollector().hasErrors() )
-                return;
-
-            // convert to Groovy
-            new ConfigToGroovyVisitor(source).visit();
-            new PathCompareVisitor(source).visitClass(cn);
-            if( stripSecrets )
-                new StripSecretsVisitor(source).visitClass(cn);
-            if( renderClosureAsString )
-                new ClosureToStringVisitor(source).visitClass(cn);
-            new GStringToStringVisitor(source).visitClass(cn);
-        }
-
-        SourceUnit createSourceUnit(String source, Path path) {
+        ConfigSourceUnit createSourceUnit(String text, Path path) {
             var readerSource = path != null
-                ? new StringReaderSourceWithURI(source, path.toUri(), getConfiguration())
-                : new StringReaderSource(source, getConfiguration());
-            return new SourceUnit(
-                    uniqueClassName(source),
+                ? new StringReaderSourceWithURI(text, path.toUri(), getConfiguration())
+                : new StringReaderSource(text, getConfiguration());
+            return new ConfigSourceUnit(
+                    uniqueClassName(text),
                     readerSource,
                     getConfiguration(),
                     getClassLoader(),
-                    getErrorCollector());
+                    getErrorCollector(),
+                    this,
+                    text,
+                    path);
         }
 
         /**
@@ -212,6 +188,116 @@ public class ConfigCompiler {
                     .putUnencodedChars(text)
                     .hash();
             return "_nf_config_" + hash;
+        }
+
+        /**
+         * Find a class by its qualified name, including a nested class
+         * written with dots (e.g. {@code groovy.json.JsonGenerator.Options}).
+         *
+         * @param name
+         */
+        ClassNode resolveClass(String name) {
+            var result = lookupClass(name);
+            var lastDot = name.lastIndexOf('.');
+            while( result == null && lastDot > 0 ) {
+                result = lookupClass(name.substring(0, lastDot) + '$' + name.substring(lastDot + 1));
+                lastDot = name.lastIndexOf('.', lastDot - 1);
+            }
+            return result;
+        }
+
+        private ClassNode lookupClass(String name) {
+            var result = classNodeResolver.resolveName(name, this);
+            return result != null && result.isClassNode() ? result.getClassNode() : null;
+        }
+    }
+
+    /**
+     * The source unit of a config file, which builds its AST with
+     * nf-lang instead of the Groovy parser.
+     */
+    private class ConfigSourceUnit extends SourceUnit {
+
+        private final ConfigCompilationUnit unit;
+
+        private final String text;
+
+        private final Path path;
+
+        ConfigSourceUnit(String name, ReaderSource source, CompilerConfiguration configuration, GroovyClassLoader loader, ErrorCollector errors, ConfigCompilationUnit unit, String text, Path path) {
+            super(name, source, configuration, loader, errors);
+            this.unit = unit;
+            this.text = text;
+            this.path = path;
+        }
+
+        /**
+         * Parse, analyze and translate the config file. Errors fail the
+         * compilation.
+         */
+        ModuleNode translate() {
+            var analysis = new ConfigAnalysis(Stdlib.standard(), new FileSourceLoader());
+            var config = analysis.add(path, text);
+            var parse = config.parse();
+            for( var d : parse.diagnostics() ) {
+                if( d.isError() && (parse.wellFormed() || parse.isSyntaxError(d)) )
+                    addError(d);
+            }
+            if( !parse.wellFormed() )
+                throw new MultipleCompilationErrorsException(getErrorCollector());
+            analysis.analyze();
+            for( var d : analysis.analysisDiagnostics(config) ) {
+                if( d.isError() )
+                    addError(d);
+            }
+            if( getErrorCollector().hasErrors() )
+                throw new MultipleCompilationErrorsException(getErrorCollector());
+
+            var module = new ModuleNode(this);
+            new ConfigTranslator(config, analysis.resolution(config), unit::resolveClass, stripSecrets, renderClosureAsString).translate(module);
+            return module;
+        }
+
+        private void addError(Diagnostic d) {
+            var file = d.source();
+            var span = d.span();
+            var message = d.hint() != null ? d.message() + " -- " + d.hint() : d.message();
+            var cause = new SyntaxException(message, file.line(span.start()), file.column(span.start()), file.line(span.end()), file.column(span.end()));
+            getErrorCollector().addErrorAndContinue(new SyntaxErrorMessage(cause, this));
+        }
+    }
+
+    private static class ConfigParserPlugin implements ParserPlugin {
+
+        @Override
+        public Reduction parseCST(SourceUnit sourceUnit, Reader reader) {
+            return null;
+        }
+
+        @Override
+        public ModuleNode buildAST(SourceUnit sourceUnit, ClassLoader classLoader, Reduction cst) {
+            if( !(sourceUnit instanceof ConfigSourceUnit csu) )
+                throw new GroovyBugError("Config parser plugin requires a config source unit: " + sourceUnit.getName());
+            return csu.translate();
+        }
+    }
+
+    /**
+     * A string source with the URI of the config file, which is used to
+     * show the file in error messages.
+     */
+    static class StringReaderSourceWithURI extends StringReaderSource {
+
+        private final URI uri;
+
+        StringReaderSourceWithURI(String string, URI uri, CompilerConfiguration configuration) {
+            super(string, configuration);
+            this.uri = uri;
+        }
+
+        @Override
+        public URI getURI() {
+            return uri;
         }
     }
 

@@ -202,7 +202,7 @@ public final class ScriptResolver {
             if( dynamic.get(id.id()) )
                 error(ErrorCode.E0220, "`" + id.name() + "` is not defined", spans.of(id));
         }
-        resolution = new Resolution(refs, decls, typeRefs, topLevel, diagnostics);
+        resolution = new Resolution(refs, decls, typeRefs, typeDecls, topLevel, diagnostics);
         return resolution;
     }
 

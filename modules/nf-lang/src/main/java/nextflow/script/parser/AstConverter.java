@@ -75,9 +75,11 @@ import static org.codehaus.groovy.ast.expr.VariableExpression.THIS_EXPRESSION;
 import static org.codehaus.groovy.ast.tools.GeneralUtils.*;
 
 /**
- * Base class of the converters from the AST of the hand-written parser
- * to the Groovy-based AST of scripts and config files, which convert the
- * statements and expressions that both have.
+ * Base class of the converter from the AST of the hand-written parser to
+ * the Groovy-based AST of scripts ({@link ScriptAstConverter}), which
+ * converts statements and expressions. Config files are translated to
+ * Groovy by the runtime ({@code ConfigTranslator}), which shares this
+ * expression mapping in {@code GroovyTranslator}.
  *
  * The Groovy AST is the same as the one built by the former ANTLR-based
  * AST builders, including node positions and metadata. Positions follow

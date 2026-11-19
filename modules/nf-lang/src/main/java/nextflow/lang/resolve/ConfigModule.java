@@ -20,10 +20,12 @@ import java.nio.file.Path;
 
 import nextflow.lang.ast.ConfigFile;
 import nextflow.lang.parse.ParseResult;
+import nextflow.lang.parse.Tokens;
 import nextflow.lang.source.SourceFile;
 
 /**
- * A config file: its path, source and parse result. Compared by identity.
+ * A config file: its path, source, tokens and parse result. Compared by
+ * identity.
  *
  * @author Ben Sherman <bentshermann@gmail.com>
  */
@@ -31,25 +33,32 @@ public final class ConfigModule {
 
     private final Path path;
     private final SourceFile source;
+    private final Tokens tokens;
     private final ParseResult<ConfigFile> parse;
 
-    public ConfigModule(Path path, SourceFile source, ParseResult<ConfigFile> parse) {
+    public ConfigModule(Path path, SourceFile source, Tokens tokens, ParseResult<ConfigFile> parse) {
         this.path = path;
         this.source = source;
+        this.tokens = tokens;
         this.parse = parse;
     }
 
-    /** The absolute, normalized path. */
+    /** The absolute, normalized path, or null for a config text without a file. */
     public Path path() {
         return path;
     }
 
+    /** The URI of the file, or null for a config text without a file. */
     public URI uri() {
-        return path.toUri();
+        return path != null ? path.toUri() : null;
     }
 
     public SourceFile source() {
         return source;
+    }
+
+    public Tokens tokens() {
+        return tokens;
     }
 
     public ParseResult<ConfigFile> parse() {
@@ -67,6 +76,6 @@ public final class ConfigModule {
 
     @Override
     public String toString() {
-        return path.toString();
+        return String.valueOf(path);
     }
 }
