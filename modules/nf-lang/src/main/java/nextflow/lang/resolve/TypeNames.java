@@ -88,10 +88,6 @@ final class TypeNames {
         this.typedVariables = typedVariables;
     }
 
-    TypeDecl typeDecl(TypeRef.Named type) {
-        return typeDecls.get(type);
-    }
-
     void resolveBlock(Block block) {
         for( var stmt : block.stmts() )
             resolveStmt(stmt);

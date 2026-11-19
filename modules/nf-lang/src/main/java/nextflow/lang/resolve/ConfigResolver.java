@@ -16,6 +16,7 @@
 package nextflow.lang.resolve;
 
 import java.net.URI;
+import java.nio.file.FileSystemNotFoundException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.BitSet;
@@ -157,16 +158,38 @@ public final class ConfigResolver {
 
     /**
      * Check that the source of an include exists, if it is a local file
-     * given as a string.
+     * given as a literal.
      */
     private void checkInclude(ConfigStmt.Include node) {
-        if( !(unparen(node.path()) instanceof Expr.StrLit s) )
+        var source = literalText(unparen(node.path()));
+        if( source == null )
             return;
-        var includeUri = includeUri(module.uri(), s.value());
-        if( !isLocal(includeUri) )
-            return;
-        if( !loader.exists(Path.of(includeUri)) )
-            error(ErrorCode.E0500, "Invalid include source: '" + includeUri.getPath() + "'", node.span());
+        try {
+            var includeUri = includeUri(module.uri(), source);
+            if( isLocal(includeUri) && !loader.exists(Path.of(includeUri)) )
+                error(ErrorCode.E0500, "Invalid include source: '" + includeUri.getPath() + "'", node.span());
+        }
+        catch( IllegalArgumentException | FileSystemNotFoundException e ) {
+            // e.g. a file URI with a host, which the former visitor failed on
+            error(ErrorCode.E0500, "Invalid include source: '" + source + "'", node.span());
+        }
+    }
+
+    /**
+     * The text of a literal (a constant in the Groovy AST), or null. A float
+     * literal is not a valid include source, and is not checked.
+     */
+    private static String literalText(Expr expr) {
+        // TODO(java21): pattern switch
+        if( expr instanceof Expr.StrLit s )
+            return s.value();
+        if( expr instanceof Expr.IntLit i )
+            return String.valueOf(i.value());
+        if( expr instanceof Expr.BoolLit b )
+            return String.valueOf(b.value());
+        if( expr instanceof Expr.NullLit )
+            return "null";
+        return null;
     }
 
     /**

@@ -204,6 +204,30 @@ class ConfigResolverTest {
         assertThat(Configs.check(config)).isEmpty();
     }
 
+    /** A literal that is not a string is a constant in the Groovy AST, so it was checked as well. */
+    @Test
+    void reportInvalidLiteralIncludeSource(@TempDir Path root) {
+        var config = TestUtils.tempFile(root, "nextflow.config", """
+            includeConfig 1
+            includeConfig true
+            """);
+        assertErrors(Configs.check(config),
+            tuple(1, 1, "Invalid include source: '" + root.resolve("1") + "'"),
+            tuple(2, 1, "Invalid include source: '" + root.resolve("true") + "'"));
+    }
+
+    /** The former visitor failed on a file URI that is not a local path. */
+    @Test
+    void reportIncludeSourceThatIsNotAPath(@TempDir Path root) {
+        var config = TestUtils.tempFile(root, "nextflow.config", """
+            includeConfig 'file://host/x.config'
+            includeConfig 'file:x.config'
+            """);
+        assertErrors(Configs.check(config),
+            tuple(1, 1, "Invalid include source: 'file://host/x.config'"),
+            tuple(2, 1, "Invalid include source: 'file:x.config'"));
+    }
+
     @Test
     void includeUri() {
         var base = URI.create("file:///work/conf/nextflow.config");
