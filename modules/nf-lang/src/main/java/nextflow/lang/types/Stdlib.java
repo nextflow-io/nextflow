@@ -15,7 +15,6 @@
  */
 package nextflow.lang.types;
 
-import java.lang.annotation.Annotation;
 import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Executable;
 import java.lang.reflect.Field;
@@ -44,6 +43,7 @@ import nextflow.script.dsl.Description;
 import nextflow.script.dsl.DslScope;
 import nextflow.script.dsl.FeatureFlag;
 import nextflow.script.dsl.FeatureFlagDsl;
+import nextflow.script.dsl.NamedParam;
 import nextflow.script.dsl.Namespace;
 import nextflow.script.dsl.Nullable;
 import nextflow.script.dsl.Operator;
@@ -60,11 +60,11 @@ import nextflow.script.types.VersionNumber;
  * {@code nextflow.script.dsl} and {@code nextflow.script.namespaces}, which
  * stay the source of truth (javac checks that the runtime implements them).
  *
- * <p>Declarations are reflected on first use and cached. Groovy types in the
- * declarations are recognized by name, so this class does not depend on
- * Groovy: {@code groovy.lang.Closure} is a closure with any parameters,
- * {@code GString} is {@code String}, and {@code @NamedParams} on a map param
- * gives its named params.
+ * <p>Declarations are reflected on first use and cached. The shim
+ * {@link nextflow.script.types.shim.Closure} is a closure with any parameters,
+ * and {@link NamedParam} on a map param gives its named params. A Groovy
+ * {@code GString} (a runtime value) is recognized by name as {@code String},
+ * so this class does not depend on Groovy.
  *
  * <p>Other Java classes are found through a {@link ClassResolver} and
  * reflected the same way, as declarations of kind {@link TypeDecl.Kind#CLASS}.
@@ -75,9 +75,7 @@ import nextflow.script.types.VersionNumber;
  */
 public final class Stdlib {
 
-    private static final String CLOSURE = "groovy.lang.Closure";
     private static final String GSTRING = "groovy.lang.GString";
-    private static final String NAMED_PARAMS = "groovy.transform.NamedParams";
 
     /** The standard types that normalization maps to (see {@link #normalize(Class)}). */
     private static final List<Class<?>> NORMAL_TYPES = List.of(
@@ -385,7 +383,7 @@ public final class Stdlib {
             return Type.OBJECT;
         if( c == void.class || c == Void.class )
             return Type.VOID;
-        if( CLOSURE.equals(c.getName()) )
+        if( c == nextflow.script.types.shim.Closure.class )
             return Type.FunctionType.closure(args != null && args.size() == 1 ? args.get(0) : Type.UNKNOWN);
         if( c.isArray() )
             return listOf(typeOf(c.getComponentType()));
@@ -670,11 +668,20 @@ public final class Stdlib {
 
     private static int compareTypes(Class<?>[] a, Class<?>[] b) {
         for( int i = 0; i < a.length && i < b.length; i++ ) {
-            var result = a[i].getName().compareTo(b[i].getName());
+            var result = sortName(a[i]).compareTo(sortName(b[i]));
             if( result != 0 )
                 return result;
         }
         return Integer.compare(a.length, b.length);
+    }
+
+    /**
+     * The name of a param type for sorting: the closure shim sorts as the
+     * Groovy class that it stands for, which the declarations used before,
+     * so that the order of overloads is kept.
+     */
+    private static String sortName(Class<?> c) {
+        return c == nextflow.script.types.shim.Closure.class ? "groovy.lang.Closure" : c.getName();
     }
 
     /** A supertype as declared, without normalization, so that the class hierarchy is kept. */
@@ -770,32 +777,13 @@ public final class Stdlib {
     }
 
     /**
-     * The named params of a map param, from Groovy's {@code @NamedParams},
-     * read reflectively by name.
+     * The named params of a map param, from {@link NamedParam}.
      */
     private List<ParamDecl.NamedParam> namedParams(java.lang.reflect.Parameter param) {
-        for( var an : param.getAnnotations() ) {
-            if( !NAMED_PARAMS.equals(an.annotationType().getName()) )
-                continue;
-            var result = new ArrayList<ParamDecl.NamedParam>();
-            for( var np : (Annotation[]) member(an, "value") ) {
-                var name = (String) member(np, "value");
-                var type = typeOf((Class<?>) member(np, "type"));
-                var required = (Boolean) member(np, "required");
-                result.add(new ParamDecl.NamedParam(name, type, required));
-            }
-            return result;
-        }
-        return List.of();
-    }
-
-    private static Object member(Annotation an, String name) {
-        try {
-            return an.annotationType().getMethod(name).invoke(an);
-        }
-        catch( ReflectiveOperationException e ) {
-            throw new IllegalStateException("invalid annotation " + an, e);
-        }
+        var result = new ArrayList<ParamDecl.NamedParam>();
+        for( var np : param.getAnnotationsByType(NamedParam.class) )
+            result.add(new ParamDecl.NamedParam(np.value(), typeOf(np.type()), np.required()));
+        return result;
     }
 
     private static String description(AnnotatedElement el) {

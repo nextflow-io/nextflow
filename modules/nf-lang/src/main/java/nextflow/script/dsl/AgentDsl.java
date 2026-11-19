@@ -15,7 +15,6 @@
  */
 package nextflow.script.dsl;
 
-import groovy.transform.NamedParam;
 import nextflow.script.types.TaskConfig;
 
 /**

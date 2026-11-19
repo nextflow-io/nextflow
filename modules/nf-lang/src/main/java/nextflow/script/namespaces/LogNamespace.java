@@ -15,7 +15,6 @@
  */
 package nextflow.script.namespaces;
 
-import groovy.lang.Closure;
 import nextflow.script.dsl.Description;
 import nextflow.script.dsl.Namespace;
 

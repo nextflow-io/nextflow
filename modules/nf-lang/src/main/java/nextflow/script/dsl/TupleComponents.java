@@ -29,4 +29,7 @@ import java.lang.annotation.Target;
 @Target(ElementType.TYPE_USE)
 public @interface TupleComponents {
     Class[] value();
+
+    /** The element type of the receiver, e.g. {@code E} for a {@code List<E>}. */
+    interface Element {}
 }

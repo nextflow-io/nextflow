@@ -21,11 +21,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import groovy.lang.Closure;
 import nextflow.script.dsl.Constant;
 import nextflow.script.dsl.Description;
 import nextflow.script.dsl.Namespace;
 import nextflow.script.types.Duration;
+import nextflow.script.types.shim.Closure;
 
 public interface WorkflowNamespace extends Namespace {
 

@@ -36,8 +36,8 @@ import org.junit.jupiter.api.Test;
 /**
  * Specifies that the type model does not depend on Groovy: the classes of
  * {@code nextflow.lang} do not reference Groovy or the Groovy-based nf-lang
- * classes, and the type model is the same in a class loader without Groovy
- * for every declaration that does not itself reference Groovy.
+ * classes, and the type model of every declaration is the same in a class
+ * loader without Groovy.
  *
  * @author Ben Sherman <ben.sherman@seqera.io>
  */
@@ -85,26 +85,6 @@ class GroovyFreeTest {
         assertThat(checked).isGreaterThan(100);
     }
 
-    /**
-     * The declarations that reference Groovy types in their signatures
-     * ({@code Closure}) or annotations ({@code @NamedParams}), directly or
-     * through a supertype. They must be made Groovy-free before Groovy is
-     * removed from nf-lang (phase 3).
-     */
-    static final Set<String> GROOVY_DECLARATIONS = Set.of(
-        "nextflow.script.dsl.AgentDsl$AgentOutputDsl",
-        "nextflow.script.dsl.FileOutputDsl",
-        "nextflow.script.dsl.OutputDsl",
-        "nextflow.script.dsl.ProcessDsl$DirectiveDsl",
-        "nextflow.script.dsl.ProcessDsl$OutputDslV2",
-        "nextflow.script.dsl.ScriptDsl",
-        "nextflow.script.dsl.WorkflowDslV1",
-        "nextflow.script.namespaces.ChannelNamespace",
-        "nextflow.script.namespaces.WorkflowNamespace",
-        "nextflow.script.types.Channel",
-        "nextflow.script.types.shim.Path"
-    );
-
     @Test
     void modelIsBuiltWithoutGroovy() throws Exception {
         var expected = new TreeMap<String,String>();
@@ -135,8 +115,7 @@ class GroovyFreeTest {
             }
         }
 
-        assertThat(groovy).isEqualTo(new TreeSet<>(GROOVY_DECLARATIONS));
-        expected.keySet().removeAll(GROOVY_DECLARATIONS);
+        assertThat(groovy).isEmpty();
         assertThat(actual).isEqualTo(expected);
         assertThat(actual).containsKeys("nextflow.script.types.shim.List", "nextflow.script.types.Value", "nextflow.script.dsl.ProcessDsl");
     }

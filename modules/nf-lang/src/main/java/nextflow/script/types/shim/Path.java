@@ -17,10 +17,10 @@ package nextflow.script.types.shim;
 
 import java.util.function.Consumer;
 
-import groovy.transform.NamedParam;
-import groovy.transform.NamedParams;
 import nextflow.script.dsl.Constant;
 import nextflow.script.dsl.Description;
+import nextflow.script.dsl.NamedParam;
+import nextflow.script.dsl.NamedParams;
 import nextflow.script.dsl.Ops;
 
 @Description("""

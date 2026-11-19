@@ -59,8 +59,7 @@ class StdlibSnapshotTest {
 
     /** Classes in the declaration packages that are not declarations. */
     static final Set<String> NOT_DECLARATIONS = Set.of(
-        "nextflow.script.dsl.Types",
-        "nextflow.script.types.TypeCheckingUtils"
+        "nextflow.script.types.shim.Closure"
     );
 
     /**

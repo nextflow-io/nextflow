@@ -19,8 +19,6 @@ import java.nio.file.Path;
 import java.util.Map;
 import java.util.Set;
 
-import groovy.transform.NamedParam;
-import groovy.transform.NamedParams;
 
 /**
  * The output functions that collect files from the task directory, shared by

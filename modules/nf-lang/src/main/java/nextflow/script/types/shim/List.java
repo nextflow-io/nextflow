@@ -17,7 +17,6 @@ package nextflow.script.types.shim;
 
 import java.util.function.Predicate;
 
-import groovy.transform.stc.FirstParam;
 import nextflow.script.dsl.Description;
 import nextflow.script.dsl.Ops;
 import nextflow.script.dsl.TupleComponents;
@@ -106,7 +105,7 @@ public interface List<E> extends Iterable<E> {
     @Description("""
         Returns a list of 2-tuples corresponding to the value and index of each element in the list.
     """)
-    List<@TupleComponents({ FirstParam.class, Integer.class }) Tuple> withIndex();
+    List<@TupleComponents({ TupleComponents.Element.class, Integer.class }) Tuple> withIndex();
 
 }
 

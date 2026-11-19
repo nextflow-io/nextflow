@@ -21,12 +21,12 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
-import groovy.lang.Closure;
-import groovy.transform.NamedParam;
-import groovy.transform.NamedParams;
 import nextflow.script.dsl.Description;
+import nextflow.script.dsl.NamedParam;
+import nextflow.script.dsl.NamedParams;
 import nextflow.script.dsl.Operator;
 import nextflow.script.types.Record;
+import nextflow.script.types.shim.Closure;
 
 @Description("""
     A channel is an asynchronous sequence of values. It is used to facilitate dataflow logic in a workflow.

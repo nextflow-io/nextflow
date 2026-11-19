@@ -154,12 +154,12 @@ class StdlibTest {
         }
 
         @Test
-        void groovyTypesHaveAGroovyFreeMeaning() {
+        void closuresNamedParamsAndVarargs() {
             var dsl = STDLIB.decl(ScriptDsl.class);
             // Closure: a closure with any params
             var sendMail = dsl.findMethods("sendMail").stream().filter(m -> m.params().get(0).type() instanceof Type.FunctionType).findFirst().orElseThrow();
             assertThat(((Type.FunctionType) sendMail.params().get(0).type()).anyParams()).isTrue();
-            // @NamedParams: the named params of a map param
+            // @NamedParam: the named params of a map param
             var file = dsl.findMethods("file").stream().filter(m -> m.params().size() == 2).findFirst().orElseThrow();
             assertThat(file.params().get(0).namedParams()).extracting(ParamDecl.NamedParam::name)
                 .containsExactly("checkIfExists", "followLinks", "glob", "hidden", "maxDepth", "type");

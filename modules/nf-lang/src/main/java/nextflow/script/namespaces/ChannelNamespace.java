@@ -19,13 +19,13 @@ import java.nio.file.Path;
 import java.util.Collection;
 import java.util.Map;
 
-import groovy.lang.Closure;
-import groovy.transform.NamedParam;
-import groovy.transform.NamedParams;
 import nextflow.script.dsl.Description;
+import nextflow.script.dsl.NamedParam;
+import nextflow.script.dsl.NamedParams;
 import nextflow.script.dsl.Namespace;
 import nextflow.script.types.Channel;
 import nextflow.script.types.Value;
+import nextflow.script.types.shim.Closure;
 
 public interface ChannelNamespace extends Namespace {
 

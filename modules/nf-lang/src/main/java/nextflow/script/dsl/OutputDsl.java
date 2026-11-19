@@ -18,8 +18,8 @@ package nextflow.script.dsl;
 import java.util.List;
 import java.util.Map;
 
-import groovy.lang.Closure;
 import nextflow.script.types.ParamsMap;
+import nextflow.script.types.shim.Closure;
 
 /**
  * DSL scope for the workflow output definition.

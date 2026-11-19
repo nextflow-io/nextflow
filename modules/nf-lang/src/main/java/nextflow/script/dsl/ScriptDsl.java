@@ -20,15 +20,13 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 
-import groovy.lang.Closure;
-import groovy.transform.NamedParam;
-import groovy.transform.NamedParams;
 import nextflow.script.namespaces.ChannelNamespace;
 import nextflow.script.namespaces.LogNamespace;
 import nextflow.script.namespaces.NextflowNamespace;
 import nextflow.script.namespaces.WorkflowNamespace;
 import nextflow.script.types.Record;
 import nextflow.script.types.Tuple;
+import nextflow.script.types.shim.Closure;
 
 /**
  * The built-in namespaces, constants, and functions in a script.
