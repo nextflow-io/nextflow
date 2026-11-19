@@ -28,8 +28,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 
-import nextflow.module.spi.RemoteModuleResolver;
-import nextflow.module.spi.RemoteModuleResolverProvider;
+import nextflow.lang.resolve.IncludePaths;
 import nextflow.script.ast.IncludeNode;
 import nextflow.script.ast.ScriptNode;
 import org.codehaus.groovy.control.SourceUnit;
@@ -132,52 +131,24 @@ public class ModuleResolver {
     }
 
     /**
-     * @return true if the given include source refers to a local module, i.e. it is a path to a
-     * script. Any other include source is a remote module reference -- a malformed one is
-     * reported as an invalid module reference by the resolver.
+     * @see IncludePaths#isLocalModule(String)
      */
     public static boolean isLocalModule(String source) {
-        return source.startsWith("/") || source.startsWith("./") || source.startsWith("../");
+        return IncludePaths.isLocalModule(source);
     }
 
     /**
-     * Resolve an include source to the URI of the included script.
-     *
-     * @param uri the URI of the including script
-     * @param source the include source
-     * @param projectDir the project directory, used to resolve remote modules
+     * @see IncludePaths#getIncludeUri(URI, String, Path)
      */
     public static URI getIncludeUri(URI uri, String source, Path projectDir) {
-        var localUri = getLocalIncludeUri(uri, source);
-        if( localUri != null )
-            return localUri;
-        // Resolve a remote module relative to the including module's directory
-        // (context-relative), so a workflow module's own dependencies are found under its
-        // nested `modules/` directory (nested vendoring). Any other script -- the entry
-        // script, or a plain local script -- resolves against the project directory.
-        var base = RemoteModuleResolver.resolveBaseDir(uri, projectDir);
-        return RemoteModuleResolverProvider.getInstance()
-            .resolve(source, base)
-            .normalize()
-            .toUri();
+        return IncludePaths.getIncludeUri(uri, source, projectDir);
     }
 
     /**
-     * Resolve a local include source to the URI of the included script.
-     *
-     * @param uri the URI of the including script
-     * @param source the include source
-     * @return the include URI, or null if the source is not a local module
+     * @see IncludePaths#getLocalIncludeUri(URI, String)
      */
     public static URI getLocalIncludeUri(URI uri, String source) {
-        if( !isLocalModule(source) )
-            return null;
-        Path includePath = Path.of(uri).getParent().resolve(source);
-        if( Files.isDirectory(includePath) )
-            includePath = includePath.resolve("main.nf");
-        else if( !source.endsWith(".nf") )
-            includePath = Path.of(includePath.toString() + ".nf");
-        return includePath.normalize().toUri();
+        return IncludePaths.getLocalIncludeUri(uri, source);
     }
 
 }

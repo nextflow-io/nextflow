@@ -30,7 +30,7 @@ import nextflow.exception.AbortOperationException
 import nextflow.module.ModuleReference
 import nextflow.module.ModuleResolver
 import nextflow.module.RegistryClientFactory
-import nextflow.script.control.ModuleResolver as ScriptModuleResolver
+import nextflow.lang.resolve.IncludePaths
 import nextflow.util.TestOnly
 
 /**
@@ -64,7 +64,7 @@ class CmdModuleRun extends CmdRun {
             throw new AbortOperationException("Module name/path not provided")
         }
 
-        final moduleFile = ScriptModuleResolver.isLocalModule(args[0])
+        final moduleFile = IncludePaths.isLocalModule(args[0])
             ? resolveLocalModule(args[0])
             : resolveRemoteModule(args[0], version)
 

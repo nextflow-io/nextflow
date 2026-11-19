@@ -40,6 +40,7 @@ import nextflow.lang.ast.TypeRef;
 import nextflow.lang.diag.Diagnostic;
 import nextflow.lang.diag.ErrorCode;
 import nextflow.lang.diag.Label;
+import nextflow.lang.resolve.Suggestions;
 import nextflow.lang.source.SourceFile;
 import nextflow.lang.source.Span;
 

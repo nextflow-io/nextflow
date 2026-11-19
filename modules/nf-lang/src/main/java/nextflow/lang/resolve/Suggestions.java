@@ -13,14 +13,14 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package nextflow.lang.parse;
+package nextflow.lang.resolve;
 
 /**
  * Spelling suggestions for misspelled names.
  *
  * @author Ben Sherman <ben.sherman@seqera.io>
  */
-final class Suggestions {
+public final class Suggestions {
 
     private Suggestions() {}
 
@@ -29,7 +29,7 @@ final class Suggestions {
      * case-insensitive match, or else the smallest edit distance of at most
      * a third of the name's length (at least 1). Ties go to the first candidate.
      */
-    static String closest(String name, Iterable<String> candidates) {
+    public static String closest(String name, Iterable<String> candidates) {
         String best = null;
         var bestDistance = Math.max(name.length(), 3) / 3 + 1;
         for (var candidate : candidates) {
@@ -49,7 +49,7 @@ final class Suggestions {
     }
 
     /** Levenshtein distance. */
-    static int distance(String a, String b) {
+    public static int distance(String a, String b) {
         var prev = new int[b.length() + 1];
         var cur = new int[b.length() + 1];
         for (int j = 0; j <= b.length(); j++)
@@ -67,7 +67,7 @@ final class Suggestions {
         return prev[b.length()];
     }
 
-    static String hint(String suggestion) {
+    public static String hint(String suggestion) {
         return suggestion == null ? null : "did you mean `" + suggestion + "`?";
     }
 }

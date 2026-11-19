@@ -29,7 +29,7 @@ import nextflow.script.ast.ScriptNode
 import nextflow.script.ast.WorkflowNode
 import nextflow.script.control.ScriptParser
 import nextflow.script.control.SeverityAware
-import nextflow.script.control.ModuleResolver as ScriptModuleResolver
+import nextflow.lang.resolve.IncludePaths
 import org.yaml.snakeyaml.Yaml
 
 import static nextflow.module.ModuleSpec.ModuleParam
@@ -176,7 +176,7 @@ class ModuleSpecFactory {
             if( source.startsWith('plugin/') )
                 continue
             // a script path is a local include, whether or not it is prefixed with `./`
-            if( ScriptModuleResolver.isLocalModule(source) || source.endsWith('.nf') )
+            if( IncludePaths.isLocalModule(source) || source.endsWith('.nf') )
                 local.add(source)
             else
                 remote.add(source)

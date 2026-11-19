@@ -19,7 +19,7 @@ package nextflow.module
 import groovy.transform.CompileStatic
 import groovy.transform.EqualsAndHashCode
 import nextflow.exception.AbortOperationException
-import nextflow.script.control.ModuleResolver
+import nextflow.lang.resolve.IncludePaths
 
 import java.util.regex.Pattern
 
@@ -61,7 +61,7 @@ class ModuleReference {
         // Trim whitespace
         source = source.trim()
 
-        if( ModuleResolver.isLocalModule(source) ) {
+        if( IncludePaths.isLocalModule(source) ) {
             throw new AbortOperationException("Invalid module reference: '${source}' -- expected a registry module (scope/name), not a local path")
         }
 

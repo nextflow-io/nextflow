@@ -36,7 +36,7 @@ import nextflow.config.control.ConfigParser;
 import nextflow.config.formatter.ConfigFormattingVisitor;
 import nextflow.config.parser.v2.ConfigCompiler;
 import nextflow.script.control.ParanoidWarning;
-import nextflow.script.control.ScriptParser;
+import nextflow.script.control.HybridScriptParser;
 import nextflow.script.control.SeverityAware;
 import nextflow.script.formatter.FormattingOptions;
 import nextflow.script.formatter.ScriptFormattingVisitor;
@@ -212,7 +212,7 @@ public class CorpusDump {
      */
     private void dumpLint(List<Path> files) throws IOException {
         var classLoader = ClassLoaderFactory.create(List.of(project.resolve("lib")));
-        var scriptParser = new ScriptParser(project, classLoader);
+        var scriptParser = new HybridScriptParser(project, classLoader);
         var configParser = new ConfigParser();
 
         var sources = new LinkedHashMap<Path,SourceUnit>();

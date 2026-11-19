@@ -1,0 +1,76 @@
+/*
+ * Copyright 2013-2026, Seqera Labs
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package nextflow.lang.resolve;
+
+import java.net.URI;
+import java.nio.file.Path;
+
+import nextflow.lang.ast.ScriptFile;
+import nextflow.lang.parse.ParseResult;
+import nextflow.lang.source.SourceFile;
+
+/**
+ * A script of a program: its path, source and parse result. Compared by
+ * identity.
+ *
+ * @author Ben Sherman <bentshermann@gmail.com>
+ */
+public final class Module {
+
+    private final Path path;
+    private final SourceFile source;
+    private final ParseResult<ScriptFile> parse;
+
+    Module(Path path, SourceFile source, ParseResult<ScriptFile> parse) {
+        this.path = path;
+        this.source = source;
+        this.parse = parse;
+    }
+
+    /** The absolute, normalized path. */
+    public Path path() {
+        return path;
+    }
+
+    public URI uri() {
+        return path.toUri();
+    }
+
+    public SourceFile source() {
+        return source;
+    }
+
+    public ParseResult<ScriptFile> parse() {
+        return parse;
+    }
+
+    public ScriptFile root() {
+        return parse.root();
+    }
+
+    /**
+     * True if the script has no syntax errors, so that it can be analyzed
+     * (the errors of the checks made by the parser are allowed).
+     */
+    public boolean isWellFormed() {
+        return parse.wellFormed();
+    }
+
+    @Override
+    public String toString() {
+        return path.toString();
+    }
+}

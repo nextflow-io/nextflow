@@ -21,7 +21,9 @@ package nextflow.lang.diag;
  * @author Ben Sherman <ben.sherman@seqera.io>
  */
 public enum Severity {
-    ERROR, WARNING;
+    ERROR, WARNING,
+    /** A remark that only an editor shows, such as a paranoid warning. */
+    HINT;
 
     public String label() {
         return name().toLowerCase();

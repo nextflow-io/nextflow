@@ -33,4 +33,22 @@ public class LazyErrorCollector extends ErrorCollector {
     protected void failIfErrors() {
     }
 
+    /**
+     * Remove the errors and warnings that were added after the given
+     * counts, so that the collector has no errors if none are left.
+     *
+     * @param errorCount
+     * @param warningCount
+     */
+    public void truncate(int errorCount, int warningCount) {
+        while( errors != null && errors.size() > errorCount )
+            errors.removeLast();
+        if( errors != null && errors.isEmpty() )
+            errors = null;
+        while( warnings != null && warnings.size() > warningCount )
+            warnings.removeLast();
+        if( warnings != null && warnings.isEmpty() )
+            warnings = null;
+    }
+
 }

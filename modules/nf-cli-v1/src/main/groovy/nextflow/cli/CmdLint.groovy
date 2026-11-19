@@ -33,6 +33,7 @@ import nextflow.config.control.ConfigParser
 import nextflow.config.formatter.ConfigFormattingVisitor
 import nextflow.exception.AbortOperationException
 import nextflow.script.control.Compiler
+import nextflow.script.control.HybridScriptParser
 import nextflow.script.control.ParanoidWarning
 import nextflow.script.control.ScriptParser
 import nextflow.script.control.SeverityAware
@@ -147,7 +148,7 @@ class CmdLint extends CmdBase {
         final libDir = baseDir.resolve('lib')
         final classLoader = ClassLoaderFactory.create([ libDir ])
 
-        scriptParser = new ScriptParser(baseDir, classLoader)
+        scriptParser = new HybridScriptParser(baseDir, classLoader)
         configParser = new ConfigParser()
         errorListener = switch( outputMode ) {
             case 'json' -> new JsonErrorListener()
