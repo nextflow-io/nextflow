@@ -67,7 +67,27 @@ public final class ModuleGraph {
      * @return the module, or null if the file does not exist
      */
     public Module add(Path path) {
-        var result = load(normalize(path));
+        return addIncludes(load(normalize(path)));
+    }
+
+    /**
+     * Parse the text of a script, unless a script with the same path was
+     * parsed already, and the scripts that it includes.
+     *
+     * @param path the path of the script, which need not exist
+     * @param text
+     */
+    public Module add(Path path, String text) {
+        var normal = normalize(path);
+        var result = modules.get(normal);
+        if( result == null ) {
+            result = parse(normal, text);
+            modules.put(normal, result);
+        }
+        return addIncludes(result);
+    }
+
+    private Module addIncludes(Module result) {
         if( result == null )
             return null;
         var queue = new ArrayDeque<Module>();
@@ -106,11 +126,15 @@ public final class ModuleGraph {
         }
         if( text == null )
             return null;
-        var source = new SourceFile(path.toString(), text);
-        var parse = Parser.parseScript(Lexer.lex(source, true));
-        var result = new Module(path, source, parse);
+        var result = parse(path, text);
         modules.put(path, result);
         return result;
+    }
+
+    private static Module parse(Path path, String text) {
+        var source = new SourceFile(path.toString(), text);
+        var tokens = Lexer.lex(source, true);
+        return new Module(path, source, tokens, Parser.parseScript(tokens));
     }
 
     /**

@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 
 import nextflow.lang.ast.Decl;
 import nextflow.lang.ast.Expr;
@@ -43,14 +44,28 @@ public final class Resolver {
 
     private final LibIndex lib;
 
+    private final Predicate<String> runtimeClasses;
+
     private final Map<Module,Exports> exports = new IdentityHashMap<>();
 
     private final Map<Module,ScriptResolver> resolvers = new IdentityHashMap<>();
 
     public Resolver(Stdlib stdlib, ModuleGraph graph, LibIndex lib) {
+        this(stdlib, graph, lib, null);
+    }
+
+    /**
+     * @param stdlib
+     * @param graph
+     * @param lib
+     * @param runtimeClasses whether a qualified name that is not in the JDK is
+     *     a class of the runtime, or null if the runtime classes are not known
+     */
+    public Resolver(Stdlib stdlib, ModuleGraph graph, LibIndex lib, Predicate<String> runtimeClasses) {
         this.stdlib = stdlib;
         this.graph = graph;
         this.lib = lib;
+        this.runtimeClasses = runtimeClasses;
     }
 
     public Stdlib stdlib() {
@@ -63,6 +78,10 @@ public final class Resolver {
 
     public LibIndex lib() {
         return lib;
+    }
+
+    Predicate<String> runtimeClasses() {
+        return runtimeClasses;
     }
 
     /**

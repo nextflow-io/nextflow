@@ -22,6 +22,7 @@ import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 
 import nextflow.lang.ast.Expr;
 import nextflow.lang.diag.Diagnostic;
@@ -32,6 +33,7 @@ import nextflow.lang.resolve.ModuleGraph;
 import nextflow.lang.resolve.Resolution;
 import nextflow.lang.resolve.Resolver;
 import nextflow.lang.resolve.SourceLoader;
+import nextflow.lang.types.ClassResolver;
 import nextflow.lang.types.Stdlib;
 import nextflow.lang.types.Type;
 import nextflow.lang.types.TypeChecker;
@@ -39,7 +41,7 @@ import nextflow.lang.types.Typing;
 
 /**
  * The analysis of the scripts of a program, for lint, the language server,
- * and (later) the runtime.
+ * and the runtime.
  *
  * <pre>
  * var analysis = new ScriptAnalysis(Stdlib.standard(), new FileSourceLoader(), projectDir);
@@ -76,8 +78,31 @@ public final class ScriptAnalysis {
     }
 
     public ScriptAnalysis(Stdlib stdlib, SourceLoader loader, Path projectDir, LibIndex lib) {
+        this(stdlib, loader, projectDir, lib, null, false);
+    }
+
+    /**
+     * @param stdlib
+     * @param loader
+     * @param projectDir
+     * @param lib the classes declared in {@code lib/}
+     * @param runtimeClasses the classes of the runtime, which decide whether a
+     *     qualified name that is not in the JDK is a class, so that a misspelled
+     *     class name is not defined; or null if they are not known (then such a
+     *     name is an opaque class)
+     * @param includesLib whether the runtime classes include the classes of
+     *     {@code lib/} (the runtime); if not (lint), a qualified name that
+     *     {@code lib/} may declare is an opaque class
+     */
+    public ScriptAnalysis(Stdlib stdlib, SourceLoader loader, Path projectDir, LibIndex lib, ClassResolver runtimeClasses, boolean includesLib) {
+        Predicate<String> classes = null;
+        if( runtimeClasses != null ) {
+            classes = includesLib
+                ? name -> runtimeClasses.resolveQualified(name) != null
+                : name -> runtimeClasses.resolveQualified(name) != null || lib.mayDeclare(name);
+        }
         this.graph = new ModuleGraph(loader, projectDir);
-        this.resolver = new Resolver(stdlib, graph, lib);
+        this.resolver = new Resolver(stdlib, graph, lib, classes);
         this.typeChecker = new TypeChecker(resolver);
     }
 
@@ -91,6 +116,19 @@ public final class ScriptAnalysis {
         if( analyzed )
             throw new IllegalStateException("Scripts cannot be added after the analysis");
         return graph.add(path);
+    }
+
+    /**
+     * Parse the text of a script and the scripts that it includes. The path
+     * is used to resolve includes and need not exist.
+     *
+     * @param path
+     * @param text
+     */
+    public Module add(Path path, String text) {
+        if( analyzed )
+            throw new IllegalStateException("Scripts cannot be added after the analysis");
+        return graph.add(path, text);
     }
 
     /** The modules, including the included modules, in the order in which they were parsed. */
@@ -138,6 +176,19 @@ public final class ScriptAnalysis {
         // included modules are checked before the modules that include them
         for( var module : graph.orderByDependencies(typed) )
             checks.get(module).addAll(typeChecker.check(module).diagnostics());
+    }
+
+    /**
+     * Check the call arity of a typed module, which the analysis checks only
+     * for untyped modules (the type checker checks the calls of typed
+     * modules). The runtime fails on these errors in any module, as before
+     * it ran the type checker.
+     *
+     * @param module a well-formed module
+     */
+    public List<Diagnostic> callArity(Module module) {
+        requireAnalyzed();
+        return CallArity.check(resolver, module);
     }
 
     /**

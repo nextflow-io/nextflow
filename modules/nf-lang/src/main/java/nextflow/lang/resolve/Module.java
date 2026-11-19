@@ -20,11 +20,12 @@ import java.nio.file.Path;
 
 import nextflow.lang.ast.ScriptFile;
 import nextflow.lang.parse.ParseResult;
+import nextflow.lang.parse.Tokens;
 import nextflow.lang.source.SourceFile;
 
 /**
- * A script of a program: its path, source and parse result. Compared by
- * identity.
+ * A script of a program: its path, source, tokens and parse result.
+ * Compared by identity.
  *
  * @author Ben Sherman <bentshermann@gmail.com>
  */
@@ -32,11 +33,13 @@ public final class Module {
 
     private final Path path;
     private final SourceFile source;
+    private final Tokens tokens;
     private final ParseResult<ScriptFile> parse;
 
-    Module(Path path, SourceFile source, ParseResult<ScriptFile> parse) {
+    Module(Path path, SourceFile source, Tokens tokens, ParseResult<ScriptFile> parse) {
         this.path = path;
         this.source = source;
+        this.tokens = tokens;
         this.parse = parse;
     }
 
@@ -51,6 +54,10 @@ public final class Module {
 
     public SourceFile source() {
         return source;
+    }
+
+    public Tokens tokens() {
+        return tokens;
     }
 
     public ParseResult<ScriptFile> parse() {

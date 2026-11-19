@@ -13,15 +13,15 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package nextflow.script.control;
+package nextflow.script.parser.v2;
 
 import java.nio.file.Path;
 import java.util.Collection;
 
-import nextflow.script.ast.RecordNode;
 import org.codehaus.groovy.ast.ClassHelper;
 import org.codehaus.groovy.ast.ClassNode;
-import org.codehaus.groovy.ast.Variable;
+import org.codehaus.groovy.ast.expr.BinaryExpression;
+import org.codehaus.groovy.ast.expr.BooleanExpression;
 import org.codehaus.groovy.ast.expr.Expression;
 import org.codehaus.groovy.ast.stmt.BlockStatement;
 
@@ -50,12 +50,12 @@ class ImplicitStagers {
      * - Inputs with a record collection type (e.g. List&lt;Sample&gt;) are
      *   inspected in the same way, staging the files of every element.
      *
-     * @param param
+     * @param type the declared type of the input
      * @param target
      * @param stagers
      */
-    static void visitInputType(Variable param, Expression target, BlockStatement stagers) {
-        visitInputType(param.getType(), target, false, stagers);
+    static void visitInputType(ClassNode type, Expression target, BlockStatement stagers) {
+        visitInputType(type, target, false, stagers);
     }
 
     private static void visitInputType(ClassNode cn, Expression target, boolean spread, BlockStatement stagers) {
@@ -99,7 +99,10 @@ class ImplicitStagers {
      */
     private static Expression filterNonNull(Expression target) {
         var p = param(ClassHelper.dynamicType(), "p");
-        var notNull = closureX(params(p), stmt(notNullX(varX(p))));
+        // the comparison is delegated to LangHelpers, as any comparison in a script
+        var ne = (BinaryExpression) ((BooleanExpression) notNullX(varX(p))).getExpression();
+        var compare = callX(classX(ClassHelper.makeWithoutCaching("nextflow.util.LangHelpers")), "compareEqual", args(ne.getLeftExpression(), ne.getRightExpression()));
+        var notNull = closureX(params(p), stmt(new BooleanExpression(notX(compare))));
         return safeCallX(target, "findAll", args(notNull));
     }
 

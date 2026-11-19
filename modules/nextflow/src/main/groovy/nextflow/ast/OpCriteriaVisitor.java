@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package nextflow.script.control;
+package nextflow.ast;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -28,6 +28,7 @@ import java.util.Set;
 
 import org.codehaus.groovy.ast.ASTNode;
 import org.codehaus.groovy.ast.ClassCodeExpressionTransformer;
+import org.codehaus.groovy.ast.ClassHelper;
 import org.codehaus.groovy.ast.CodeVisitorSupport;
 import org.codehaus.groovy.ast.Parameter;
 import org.codehaus.groovy.ast.expr.ClosureExpression;
@@ -45,7 +46,6 @@ import org.codehaus.groovy.control.SourceUnit;
 import org.codehaus.groovy.runtime.DefaultGroovyMethods;
 import org.codehaus.groovy.syntax.SyntaxException;
 
-import static nextflow.script.ast.ASTUtils.*;
 import static org.codehaus.groovy.ast.tools.GeneralUtils.*;
 
 /**
@@ -371,5 +371,9 @@ public class OpCriteriaVisitor extends ClassCodeExpressionTransformer {
                 }
             }
         }
+    }
+
+    private static Expression createX(String name, Expression... expressions) {
+        return ctorX(ClassHelper.makeWithoutCaching(name), args(expressions));
     }
 }

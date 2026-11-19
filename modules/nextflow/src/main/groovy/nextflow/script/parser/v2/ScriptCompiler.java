@@ -18,59 +18,63 @@ package nextflow.script.parser.v2;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.Reader;
 import java.net.URI;
+import java.nio.charset.Charset;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.CodeSource;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 import groovy.lang.GroovyClassLoader;
-import groovy.lang.GroovyCodeSource;
 import com.google.common.hash.Hashing;
-import nextflow.script.ast.ScriptNode;
-import nextflow.script.ast.WorkflowNode;
-import nextflow.script.control.CallArityVisitor;
-import nextflow.script.control.CallSiteCollector;
-import nextflow.script.control.Compiler;
-import nextflow.script.control.GStringToStringVisitor;
-import nextflow.script.control.LazyErrorCollector;
-import nextflow.script.control.ModuleResolver;
-import nextflow.script.control.OpCriteriaVisitor;
-import nextflow.script.control.PathCompareVisitor;
-import nextflow.script.control.ProcessNameResolver;
-import nextflow.script.control.ResolveIncludeVisitor;
-import nextflow.script.control.ScriptResolveVisitor;
-import nextflow.script.control.ScriptToGroovyVisitor;
-import nextflow.script.control.StripTypesVisitor;
-import nextflow.script.control.TypeCheckingVisitor;
-import nextflow.script.control.TypeError;
-import nextflow.script.parser.ScriptParserPluginFactory;
-import org.codehaus.groovy.ast.ASTNode;
-import org.codehaus.groovy.ast.ClassHelper;
+import nextflow.lang.analysis.ScriptAnalysis;
+import nextflow.lang.diag.Diagnostic;
+import nextflow.lang.diag.Severity;
+import nextflow.lang.resolve.FileSourceLoader;
+import nextflow.lang.resolve.LibIndex;
+import nextflow.lang.resolve.Module;
+import nextflow.lang.types.ClassResolver;
+import nextflow.lang.types.Stdlib;
+import org.codehaus.groovy.GroovyBugError;
 import org.codehaus.groovy.ast.ClassNode;
 import org.codehaus.groovy.ast.CompileUnit;
-import org.codehaus.groovy.ast.MethodNode;
 import org.codehaus.groovy.ast.ModuleNode;
-import org.codehaus.groovy.control.CompilationFailedException;
+import org.codehaus.groovy.control.ClassNodeResolver;
 import org.codehaus.groovy.control.CompilationUnit;
 import org.codehaus.groovy.control.CompilerConfiguration;
+import org.codehaus.groovy.control.ErrorCollector;
+import org.codehaus.groovy.control.MultipleCompilationErrorsException;
+import org.codehaus.groovy.control.ParserPlugin;
+import org.codehaus.groovy.control.ParserPluginFactory;
 import org.codehaus.groovy.control.Phases;
 import org.codehaus.groovy.control.SourceUnit;
 import org.codehaus.groovy.control.io.FileReaderSource;
 import org.codehaus.groovy.control.io.ReaderSource;
 import org.codehaus.groovy.control.io.StringReaderSource;
 import org.codehaus.groovy.control.messages.SyntaxErrorMessage;
+import org.codehaus.groovy.syntax.Reduction;
+import org.codehaus.groovy.syntax.SyntaxException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
  * Compile a Nextflow script into a Groovy class.
+ *
+ * <p>The script and the scripts that it includes are parsed and analyzed
+ * with nf-lang ({@link ScriptAnalysis}), as lint does, and translated into
+ * Groovy ASTs ({@link ScriptTranslator}), which Groovy compiles from the
+ * conversion phase onwards. Errors fail the compilation; type errors are
+ * only logged.
  *
  * @see groovy.lang.GroovyShell::parse()
  * @see groovy.lang.GroovyClassLoader::doParseClass()
@@ -85,13 +89,16 @@ public class ScriptCompiler {
     private static final String MAIN_CLASS_NAME = "Main";
     private static final String BASE_CLASS_NAME = "nextflow.script.BaseScript";
 
+    // the path of a script without a file, which only resolves absolute includes
+    private static final Path TEXT_PATH = Path.of(DEFAULT_CODE_BASE, MAIN_CLASS_NAME + ".nf");
+
     private final CompilerConfiguration config;
     private final GroovyClassLoader loader;
     private final Path projectDir;
 
-    private Compiler compiler;
+    private ScriptCompilationUnit unit;
 
-    private List<TypeErrorReport> typeErrors = new ArrayList<>();
+    private List<SourceUnit> sources;
 
     public ScriptCompiler(boolean debug, Path targetDirectory, ClassLoader parent, Path projectDir) {
         this(getConfig(debug, targetDirectory), parent, projectDir);
@@ -106,7 +113,12 @@ public class ScriptCompiler {
     public static CompilerConfiguration getConfig(boolean debug, Path targetDirectory) {
         var config = new CompilerConfiguration();
         config.setScriptBaseClass(BASE_CLASS_NAME);
-        config.setPluginFactory(new ScriptParserPluginFactory());
+        config.setPluginFactory(new ParserPluginFactory() {
+            @Override
+            public ParserPlugin createParserPlugin() {
+                return new ScriptParserPlugin();
+            }
+        });
         config.setDebug(debug);
         if( targetDirectory != null )
             config.setTargetDirectory(targetDirectory.toFile());
@@ -114,23 +126,21 @@ public class ScriptCompiler {
     }
 
     public CompileResult compile(String scriptText) throws IOException {
-        return compile0(new GroovyCodeSource(scriptText, MAIN_CLASS_NAME, DEFAULT_CODE_BASE));
+        return compile0(scriptText, null);
     }
 
     public CompileResult compile(File file) throws IOException {
-        return compile0(new GroovyCodeSource(file, config.getSourceEncoding()));
+        return compile0(Files.readString(file.toPath(), Charset.forName(config.getSourceEncoding())), file);
     }
 
     public Collection<SourceUnit> getSources() {
-        if( compiler == null )
-            return null;
-        return compiler.getSources().values();
+        return sources;
     }
 
     public List<SyntaxErrorMessage> getErrors() {
-        if( compiler == null )
+        if( unit == null )
             return null;
-        return compiler.compilationUnit()
+        return unit
             .getErrorCollector()
             .getErrors()
             .stream()
@@ -139,22 +149,58 @@ public class ScriptCompiler {
             .toList();
     }
 
-    private CompileResult compile0(GroovyCodeSource codeSource) throws IOException {
-        // compile main script and included modules
-        var unit = new ScriptCompilationUnit(config, loader);
-        var su = codeSource.getFile() != null
-            ? unit.createSourceUnit(MAIN_CLASS_NAME, codeSource.getFile())
-            : unit.createSourceUnit(codeSource.getName(), codeSource.getScriptText());
-        var collector = new ScriptClassLoader(loader).createCollector(unit, su);
+    private CompileResult compile0(String text, File file) throws IOException {
+        unit = new ScriptCompilationUnit(config, loader);
+        sources = new ArrayList<>();
 
-        compiler = new Compiler(unit);
-        compiler.addSource(su);
+        // parse and analyze the main script and the included modules
+        // (a qualified name is a class only if the runtime has it, incl. lib/)
+        var analysis = new ScriptAnalysis(Stdlib.standard(), new FileSourceLoader(), projectDir, LibIndex.of(projectDir), ClassResolver.of(unit.getClassLoader()), true);
+        var mainModule = analysis.add(file != null ? file.toPath() : TEXT_PATH, text);
+        var main = file != null
+            ? unit.createSourceUnit(MAIN_CLASS_NAME, file)
+            : unit.createSourceUnit(MAIN_CLASS_NAME, text);
+        var moduleSources = new LinkedHashMap<Module,ScriptSourceUnit>();
+        moduleSources.put(mainModule, main);
+        sources.add(main);
+        for( var module : analysis.modules() ) {
+            if( module == mainModule )
+                continue;
+            var su = unit.createSourceUnit(module.uri());
+            moduleSources.put(module, su);
+            sources.add(su);
+        }
 
-        unit.addSource(su);
+        reportParseErrors(mainModule, main);
+        failIfErrors();
+        moduleSources.forEach((module, su) -> {
+            if( module != mainModule )
+                reportParseErrors(module, su);
+        });
+        failIfErrors();
+
+        analysis.analyze();
+        moduleSources.forEach((module, su) -> reportAnalysisErrors(analysis, module, su));
+        failIfErrors();
+        reportTypeErrors(analysis, moduleSources);
+
+        // translate each script to Groovy
+        var program = new ScriptTranslator.Program(analysis, unit::resolveClass);
+        var translators = new ArrayList<ScriptTranslator>();
+        moduleSources.forEach((module, su) -> translators.add(program.add(module, su)));
+        program.declareTypes();
+        for( var translator : translators ) {
+            translator.translate();
+            ((ScriptSourceUnit) translator.sourceUnit()).module = translator.moduleNode();
+        }
+        failIfErrors();
+
+        // compile the Groovy ASTs
+        var collector = new ScriptClassLoader(loader).createCollector(unit, main);
+        for( var su : sources )
+            unit.addSource(su);
         unit.setClassgenCallback(collector);
         unit.compile(Phases.CLASS_GENERATION);
-
-        reportTypeErrors();
 
         // collect script classes
         var classes = (List<Class>) collector.getLoadedClasses().stream()
@@ -167,40 +213,96 @@ public class ScriptCompiler {
             .toList();
 
         // extract main script class
-        var main = classes.stream()
+        var mainClass = classes.stream()
             .filter((c) -> MAIN_CLASS_NAME.equals(c.getSimpleName()))
             .findFirst()
             .get();
 
-        var modules = collectModules(unit, classes);
-        var names = new ProcessNameResolver(unit.getCallSites()).resolve(su);
-        return new CompileResult(main, modules, names.processes(), names.agents());
+        var modules = collectModules(sources.subList(1, sources.size()), classes);
+        var names = new ProcessNameResolver(analysis).resolve(mainModule);
+        return new CompileResult(mainClass, modules, names.processes(), names.agents());
+    }
+
+    private void failIfErrors() {
+        if( unit.getErrorCollector().hasErrors() )
+            throw new MultipleCompilationErrorsException(unit.getErrorCollector());
     }
 
     /**
-     * Report the type errors collected during compilation. Type errors do not
-     * fail the run yet. Each one is logged at debug level and only their
-     * number is reported to the user.
+     * Report the errors of the parser: only the syntax errors if the script
+     * is not well-formed.
      */
-    private void reportTypeErrors() {
+    private static void reportParseErrors(Module module, SourceUnit su) {
+        var parse = module.parse();
+        for( var d : parse.diagnostics() ) {
+            if( d.isError() && (parse.wellFormed() || parse.isSyntaxError(d)) )
+                addError(su, d);
+        }
+    }
+
+    /**
+     * Report the errors of the analysis, except the type errors, in the
+     * order of their position. The call arity of a typed module is checked
+     * as well.
+     */
+    private static void reportAnalysisErrors(ScriptAnalysis analysis, Module module, SourceUnit su) {
+        var typeErrors = typeDiagnostics(analysis, module);
+        var errors = new ArrayList<Diagnostic>();
+        for( var d : analysis.analysisDiagnostics(module) ) {
+            if( d.isError() && !typeErrors.contains(d) )
+                errors.add(d);
+        }
+        if( errors.isEmpty() && module.root().typed() )
+            errors.addAll(analysis.callArity(module));
+        errors.sort(Comparator.comparingInt(d -> d.span().start()));
+        for( var d : errors )
+            addError(su, d);
+    }
+
+    private static Set<Diagnostic> typeDiagnostics(ScriptAnalysis analysis, Module module) {
+        var typing = analysis.typing(module);
+        var result = Collections.newSetFromMap(new IdentityHashMap<Diagnostic,Boolean>());
+        if( typing != null )
+            result.addAll(typing.diagnostics());
+        return result;
+    }
+
+    private static void addError(SourceUnit su, Diagnostic d) {
+        var file = d.source();
+        var span = d.span();
+        var message = d.hint() != null ? d.message() + " -- " + d.hint() : d.message();
+        var cause = new SyntaxException(message, file.line(span.start()), file.column(span.start()), file.line(span.end()), file.column(span.end()));
+        su.getErrorCollector().addErrorAndContinue(new SyntaxErrorMessage(cause, su));
+    }
+
+    /**
+     * Report the type errors of the typed scripts. Type errors do not fail
+     * the run yet. Each one is logged at debug level and only their number
+     * is reported to the user.
+     */
+    private static void reportTypeErrors(ScriptAnalysis analysis, Map<Module,ScriptSourceUnit> moduleSources) {
         var numErrors = 0;
-        for( var te : typeErrors ) {
-            log.debug("Type error in {}:{}:{}: {}", te.source(), te.error().getStartLine(), te.error().getStartColumn(), te.error().getOriginalMessage());
-            if( !te.error().isSoftError() )
-                numErrors++;
+        for( var module : analysis.orderByDependencies(moduleSources.keySet()) ) {
+            var typing = analysis.typing(module);
+            if( typing == null )
+                continue;
+            var source = module.source();
+            for( var d : typing.diagnostics() ) {
+                log.debug("Type error in {}:{}:{}: {}", moduleSources.get(module).getName(), source.line(d.span().start()), source.column(d.span().start()), d.message());
+                if( d.severity() == Severity.ERROR )
+                    numErrors++;
+            }
         }
         if( numErrors > 0 )
             log.warn("Type checking found {} error(s) -- run `nextflow lint` to inspect them", numErrors);
     }
 
-    private record TypeErrorReport(String source, TypeError error) {}
-
-    private Map<Path,Class> collectModules(ScriptCompilationUnit unit, List<Class> classes) {
+    private static Map<Path,Class> collectModules(List<SourceUnit> modules, List<Class> classes) {
         // match each module script class to the source path
         // using the class name
         var result = new HashMap<Path,Class>();
         for( var c : classes ) {
-            for( var source : unit.getModules() ) {
+            for( var source : modules ) {
                 if( source.getName().equals(c.getSimpleName()) ) {
                     var path = Path.of(source.getSource().getURI());
                     result.put(path, c);
@@ -229,25 +331,9 @@ public class ScriptCompiler {
         }
     }
 
-    private class ScriptCompilationUnit extends CompilationUnit {
+    private static class ScriptCompilationUnit extends CompilationUnit {
 
-        private static final List<ClassNode> DEFAULT_IMPORTS = List.of(
-            ClassHelper.makeCached(java.nio.file.Path.class),
-            ClassHelper.makeCached(nextflow.script.types.Value.class),
-            ClassHelper.makeWithoutCaching("nextflow.util.Duration"),
-            ClassHelper.makeWithoutCaching("nextflow.util.MemoryUnit"),
-            ClassHelper.makeWithoutCaching("nextflow.util.VersionNumber")
-        );
-
-        private SourceUnit entry;
-
-        private Set<SourceUnit> modules;
-
-        private Set<SourceUnit> analyzed = Collections.newSetFromMap(new IdentityHashMap<>());
-
-        private boolean typeChecked;
-
-        private Map<WorkflowNode, Map<String, MethodNode>> callSites = new IdentityHashMap<>();
+        private final ClassNodeResolver classNodeResolver = new ClassNodeResolver();
 
         ScriptCompilationUnit(CompilerConfiguration configuration, GroovyClassLoader loader) {
             super(configuration, null, loader);
@@ -255,161 +341,22 @@ public class ScriptCompiler {
             // the duplicate class check, avoiding collisions between modules that
             // declare types with the same name.
             this.ast = new ScriptCompileUnit(getClassLoader(), null, getConfiguration());
-            super.addPhaseOperation(source -> analyze(source), Phases.CONVERSION);
-            // each phase operation is applied to every source before the next
-            // one begins, so this operation is the first point at which the
-            // whole program has been analyzed
-            super.addPhaseOperation(source -> typeCheck(), Phases.CONVERSION);
-            super.addPhaseOperation(source -> convertToGroovy(source), Phases.CONVERSION);
         }
 
-        Set<SourceUnit> getModules() {
-            return modules;
-        }
-
-        Map<WorkflowNode, Map<String, MethodNode>> getCallSites() {
-            return callSites;
-        }
-
-        @Override
-        public void addPhaseOperation(ISourceUnitOperation op, int phase) {
-            super.addPhaseOperation((source) -> {
-                // skip main script on second conversion pass
-                if( phase == Phases.CONVERSION && source == entry )
-                    return;
-                op.call(source);
-            }, phase);
-        }
-
-        @Override
-        public void addPhaseOperation(IPrimaryClassNodeOperation op, int phase) {
-            super.addPhaseOperation((source, context, classNode) -> {
-                // skip main script on second conversion pass
-                if( phase == Phases.CONVERSION && source == entry )
-                    return;
-                op.call(source, context, classNode);
-            }, phase);
-        }
-
-        private void analyze(SourceUnit source) {
-            // on first pass, recursively add included modules to queue
-            if( entry == null ) {
-                modules = new ModuleResolver(projectDir, compiler).resolve(source, uri -> createSourceUnit(uri));
-                for( var su : modules )
-                    addSource(su);
-                entry = source;
-                // wait for modules to be parsed before analyzing main script
-                if( !modules.isEmpty() )
-                    return;
-            }
-
-            // on second pass, all source files have been parsed
-            // construct script imports
-            var sn = (ScriptNode) source.getAST();
-            var imports = new ArrayList<ClassNode>();
-            imports.addAll(DEFAULT_IMPORTS);
-            var channelType = sn.isTypingEnabled()
-                ? ClassHelper.makeCached(nextflow.script.types.Channel.class)
-                : ClassHelper.makeWithoutCaching("nextflow.Channel");
-            imports.add(channelType);
-
-            // perform strict syntax checking
-            var includeResolver = new ResolveIncludeVisitor(source, projectDir, compiler);
-            includeResolver.visit();
-            for( var error : includeResolver.getErrors() )
-                source.getErrorCollector().addErrorAndContinue(error);
-            new ScriptResolveVisitor(source, this, imports, Collections.emptyList()).visit();
-            if( source.getErrorCollector().hasErrors() )
-                return;
-            new CallArityVisitor(source).visit();
-            if( source.getErrorCollector().hasErrors() )
-                return;
-
-            // mark script as analyzed so that it proceeds to Groovy compilation
-            analyzed.add(source);
-        }
-
-        /**
-         * Type check each script with static typing enabled. A module is checked
-         * before the scripts that include it, so that inferred types are resolved
-         * before a consumer reads them.
-         *
-         * The check is performed once, after every script has been analyzed and
-         * before any of them is converted to Groovy, since that conversion
-         * erases the type annotations.
-         */
-        private void typeCheck() {
-            // on the first pass, the entry script waits for its modules
-            // and nothing has been analyzed yet
-            if( typeChecked || !analyzed.contains(entry) )
-                return;
-            typeChecked = true;
-            var moduleResolver = new ModuleResolver(projectDir, compiler);
-            for( var source : moduleResolver.orderByDependencies(compiler.getSources().values()) ) {
-                if( !analyzed.contains(source) )
-                    continue;
-                if( !(source.getAST() instanceof ScriptNode sn) || !sn.isTypingEnabled() )
-                    continue;
-                typeCheck(source);
-            }
-        }
-
-        private void typeCheck(SourceUnit source) {
-            // report type errors to a separate collector so that they
-            // do not fail the compilation
-            var errorCollector = new LazyErrorCollector(getConfiguration());
-            new TypeCheckingVisitor(source, errorCollector).visit();
-            var errors = errorCollector.getErrors();
-            if( errors == null )
-                return;
-            for( var message : errors ) {
-                if( message instanceof SyntaxErrorMessage sem && sem.getCause() instanceof TypeError te )
-                    typeErrors.add(new TypeErrorReport(source.getName(), te));
-            }
-        }
-
-        private void convertToGroovy(SourceUnit source) {
-            // skip sources that have not passed analysis
-            // (entry on the first pass, or any source with errors)
-            if( !analyzed.contains(source) )
-                return;
-
-            // collect call sites for each workflow in the script
-            callSites.putAll(new CallSiteCollector().apply(source));
-
-            // convert to Groovy
-            var sn = (ScriptNode) source.getAST();
-            for ( var type : DEFAULT_IMPORTS )
-                sn.addImport(type.getNameWithoutPackage(), type);
-            sn.addStaticStarImport(null, ClassHelper.makeWithoutCaching("nextflow.Nextflow"));
-
-            var channelNamespace = sn.isTypingEnabled()
-                ? ClassHelper.makeWithoutCaching("nextflow.dataflow.ChannelNamespace")
-                : ClassHelper.makeWithoutCaching("nextflow.Channel");
-            sn.addImport("channel", channelNamespace);
-
-            var cn = sn.getClasses().get(0);
-            new ScriptToGroovyVisitor(source).visit();
-            new StripTypesVisitor(source).visitClass(cn);
-            new PathCompareVisitor(source).visitClass(cn);
-            new OpCriteriaVisitor(source).visitClass(cn);
-            new GStringToStringVisitor(source).visitClass(cn);
-        }
-
-        SourceUnit createSourceUnit(URI uri) {
+        ScriptSourceUnit createSourceUnit(URI uri) {
             return createSourceUnit(uniqueClassName(uri), new File(uri));
         }
 
-        SourceUnit createSourceUnit(String name, File file) {
+        ScriptSourceUnit createSourceUnit(String name, File file) {
             return createSourceUnit(name, new FileReaderSource(file, getConfiguration()));
         }
 
-        SourceUnit createSourceUnit(String name, String source) {
+        ScriptSourceUnit createSourceUnit(String name, String source) {
             return createSourceUnit(name, new StringReaderSource(source, getConfiguration()));
         }
 
-        SourceUnit createSourceUnit(String name, ReaderSource source) {
-            return new SourceUnit(
+        ScriptSourceUnit createSourceUnit(String name, ReaderSource source) {
+            return new ScriptSourceUnit(
                     name,
                     source,
                     getConfiguration(),
@@ -430,6 +377,55 @@ public class ScriptCompiler {
                     .putUnencodedChars(uri.toString())
                     .hash();
             return "_nf_script_" + hash;
+        }
+
+        /**
+         * Find a class by its qualified name, including a nested class
+         * written with dots (e.g. {@code groovy.json.JsonGenerator.Options}).
+         *
+         * @param name
+         */
+        ClassNode resolveClass(String name) {
+            var result = lookupClass(name);
+            var lastDot = name.lastIndexOf('.');
+            while( result == null && lastDot > 0 ) {
+                result = lookupClass(name.substring(0, lastDot) + '$' + name.substring(lastDot + 1));
+                lastDot = name.lastIndexOf('.', lastDot - 1);
+            }
+            return result;
+        }
+
+        private ClassNode lookupClass(String name) {
+            var result = classNodeResolver.resolveName(name, this);
+            return result != null && result.isClassNode() ? result.getClassNode() : null;
+        }
+    }
+
+    /**
+     * The source unit of a script, whose AST is translated from the
+     * analysis instead of parsed by Groovy.
+     */
+    private static class ScriptSourceUnit extends SourceUnit {
+
+        ModuleNode module;
+
+        ScriptSourceUnit(String name, ReaderSource source, CompilerConfiguration configuration, GroovyClassLoader loader, ErrorCollector errors) {
+            super(name, source, configuration, loader, errors);
+        }
+    }
+
+    private static class ScriptParserPlugin implements ParserPlugin {
+
+        @Override
+        public Reduction parseCST(SourceUnit sourceUnit, Reader reader) {
+            return null;
+        }
+
+        @Override
+        public ModuleNode buildAST(SourceUnit sourceUnit, ClassLoader classLoader, Reduction cst) {
+            if( !(sourceUnit instanceof ScriptSourceUnit ssu) || ssu.module == null )
+                throw new GroovyBugError("Script parser plugin requires a translated script: " + sourceUnit.getName());
+            return ssu.module;
         }
     }
 

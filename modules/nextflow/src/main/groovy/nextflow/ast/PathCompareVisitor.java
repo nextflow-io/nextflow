@@ -14,9 +14,10 @@
  * limitations under the License.
  */
 
-package nextflow.script.control;
+package nextflow.ast;
 
 import org.codehaus.groovy.ast.ClassCodeExpressionTransformer;
+import org.codehaus.groovy.ast.ClassHelper;
 import org.codehaus.groovy.ast.expr.BinaryExpression;
 import org.codehaus.groovy.ast.expr.ClosureExpression;
 import org.codehaus.groovy.ast.expr.Expression;
@@ -24,7 +25,6 @@ import org.codehaus.groovy.ast.expr.MethodCallExpression;
 import org.codehaus.groovy.control.SourceUnit;
 import org.codehaus.groovy.syntax.Types;
 
-import static nextflow.script.ast.ASTUtils.*;
 import static org.codehaus.groovy.ast.tools.GeneralUtils.*;
 
 /**
@@ -100,7 +100,7 @@ public class PathCompareVisitor extends ClassCodeExpressionTransformer {
 
     private MethodCallExpression call(String method, Expression left, Expression right) {
         return callX(
-            classX("nextflow.util.LangHelpers"),
+            classX(ClassHelper.makeWithoutCaching("nextflow.util.LangHelpers")),
             method,
             args(transform(left), transform(right)));
     }

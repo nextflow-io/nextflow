@@ -93,7 +93,10 @@ class LintParityTest {
             "error 3:1-3:24 `R` is already declared");
     }
 
-    /** The name of the script file is the name of its Groovy class, which resolves as a type. */
+    /**
+     * The name of the script file is not a type: the runtime names the class
+     * of a script {@code Main} or after a hash of its path.
+     */
     @Test
     void scriptClassName() {
         assertLint("""
@@ -102,6 +105,7 @@ class LintParityTest {
                 println other
             }
             """,
+            "error 2:13-2:17 `main` is not defined",
             "error 3:13-3:18 `other` is not defined");
     }
 

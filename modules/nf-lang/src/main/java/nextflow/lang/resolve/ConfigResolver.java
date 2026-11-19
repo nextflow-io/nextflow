@@ -132,7 +132,7 @@ public final class ConfigResolver {
         this.decls = new NodeMap<>(n);
         this.typeRefs = new NodeMap<>(n);
         this.typeDecls = new NodeMap<>(n);
-        this.types = new TypeNames(stdlib, source, spans, refs, typeRefs, typeDecls, dynamic, new BitSet(), this::lookupTypeName, diagnostics::add, false, runtimeClasses);
+        this.types = new TypeNames(stdlib, source, spans, refs, typeRefs, typeDecls, dynamic, new BitSet(), this::lookupTypeName, diagnostics::add, false, runtimeClasses != null ? name -> runtimeClasses.resolveQualified(name) != null : null);
         this.scope = new Scope(null, stdlib.decl(ConfigDsl.class));
     }
 

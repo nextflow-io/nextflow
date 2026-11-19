@@ -33,8 +33,10 @@ import nextflow.lang.format.Formatter;
 import nextflow.lang.format.FormattingOptions;
 import nextflow.lang.parse.ParseResult;
 import nextflow.lang.resolve.FileSourceLoader;
+import nextflow.lang.resolve.LibIndex;
 import nextflow.lang.resolve.Module;
 import nextflow.lang.source.SourceFile;
+import nextflow.lang.types.ClassResolver;
 import nextflow.lang.types.Stdlib;
 import org.codehaus.groovy.control.CompilerConfiguration;
 import org.codehaus.groovy.control.SourceUnit;
@@ -68,7 +70,18 @@ public class ScriptLinter {
     private final Map<Module,SourceUnit> sources = new LinkedHashMap<>();
 
     public ScriptLinter(Path projectDir) {
-        this.analysis = new ScriptAnalysis(Stdlib.standard(), new FileSourceLoader(), projectDir);
+        this(projectDir, null);
+    }
+
+    /**
+     * @param projectDir
+     * @param runtimeClasses the classes of the runtime without {@code lib/}
+     *     (lint does not compile {@code lib/}), which decide whether a
+     *     qualified name is a class, as in the runtime; a qualified name that
+     *     {@code lib/} may declare is an opaque class
+     */
+    public ScriptLinter(Path projectDir, ClassResolver runtimeClasses) {
+        this.analysis = new ScriptAnalysis(Stdlib.standard(), new FileSourceLoader(), projectDir, LibIndex.of(projectDir), runtimeClasses, false);
     }
 
     public ScriptAnalysis analysis() {

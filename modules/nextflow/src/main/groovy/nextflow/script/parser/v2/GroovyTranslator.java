@@ -120,6 +120,9 @@ public abstract class GroovyTranslator {
 
     private int gstringDepth;
 
+    // whether comparisons and GStrings are rewritten
+    private boolean rewriting = true;
+
     /**
      * @param source
      * @param tokens
@@ -428,7 +431,7 @@ public abstract class GroovyTranslator {
             case GE -> "compareGreaterThanEqual";
             default -> null;
         };
-        if( helper != null ) {
+        if( helper != null && rewriting ) {
             var original = ast( binX(left, token(e.op().text, e.left().span().end()), right), e.span() );
             Expression result = callX(classX(ClassHelper.makeWithoutCaching("nextflow.util.LangHelpers")), helper, args(left, right));
             if( e.op() == Expr.BinaryOp.NE )
@@ -702,7 +705,7 @@ public abstract class GroovyTranslator {
      * with the outer one.
      */
     protected Expression gstringToString(GStringExpression node) {
-        if( gstringDepth > 0 )
+        if( gstringDepth > 0 || !rewriting )
             return node;
         return rewrite(callX(node, "toString", new ArgumentListExpression()), node);
     }
@@ -793,9 +796,14 @@ public abstract class GroovyTranslator {
      * property chain, e.g. {@code meta.id.Foo} in a dynamic process setting.
      */
     private ClassNode classRef(Expr expr) {
-        if( !(resolution.refs().get(expr) instanceof Symbol.Builtin b) || b.type() == null )
+        var symbol = resolution.refs().get(expr);
+        TypeDecl decl = null;
+        if( symbol instanceof Symbol.Builtin b )
+            decl = b.type();
+        else if( symbol instanceof Symbol.TopLevel t )
+            decl = t.type();
+        if( decl == null )
             return null;
-        var decl = b.type();
         var resolved = classNode(decl);
         if( resolved == null && expr instanceof Expr.Property )
             return null;
@@ -835,6 +843,22 @@ public abstract class GroovyTranslator {
     /// HELPERS
 
     /**
+     * Translate an expression without rewriting comparisons and GStrings.
+     *
+     * @param expr
+     */
+    protected Expression expressionWithoutRewrites(Expr expr) {
+        var previous = rewriting;
+        rewriting = false;
+        try {
+            return expression(expr);
+        }
+        finally {
+            rewriting = previous;
+        }
+    }
+
+    /**
      * Record that an expression replaces another one, which has the
      * position of the expression.
      *
@@ -846,7 +870,11 @@ public abstract class GroovyTranslator {
         return result;
     }
 
-    private ASTNode positioned(ASTNode node) {
+    /**
+     * The node that has the position of a node: the expression before
+     * the rewrite, if the node was rewritten.
+     */
+    protected ASTNode positioned(ASTNode node) {
         var original = rewrites.get(node);
         return original != null ? positioned(original) : node;
     }

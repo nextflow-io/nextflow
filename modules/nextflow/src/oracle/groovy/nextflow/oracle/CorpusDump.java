@@ -223,7 +223,7 @@ public class CorpusDump {
         var classLoader = ClassLoaderFactory.create(List.of(project.resolve("lib")));
         // the Groovy AST of scripts is only dumped, lint uses the new analysis
         var scriptParser = new ScriptParser(project, classLoader);
-        var scriptLinter = new ScriptLinter(project);
+        var scriptLinter = new ScriptLinter(project, ClassResolver.of(CorpusDump.class.getClassLoader()));
         // config files have no intermediate Groovy AST, so only their syntax errors are dumped
         var configLinter = new ConfigLinter(ClassResolver.of(CorpusDump.class.getClassLoader()));
 

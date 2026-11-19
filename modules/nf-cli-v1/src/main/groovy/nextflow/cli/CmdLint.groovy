@@ -141,7 +141,7 @@ class CmdLint extends CmdBase {
         if( !spaces && !tabs )
             spaces = 4
 
-        scriptLinter = new ScriptLinter(Path.of(projectDir))
+        scriptLinter = new ScriptLinter(Path.of(projectDir), ClassResolver.of(CmdLint.class.classLoader))
         // config files can name the classes of the runtime, as in ConfigCompiler
         configLinter = new ConfigLinter(ClassResolver.of(CmdLint.class.classLoader))
         errorListener = switch( outputMode ) {

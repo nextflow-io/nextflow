@@ -163,7 +163,7 @@ public final class ScriptResolver {
         this.decls = new NodeMap<>(n);
         this.typeRefs = new NodeMap<>(n);
         this.typeDecls = new NodeMap<>(n);
-        this.types = new TypeNames(stdlib, source, spans, refs, typeRefs, typeDecls, dynamic, classes, this::lookupTypeName, this::report, true, null);
+        this.types = new TypeNames(stdlib, source, spans, refs, typeRefs, typeDecls, dynamic, classes, this::lookupTypeName, this::report, true, resolver.runtimeClasses());
     }
 
     public Module module() {
@@ -1753,9 +1753,6 @@ public final class ScriptResolver {
             if( symbol.name().equals(name) )
                 return symbol;
         }
-        // the class of the script itself, which Groovy names after the file
-        if( name.equals(scriptClassName()) )
-            return Symbol.Builtin.type(TypeDecl.opaque(name));
         var decl = stdlib.standardType(name);
         if( decl != null )
             return Symbol.Builtin.type(decl);
@@ -1776,12 +1773,6 @@ public final class ScriptResolver {
         if( resolver.lib().contains(name) )
             return Symbol.Builtin.type(TypeDecl.opaque(name));
         return null;
-    }
-
-    private String scriptClassName() {
-        var fileName = module.path().getFileName().toString();
-        var dot = fileName.lastIndexOf('.');
-        return dot > 0 ? fileName.substring(0, dot) : fileName;
     }
 
     // -- agent outputs

@@ -19,12 +19,7 @@ import java.util.List;
 
 import nextflow.script.ast.ScriptNode;
 import nextflow.script.control.ScriptParser;
-import nextflow.script.control.ScriptToGroovyHelper;
 import nextflow.test.TestUtils;
-import org.codehaus.groovy.ast.expr.ConstantExpression;
-import org.codehaus.groovy.ast.expr.ConstructorCallExpression;
-import org.codehaus.groovy.ast.expr.ListExpression;
-import org.codehaus.groovy.ast.expr.TupleExpression;
 import org.codehaus.groovy.control.SourceUnit;
 import org.codehaus.groovy.syntax.SyntaxException;
 import org.junit.jupiter.api.Test;
@@ -57,71 +52,6 @@ class AgentParserTest {
 
     private static ScriptNode ast(SourceUnit source) {
         return (ScriptNode) source.getAST();
-    }
-
-    // The prompt closure's free-variable refs (params.*, task.ext.*) are captured via the same
-    // collector that populates process-body BodyDef.valRefs, so AgentToGroovyVisitor can fold
-    // them into the synthetic PromptDef/BodyDef cache key.
-
-    @Test
-    void capturePromptGlobalsAsValRefsExcludingDeclaredInputs() {
-        var source = parse("""
-            nextflow.enable.types = true
-
-            agent eval_agent {
-                model 'openai/gpt-5-mini'
-                tools()
-
-                input:
-                question: String
-
-                output:
-                stdout()
-
-                prompt:
-                \"""
-                ${question} threshold=${params.threshold} args=${task.ext.args}
-                \"""
-            }
-            """);
-        var node = ast(source).getAgents().get(0);
-
-        var refs = (ListExpression) new ScriptToGroovyHelper(source).getVariableRefs(node.prompt);
-        var names = refs.getExpressions().stream()
-            .map(ref -> ((TupleExpression) ((ConstructorCallExpression) ref).getArguments()).getExpression(0))
-            .map(name -> ((ConstantExpression) name).getValue())
-            .toList();
-
-        // the declared input `question` is not captured
-        assertThat(names).containsExactlyInAnyOrder("params.threshold", "task.ext.args");
-    }
-
-    @Test
-    void captureNoPromptValRefsWhenPromptReferencesOnlyDeclaredInputs() {
-        var source = parse("""
-            nextflow.enable.types = true
-
-            agent eval_agent {
-                model 'openai/gpt-5-mini'
-                tools()
-
-                input:
-                question: String
-
-                output:
-                stdout()
-
-                prompt:
-                \"""
-                Question: ${question}
-                \"""
-            }
-            """);
-        var node = ast(source).getAgents().get(0);
-
-        var refs = (ListExpression) new ScriptToGroovyHelper(source).getVariableRefs(node.prompt);
-
-        assertThat(refs.getExpressions()).isEmpty();
     }
 
     @Test

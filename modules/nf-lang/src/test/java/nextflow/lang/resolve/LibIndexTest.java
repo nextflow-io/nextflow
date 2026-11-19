@@ -18,6 +18,9 @@ package nextflow.lang.resolve;
 import java.nio.file.Path;
 import java.util.List;
 
+import nextflow.lang.analysis.ScriptAnalysis;
+import nextflow.lang.types.ClassResolver;
+import nextflow.lang.types.Stdlib;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -76,6 +79,56 @@ class LibIndexTest {
         assertErrors(check(root, main),
             tuple(3, 5, "`WorkflowFLexlmm` is not defined"),
             tuple(7, 5, "`Packaged` is not defined"));
+    }
+
+    @Test
+    void indexQualifiedNamesOfPackages(@TempDir Path root) {
+        ScriptResolverTest.tempFile(root, "lib/my/pkg/Util.groovy", "package my.pkg\nclass Util { static class Inner { } }\n");
+        var index = LibIndex.of(root);
+        assertThat(index.mayDeclare("my.pkg.Util")).isTrue();
+        assertThat(index.mayDeclare("my.pkg.Util.Inner")).isTrue();
+        assertThat(index.mayDeclare("my.pkg.Utils")).isFalse();
+        assertThat(index.mayDeclare("other.Util")).isFalse();
+        // a jar file can declare any class
+        ScriptResolverTest.tempFile(root, "lib/dep.jar", "");
+        assertThat(LibIndex.of(root).mayDeclare("other.Util")).isTrue();
+    }
+
+    /**
+     * When the runtime classes are known, a qualified name that is not in
+     * the JDK is a class if the runtime has it, or (in lint, whose runtime
+     * classes do not include lib/) if lib/ may declare it.
+     */
+    @Test
+    void checkQualifiedNamesAgainstRuntimeClassesAndLib(@TempDir Path root) {
+        ScriptResolverTest.tempFile(root, "lib/my/pkg/Util.groovy", "package my.pkg\nclass Util { }\n");
+        var main = ScriptResolverTest.tempFile(root, "main.nf", """
+            workflow {
+                nextflow.util.Duration.of('1h')
+                foo.bar.Baz.x()
+                my.pkg.Util.two()
+                def x = 1 as foo.bar.Qux
+            }
+            """);
+        ClassResolver runtime = name -> "nextflow.util.Duration".equals(name) ? Object.class : null;
+
+        var lint = new ScriptAnalysis(Stdlib.standard(), new FileSourceLoader(), root, LibIndex.of(root), runtime, false);
+        var module = lint.add(main);
+        lint.analyze();
+        assertErrors(Scripts.errors(lint.diagnostics(module)),
+            tuple(3, 5, "`foo` is not defined"),
+            tuple(5, 13, "`foo.bar.Qux` is not defined"));
+
+        var run = new ScriptAnalysis(Stdlib.standard(), new FileSourceLoader(), root, LibIndex.of(root), runtime, true);
+        module = run.add(main);
+        run.analyze();
+        assertErrors(Scripts.errors(run.diagnostics(module)),
+            tuple(3, 5, "`foo` is not defined"),
+            tuple(4, 5, "`my` is not defined"),
+            tuple(5, 13, "`foo.bar.Qux` is not defined"));
+
+        // without the runtime classes, a qualified name is an opaque class
+        assertErrors(check(root, main));
     }
 
     @Test

@@ -14,12 +14,11 @@
  * limitations under the License.
  */
 
-package nextflow.script.control;
+package nextflow.script.parser.v2;
 
 import java.lang.reflect.Modifier;
 import java.util.List;
 
-import nextflow.script.ast.RecordNode;
 import nextflow.script.types.Channel;
 import nextflow.script.types.Record;
 import nextflow.script.types.Tuple;
@@ -29,6 +28,7 @@ import org.codehaus.groovy.ast.ClassHelper;
 import org.codehaus.groovy.ast.ClassNode;
 import org.codehaus.groovy.ast.FieldNode;
 import org.codehaus.groovy.ast.MethodNode;
+import org.codehaus.groovy.ast.ModuleNode;
 import org.codehaus.groovy.ast.expr.BinaryExpression;
 import org.codehaus.groovy.ast.expr.CastExpression;
 import org.codehaus.groovy.ast.expr.ClassExpression;
@@ -57,7 +57,7 @@ import static org.codehaus.groovy.ast.tools.GeneralUtils.*;
  *
  * @author Ben Sherman <bentshermman@gmail.com>
  */
-public class StripTypesVisitor extends ClassCodeExpressionTransformer {
+class StripTypesVisitor extends ClassCodeExpressionTransformer {
 
     private static final List<ClassNode> STRIP_TYPES = List.of(
         ClassHelper.makeWithoutCaching("nextflow.Channel"),
@@ -71,8 +71,11 @@ public class StripTypesVisitor extends ClassCodeExpressionTransformer {
 
     private SourceUnit sourceUnit;
 
-    public StripTypesVisitor(SourceUnit sourceUnit) {
+    private ModuleNode moduleNode;
+
+    StripTypesVisitor(SourceUnit sourceUnit, ModuleNode moduleNode) {
         this.sourceUnit = sourceUnit;
+        this.moduleNode = moduleNode;
     }
 
     @Override
@@ -154,7 +157,6 @@ public class StripTypesVisitor extends ClassCodeExpressionTransformer {
 
     private FieldNode parameterizedType(ClassNode type) {
         if( hiddenClassNode == null ) {
-            var moduleNode = sourceUnit.getAST();
             var scriptClass = moduleNode.getClasses().get(0);
             var packageName = scriptClass.getNameWithoutPackage();
             this.hiddenClassNode = new RecordNode(packageName + "." + "__ParameterizedTypes");

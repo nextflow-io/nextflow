@@ -109,7 +109,7 @@ class ScriptResolverTest {
          * {@code file}/{@code files} come from the shared FileOutputDsl rather than
          * ProcessDsl.OutputDslV2. This pins that the process-only {@code env},
          * {@code eval} and {@code stdout} survived the extraction. Which {@code file}
-         * resolves is pinned in AgentToGroovyTest, because a global
+         * resolves is pinned in ResolutionTest, because a global
          * {@code ScriptDsl.file} matches by name and would mask a broken scope here.
          */
         @Test

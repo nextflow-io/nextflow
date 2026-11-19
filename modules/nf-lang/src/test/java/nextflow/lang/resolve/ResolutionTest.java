@@ -182,4 +182,41 @@ class ResolutionTest {
         assertThat(resolution.topLevel().get("f")).hasSize(1);
         assertThat(List.copyOf(analysis.modules())).extracting(m -> m.path().getFileName().toString()).containsExactly("main.nf", "bar.nf");
     }
+
+    /**
+     * {@code file} in an agent output resolves to the declaration of a process
+     * output (FileOutputDsl), not to the driver-side {@code ScriptDsl.file},
+     * which also matches by name.
+     */
+    @Test
+    void resolveFileInAgentAndProcessOutputs() {
+        var analysis = Scripts.analyze("main.nf", """
+            nextflow.enable.types = true
+
+            process CHECK {
+                input:
+                x: String
+                output:
+                file('report.md')
+                script:
+                "true"
+            }
+
+            agent qa {
+                input:
+                x: String
+                output:
+                file('report.md')
+                prompt: "go"
+            }
+            """);
+        var module = Scripts.main(analysis);
+        var owners = new ArrayList<String>();
+        Nodes.walk(module.root(), node -> {
+            if( node instanceof Expr.Call call && "file".equals(call.name().text()) && analysis.resolution(module).refs().get(call) instanceof Symbol.Builtin b )
+                owners.add(b.methods().get(0).owner().qualifiedName());
+            return true;
+        });
+        assertThat(owners).containsExactly("nextflow.script.dsl.FileOutputDsl", "nextflow.script.dsl.FileOutputDsl");
+    }
 }

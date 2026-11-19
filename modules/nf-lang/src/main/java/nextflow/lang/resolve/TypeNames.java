@@ -21,6 +21,7 @@ import java.util.BitSet;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 import nextflow.lang.ast.Arg;
@@ -34,7 +35,6 @@ import nextflow.lang.diag.Diagnostic;
 import nextflow.lang.diag.ErrorCode;
 import nextflow.lang.source.SourceFile;
 import nextflow.lang.source.Span;
-import nextflow.lang.types.ClassResolver;
 import nextflow.lang.types.Stdlib;
 import nextflow.lang.types.Type;
 import nextflow.lang.types.TypeDecl;
@@ -65,7 +65,7 @@ final class TypeNames {
     private final Function<String,Symbol> lookup;
     private final Consumer<Diagnostic> report;
     private final boolean typedVariables;
-    private final ClassResolver runtimeClasses;
+    private final Predicate<String> runtimeClasses;
 
     /**
      * @param dynamic the names that are not variables
@@ -73,13 +73,13 @@ final class TypeNames {
      * @param lookup find a type by its simple name
      * @param typedVariables whether the types of local variables are resolved
      *     (not in a config file, whose variables are untyped)
-     * @param runtimeClasses the classes of the runtime, which decide whether a
-     *     qualified name that is not in the JDK is a class, or null if they are
-     *     not known (then such a name is an opaque class)
+     * @param runtimeClasses whether a qualified name that is not in the JDK is
+     *     a class of the runtime, or null if the runtime classes are not known
+     *     (then such a name is an opaque class)
      */
     TypeNames(Stdlib stdlib, SourceFile source, LegacySpans spans, NodeMap<Symbol> refs, NodeMap<Type> typeRefs,
             NodeMap<TypeDecl> typeDecls, BitSet dynamic, BitSet classes, Function<String,Symbol> lookup,
-            Consumer<Diagnostic> report, boolean typedVariables, ClassResolver runtimeClasses) {
+            Consumer<Diagnostic> report, boolean typedVariables, Predicate<String> runtimeClasses) {
         this.stdlib = stdlib;
         this.source = source;
         this.spans = spans;
@@ -395,7 +395,7 @@ final class TypeNames {
      * runtime has it, or the runtime classes are not known.
      */
     private boolean isRuntimeClass(String name) {
-        return runtimeClasses == null || runtimeClasses.resolveQualified(name) != null;
+        return runtimeClasses == null || runtimeClasses.test(name);
     }
 
     private static boolean isPackageName(String name) {

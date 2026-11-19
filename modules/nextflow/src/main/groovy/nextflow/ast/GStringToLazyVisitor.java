@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package nextflow.script.control;
+package nextflow.ast;
 
 import org.codehaus.groovy.ast.ClassCodeVisitorSupport;
 import org.codehaus.groovy.ast.expr.ClosureExpression;

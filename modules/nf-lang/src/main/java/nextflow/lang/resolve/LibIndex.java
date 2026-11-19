@@ -33,19 +33,20 @@ import java.util.stream.Stream;
  *
  * <p>The index is a scan for declarations ({@code class}, {@code interface},
  * {@code enum}, {@code trait}, {@code record}) in the {@code .groovy} and
- * {@code .java} files without a {@code package} line. Nested classes are
- * indexed too, which can only hide an error.
- * It uses the declared names, not the file names. Classes in a package (or
- * in a jar) can only be named by their qualified name, which is opaque
- * anyway.
+ * {@code .java} files. Nested classes are indexed too, which can only hide
+ * an error. It uses the declared names, not the file names. Classes in a
+ * package (or in a jar) can only be named by their qualified name: they are
+ * indexed by qualified name, so that lint, which checks qualified names
+ * against the runtime classes but not against {@code lib/}, treats them as
+ * opaque instead of not defined (see {@link #mayDeclare}).
  *
  * @author Ben Sherman <bentshermann@gmail.com>
  */
 public final class LibIndex {
 
-    public static final LibIndex EMPTY = new LibIndex(Set.of());
+    public static final LibIndex EMPTY = new LibIndex(Set.of(), Set.of(), false);
 
-    private static final Pattern PACKAGE = Pattern.compile("^\\s*package\\s+[\\w.]+", Pattern.MULTILINE);
+    private static final Pattern PACKAGE = Pattern.compile("^\\s*package\\s+([\\w.]+)", Pattern.MULTILINE);
 
     private static final Pattern DECLARATION = Pattern.compile(
         "^\\s*(?:(?:public|protected|private|abstract|final|static|sealed|non-sealed|strictfp)\\s+)*"
@@ -54,8 +55,14 @@ public final class LibIndex {
 
     private final Set<String> names;
 
-    private LibIndex(Set<String> names) {
+    private final Set<String> qualifiedNames;
+
+    private final boolean hasJars;
+
+    private LibIndex(Set<String> names, Set<String> qualifiedNames, boolean hasJars) {
         this.names = names;
+        this.qualifiedNames = qualifiedNames;
+        this.hasJars = hasJars;
     }
 
     /**
@@ -70,13 +77,20 @@ public final class LibIndex {
         if( !Files.isDirectory(libDir) )
             return EMPTY;
         var result = new HashSet<String>();
+        var qualified = new HashSet<String>();
+        var hasJars = false;
         try( Stream<Path> files = Files.walk(libDir) ) {
-            files.filter(LibIndex::isSource).forEach(file -> scan(file, result));
+            for( var file : (Iterable<Path>) files::iterator ) {
+                if( isSource(file) )
+                    scan(file, result, qualified);
+                else if( file.getFileName().toString().endsWith(".jar") )
+                    hasJars = true;
+            }
         }
         catch( IOException e ) {
             throw new UncheckedIOException(e);
         }
-        return new LibIndex(Collections.unmodifiableSet(result));
+        return new LibIndex(Collections.unmodifiableSet(result), Collections.unmodifiableSet(qualified), hasJars);
     }
 
     /**
@@ -86,9 +100,10 @@ public final class LibIndex {
      */
     public static LibIndex ofSources(Iterable<String> texts) {
         var result = new HashSet<String>();
+        var qualified = new HashSet<String>();
         for( var text : texts )
-            scan(text, result);
-        return new LibIndex(Collections.unmodifiableSet(result));
+            scan(text, result, qualified);
+        return new LibIndex(Collections.unmodifiableSet(result), Collections.unmodifiableSet(qualified), false);
     }
 
     private static boolean isSource(Path file) {
@@ -96,21 +111,29 @@ public final class LibIndex {
         return Files.isRegularFile(file) && (name.endsWith(".groovy") || name.endsWith(".java"));
     }
 
-    private static void scan(Path file, Set<String> result) {
+    private static void scan(Path file, Set<String> result, Set<String> qualified) {
         try {
-            scan(Files.readString(file), result);
+            scan(Files.readString(file), result, qualified);
         }
         catch( IOException e ) {
             // an unreadable file declares nothing
         }
     }
 
-    private static void scan(String text, Set<String> result) {
-        if( PACKAGE.matcher(text).find() )
-            return;
+    /**
+     * Index the classes declared in a source file: by simple name in the
+     * default package, and by qualified name in any other package.
+     */
+    private static void scan(String text, Set<String> result, Set<String> qualified) {
+        var pm = PACKAGE.matcher(text);
+        var packageName = pm.find() ? pm.group(1) : null;
         var m = DECLARATION.matcher(text);
-        while( m.find() )
-            result.add(m.group(1));
+        while( m.find() ) {
+            if( packageName == null )
+                result.add(m.group(1));
+            else
+                qualified.add(packageName + "." + m.group(1));
+        }
     }
 
     /**
@@ -124,5 +147,23 @@ public final class LibIndex {
 
     public Set<String> names() {
         return names;
+    }
+
+    /**
+     * True if a class with the given qualified name may be declared in
+     * {@code lib/}: a class of a source file in a package, or a class
+     * nested in one, or any class if {@code lib/} has jar files (which
+     * are not indexed).
+     *
+     * @param name
+     */
+    public boolean mayDeclare(String name) {
+        if( hasJars || qualifiedNames.contains(name) )
+            return true;
+        for( var q : qualifiedNames ) {
+            if( name.startsWith(q) && name.length() > q.length() && name.charAt(q.length()) == '.' )
+                return true;
+        }
+        return false;
     }
 }
