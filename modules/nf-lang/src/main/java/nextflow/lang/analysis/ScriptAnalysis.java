@@ -23,6 +23,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
+import nextflow.lang.ast.Expr;
 import nextflow.lang.diag.Diagnostic;
 import nextflow.lang.resolve.CallArity;
 import nextflow.lang.resolve.LibIndex;
@@ -32,6 +33,9 @@ import nextflow.lang.resolve.Resolution;
 import nextflow.lang.resolve.Resolver;
 import nextflow.lang.resolve.SourceLoader;
 import nextflow.lang.types.Stdlib;
+import nextflow.lang.types.Type;
+import nextflow.lang.types.TypeChecker;
+import nextflow.lang.types.Typing;
 
 /**
  * The analysis of the scripts of a program, for lint, the language server,
@@ -44,8 +48,8 @@ import nextflow.lang.types.Stdlib;
  * analysis.diagnostics(module);
  * </pre>
  *
- * <p>Type checking is not done yet: the type checker of the Groovy-based
- * analysis checks typed scripts.
+ * <p>Typed modules without errors are type-checked, after the modules they
+ * include.
  *
  * @author Ben Sherman <bentshermann@gmail.com>
  */
@@ -54,6 +58,8 @@ public final class ScriptAnalysis {
     private final ModuleGraph graph;
 
     private final Resolver resolver;
+
+    private final TypeChecker typeChecker;
 
     private final Map<Module,List<Diagnostic>> checks = new IdentityHashMap<>();
 
@@ -72,6 +78,7 @@ public final class ScriptAnalysis {
     public ScriptAnalysis(Stdlib stdlib, SourceLoader loader, Path projectDir, LibIndex lib) {
         this.graph = new ModuleGraph(loader, projectDir);
         this.resolver = new Resolver(stdlib, graph, lib);
+        this.typeChecker = new TypeChecker(resolver);
     }
 
     /**
@@ -107,7 +114,8 @@ public final class ScriptAnalysis {
 
     /**
      * Resolve the names of every well-formed module, then check the call
-     * arity of each untyped module without errors.
+     * arity of each untyped module and the types of each typed module,
+     * if the module has no errors.
      */
     public void analyze() {
         if( analyzed )
@@ -116,14 +124,20 @@ public final class ScriptAnalysis {
         var modules = graph.modules().stream().filter(Module::isWellFormed).toList();
         for( var module : modules )
             resolver.resolver(module).resolve();
+        var typed = new ArrayList<Module>();
         for( var module : modules ) {
             var resolution = resolver.resolver(module).finish();
             var result = new ArrayList<>(resolution.diagnostics());
             var hasErrors = module.parse().hasErrors() || result.stream().anyMatch(Diagnostic::isError);
             if( !module.root().typed() && !hasErrors )
                 result.addAll(CallArity.check(resolver, module));
+            if( module.root().typed() && !hasErrors )
+                typed.add(module);
             checks.put(module, result);
         }
+        // included modules are checked before the modules that include them
+        for( var module : graph.orderByDependencies(typed) )
+            checks.get(module).addAll(typeChecker.check(module).diagnostics());
     }
 
     /**
@@ -134,6 +148,29 @@ public final class ScriptAnalysis {
     public Resolution resolution(Module module) {
         requireAnalyzed();
         return module.isWellFormed() ? resolver.resolver(module).resolution() : null;
+    }
+
+    /**
+     * The types of a typed module without errors, or null.
+     *
+     * @param module
+     */
+    public Typing typing(Module module) {
+        requireAnalyzed();
+        return typeChecker.typing(module);
+    }
+
+    /**
+     * The type of an expression of a well-formed module. The expressions of
+     * a module that was not type-checked have the types that can be computed
+     * without checking it.
+     *
+     * @param module
+     * @param expr
+     */
+    public Type typeOf(Module module, Expr expr) {
+        requireAnalyzed();
+        return typeChecker.typeOf(module, expr);
     }
 
     /**

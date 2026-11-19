@@ -250,8 +250,9 @@ public final class Resolver {
         private Symbol.PipelinePart paramsPart(String name) {
             var type = TypeDecl.ofSource(name, TypeDecl.Kind.RECORD, params, null, decl -> {
                 var properties = new ArrayList<PropertyDecl>();
+                // the params of an included pipeline are partial, so each is nullable
                 for( var param : params.params() )
-                    properties.add(new PropertyDecl(decl, param.name().text(), typeOf(module, param.type()), null, false));
+                    properties.add(new PropertyDecl(decl, param.name().text(), typeOf(module, param.type()).withNullable(true), null, false));
                 return new TypeDecl.Members(List.of(), List.of(), properties, List.of(), null);
             });
             return new Symbol.PipelinePart(name, module, params, type);

@@ -53,7 +53,9 @@ public final class TypeDecl {
         /** A record type declared in a script. */
         RECORD,
         /** An enum type declared in a script. */
-        ENUM
+        ENUM,
+        /** The functions of a script, which own their {@link MethodDecl}s. */
+        SCRIPT
     }
 
     /**
@@ -122,6 +124,27 @@ public final class TypeDecl {
         if( kind != Kind.RECORD && kind != Kind.ENUM )
             throw new IllegalArgumentException("not a script type: " + kind);
         return new TypeDecl(name, name, kind, List.of(), description, false, false, null, node, members);
+    }
+
+    /**
+     * The owner of the functions of a script.
+     *
+     * @param name the script path
+     */
+    public static TypeDecl ofScript(String name) {
+        return new TypeDecl(name, name, Kind.SCRIPT, List.of(), null, false, false, null, null, null);
+    }
+
+    /**
+     * The type of {@code params} in a script with a params block: the
+     * {@code ParamsMap} declaration with the declared params as properties.
+     *
+     * @param base the {@code ParamsMap} declaration
+     * @param node the params block
+     * @param members the declared params
+     */
+    static TypeDecl ofParams(TypeDecl base, Node node, Function<TypeDecl,Members> members) {
+        return new TypeDecl(base.name(), base.qualifiedName(), base.kind(), List.of(), base.description(), false, false, base.javaClass(), node, members);
     }
 
     /**

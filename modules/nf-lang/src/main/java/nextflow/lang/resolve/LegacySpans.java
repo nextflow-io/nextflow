@@ -32,25 +32,26 @@ import nextflow.lang.source.Span;
  * brackets, a {@code $name} interpolation spans the {@code $}, and the
  * condition of {@code when:} spans the section.
  *
- * <p>Temporary: these are artifacts of the ANTLR rule spans, kept only for
- * lint parity until the Groovy-based analysis is removed (phase 3).
+ * <p>Used by name resolution and type checking. Temporary: these are
+ * artifacts of the ANTLR rule spans, kept only for lint parity until the
+ * Groovy-based analysis is removed (phase 3).
  *
  * @author Ben Sherman <bentshermann@gmail.com>
  */
-final class LegacySpans {
+public final class LegacySpans {
 
     private final String text;
 
     private final NodeMap<Span> spans;
 
-    LegacySpans(ScriptFile root) {
+    public LegacySpans(ScriptFile root) {
         this.text = root.source().text();
         this.spans = new NodeMap<>(root.nodeCount());
         visit(root);
     }
 
     /** The span of a node in the Groovy AST. */
-    Span of(Node node) {
+    public Span of(Node node) {
         if( node.id() < 0 )
             return node.span();
         var result = spans.get(node);

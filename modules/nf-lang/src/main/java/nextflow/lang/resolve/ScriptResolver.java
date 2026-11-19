@@ -1838,8 +1838,10 @@ public final class ScriptResolver {
         if( expr instanceof Expr.Paren e )
             return transform(e.expr());
         if( expr instanceof Expr.Property e ) {
-            if( transform(e.receiver()) )
+            if( transform(e.receiver()) ) {
+                enumConstant(e);
                 return false;
+            }
             var symbol = qualifiedClass(e);
             if( symbol == null )
                 return false;
@@ -1913,6 +1915,21 @@ public final class ScriptResolver {
             resolveBlockTypes(e.body());
         }
         return false;
+    }
+
+    /**
+     * Link a property of an enum type of a script to its constant, e.g.
+     * {@code Color.RED}.
+     */
+    private void enumConstant(Expr.Property node) {
+        if( !(refs.get(unparen(node.receiver())) instanceof Symbol.TopLevel tl) || !(tl.decl() instanceof Decl.EnumType d) )
+            return;
+        for( var constant : d.constants() ) {
+            if( constant.name().text().equals(node.name().text()) ) {
+                refs.put(node, new Symbol.EnumConstant(constant.name().text(), tl, constant));
+                return;
+            }
+        }
     }
 
     private static Expr.Ident rootIdent(Expr expr) {
@@ -2056,15 +2073,17 @@ public final class ScriptResolver {
             unresolved.add(null);
         var args = new ArrayList<Type>();
         for( var arg : type.args() )
-            args.add(arg instanceof TypeRef.Named n ? resolveNamed(n, unresolved) : Type.UNKNOWN);
+            args.add(arg instanceof TypeRef.Named n ? resolveNamed(n, unresolved) : Type.OBJECT);
         // the name is shown with the type arguments, which are resolved by now
         if( decl == null && special == null )
             unresolved.set(index, groovyName(type));
         Type result;
         if( special != null )
             result = special;
-        else if( decl == null || decl.javaClass() == Object.class )
+        else if( decl == null )
             result = Type.UNKNOWN;
+        else if( decl.javaClass() == Object.class )
+            result = Type.OBJECT;
         else
             result = stdlib.typeOf(decl, args).withNullable(type.nullable());
         typeRefs.put(type, result);

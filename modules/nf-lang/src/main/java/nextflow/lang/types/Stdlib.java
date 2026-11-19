@@ -172,6 +172,9 @@ public final class Stdlib {
     private final Map<Class<?>,TypeDecl> decls = new ConcurrentHashMap<>();
     private final Map<Class<?>,Type.FunctionType> functionTypes = new ConcurrentHashMap<>();
     private final Map<TypeVariable<?>,Type.TypeVar> methodTypeVars = new ConcurrentHashMap<>();
+    // the reflected method of each method declaration, by identity
+    private final Map<MethodDecl,Method> javaMethods = Collections.synchronizedMap(new java.util.IdentityHashMap<>());
+    private final Map<Class<?>,Map<String,Integer>> declarationOrders = new ConcurrentHashMap<>();
     private volatile Map<String,PropertyDecl> featureFlags;
 
     /**
@@ -345,7 +348,7 @@ public final class Stdlib {
     /**
      * The type of a Java type in a declaration. Standard types are
      * normalized, functional interfaces are function types, {@code Object}
-     * and wildcards are {@link Type#UNKNOWN} (except the wildcard arguments of
+     * and wildcards are {@link Type#OBJECT} (except the wildcard arguments of
      * a functional interface, which are their bounds), and arrays (other than
      * varargs) are lists.
      *
@@ -365,7 +368,7 @@ public final class Stdlib {
         if( type instanceof TypeVariable<?> tv )
             return typeVar(tv);
         if( type instanceof WildcardType )
-            return Type.UNKNOWN;
+            return Type.OBJECT;
         if( type instanceof GenericArrayType gat )
             return listOf(typeOf(gat.getGenericComponentType()));
         throw new IllegalArgumentException("unsupported type: " + type);
@@ -385,7 +388,7 @@ public final class Stdlib {
 
     private Type typeOf(Class<?> c, List<Type> args) {
         if( c == Object.class )
-            return Type.UNKNOWN;
+            return Type.OBJECT;
         if( c == void.class || c == Void.class )
             return Type.VOID;
         if( CLOSURE.equals(c.getName()) )
@@ -576,7 +579,7 @@ public final class Stdlib {
                 continue;
             var constant = method.getAnnotation(Constant.class);
             if( constant != null )
-                properties.add(new PropertyDecl(decl, constant.value(), returnType(method), description(method), deprecated(method)));
+                properties.add(new PropertyDecl(decl, constant.value(), returnType(method), description(method), deprecated(method), method(decl, method)));
             else
                 methods.add(method(decl, method));
         }
@@ -640,7 +643,7 @@ public final class Stdlib {
         var typeParams = new ArrayList<Type.TypeVar>();
         for( var tv : method.getTypeParameters() )
             typeParams.add(typeVar(tv));
-        return new MethodDecl(
+        var result = new MethodDecl(
             owner,
             method.getName(),
             typeParams,
@@ -650,6 +653,42 @@ public final class Stdlib {
             method.isAnnotationPresent(Operator.class),
             deprecated(method),
             Modifier.isStatic(method.getModifiers()));
+        javaMethods.put(result, method);
+        return result;
+    }
+
+    /**
+     * Sort methods of Java classes in the order in which their class files
+     * declare them. A class that a script names (e.g. {@code Math} in
+     * {@code Math.min(a, b)}) was read from its class file by Groovy, so this
+     * is the order in which the former checker tried the overloads of a
+     * static method, whereas the members of a declaration are sorted (see
+     * {@link #sorted}).
+     *
+     * @param methods
+     */
+    public List<MethodDecl> inDeclarationOrder(List<MethodDecl> methods) {
+        // sort each run of methods of the same class
+        var result = new ArrayList<MethodDecl>(methods.size());
+        int i = 0;
+        while( i < methods.size() ) {
+            int j = i + 1;
+            while( j < methods.size() && methods.get(j).owner() == methods.get(i).owner() )
+                j++;
+            var run = new ArrayList<>(methods.subList(i, j));
+            run.sort(Comparator.comparingInt(this::declarationIndex));
+            result.addAll(run);
+            i = j;
+        }
+        return result;
+    }
+
+    private int declarationIndex(MethodDecl method) {
+        var m = javaMethods.get(method);
+        if( m == null )
+            return Integer.MAX_VALUE;
+        var order = declarationOrders.computeIfAbsent(m.getDeclaringClass(), ClassFiles::methodOrder);
+        return order.getOrDefault(m.getName() + ClassFiles.descriptor(m), Integer.MAX_VALUE);
     }
 
     private List<ParamDecl> params(java.lang.reflect.Parameter[] parameters) {

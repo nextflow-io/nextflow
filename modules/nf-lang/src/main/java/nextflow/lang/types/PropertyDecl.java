@@ -25,9 +25,15 @@ package nextflow.lang.types;
  * @param type
  * @param description the {@code @Description} or doc comment, or null
  * @param deprecated
+ * @param getter the {@code @Constant} method, which can also be called as a
+ *     method (e.g. {@code getExtension()}), or null
  * @author Ben Sherman <ben.sherman@seqera.io>
  */
-public record PropertyDecl(TypeDecl owner, String name, Type type, String description, boolean deprecated) {
+public record PropertyDecl(TypeDecl owner, String name, Type type, String description, boolean deprecated, MethodDecl getter) {
+
+    public PropertyDecl(TypeDecl owner, String name, Type type, String description, boolean deprecated) {
+        this(owner, name, type, description, deprecated, null);
+    }
 
     @Override
     public String toString() {

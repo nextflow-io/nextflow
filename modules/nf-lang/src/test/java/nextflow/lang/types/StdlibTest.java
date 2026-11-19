@@ -146,7 +146,7 @@ class StdlibTest {
             // varargs
             var tuple = dsl.findMethods("tuple").get(0);
             assertThat(tuple.isVarargs()).isTrue();
-            assertThat(tuple.params().get(0).type()).isEqualTo(Type.UNKNOWN);
+            assertThat(tuple.params().get(0).type()).isEqualTo(Type.OBJECT);
         }
 
         @Test

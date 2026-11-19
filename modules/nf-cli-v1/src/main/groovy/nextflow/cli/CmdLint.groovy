@@ -32,10 +32,8 @@ import nextflow.BuildInfo
 import nextflow.config.control.ConfigParser
 import nextflow.config.formatter.ConfigFormattingVisitor
 import nextflow.exception.AbortOperationException
-import nextflow.script.control.Compiler
-import nextflow.script.control.HybridScriptParser
+import nextflow.script.control.ScriptLinter
 import nextflow.script.control.ParanoidWarning
-import nextflow.script.control.ScriptParser
 import nextflow.script.control.SeverityAware
 import nextflow.script.formatter.FormattingOptions
 import nextflow.script.formatter.ScriptFormattingVisitor
@@ -114,7 +112,7 @@ class CmdLint extends CmdBase {
     @Parameter(names = ['-tabs'], description = 'Indent with tabs')
     boolean tabs
 
-    private ScriptParser scriptParser
+    private ScriptLinter scriptLinter
 
     private ConfigParser configParser
 
@@ -148,7 +146,7 @@ class CmdLint extends CmdBase {
         final libDir = baseDir.resolve('lib')
         final classLoader = ClassLoaderFactory.create([ libDir ])
 
-        scriptParser = new HybridScriptParser(baseDir, classLoader)
+        scriptLinter = new ScriptLinter(baseDir, classLoader)
         configParser = new ConfigParser()
         errorListener = switch( outputMode ) {
             case 'json' -> new JsonErrorListener()
@@ -174,12 +172,12 @@ class CmdLint extends CmdBase {
         for( final file : files )
             parse(file)
 
-        scriptParser.analyze()
+        scriptLinter.analyze()
         configParser.analyze()
 
         // report errors
-        checkErrors(scriptParser.compiler())
-        checkErrors(configParser.compiler())
+        checkErrors(scriptLinter.sources())
+        checkErrors(configParser.compiler().getSources().values())
 
         // format files if specified
         if( formatting ) {
@@ -224,7 +222,7 @@ class CmdLint extends CmdBase {
     private void parseScript(File file) {
         log.debug "Linting script ${file}"
         errorListener.beforeFile(file)
-        scriptParser.parse(file)
+        scriptLinter.add(file)
     }
 
     private void parseConfig(File file) {
@@ -233,9 +231,8 @@ class CmdLint extends CmdBase {
         configParser.parse(file)
     }
 
-    private void checkErrors(Compiler compiler) {
-        compiler.getSources()
-            .values()
+    private void checkErrors(Collection<SourceUnit> sources) {
+        sources
             .stream()
             .filter((source) -> !isExcludedSource(source))
             .sorted(Comparator.comparing((SourceUnit source) -> source.getSource().getURI()))
@@ -404,7 +401,7 @@ class CmdLint extends CmdBase {
     }
 
     private String formatScript(File file) {
-        final source = scriptParser.compiler().getSource(file.toURI())
+        final source = scriptLinter.source(file.toURI())
         if( !errorsOf(source).isEmpty() ) {
             printErrors(source)
             return null
@@ -413,7 +410,7 @@ class CmdLint extends CmdBase {
         log.debug "Formatting script ${file}"
         errorListener.beforeFormat(file)
 
-        final formatter = new ScriptFormattingVisitor(source, formattingOptions)
+        final formatter = new ScriptFormattingVisitor(scriptLinter.formattingSource(file.toURI()), formattingOptions)
         formatter.visit()
 
         // refuse to format a file whose comments would not be preserved

@@ -36,7 +36,8 @@ import nextflow.config.control.ConfigParser;
 import nextflow.config.formatter.ConfigFormattingVisitor;
 import nextflow.config.parser.v2.ConfigCompiler;
 import nextflow.script.control.ParanoidWarning;
-import nextflow.script.control.HybridScriptParser;
+import nextflow.script.control.ScriptLinter;
+import nextflow.script.control.ScriptParser;
 import nextflow.script.control.SeverityAware;
 import nextflow.script.formatter.FormattingOptions;
 import nextflow.script.formatter.ScriptFormattingVisitor;
@@ -212,15 +213,22 @@ public class CorpusDump {
      */
     private void dumpLint(List<Path> files) throws IOException {
         var classLoader = ClassLoaderFactory.create(List.of(project.resolve("lib")));
-        var scriptParser = new HybridScriptParser(project, classLoader);
+        // the Groovy AST of scripts is only dumped, lint uses the new analysis
+        var scriptParser = new ScriptParser(project, classLoader);
+        var scriptLinter = new ScriptLinter(project, classLoader);
         var configParser = new ConfigParser();
 
         var sources = new LinkedHashMap<Path,SourceUnit>();
         for( var file : files ) {
-            var source = isScript(file)
-                ? scriptParser.parse(file.toFile())
-                : configParser.parse(file.toFile());
-            sources.put(file, source);
+            SourceUnit source;
+            if( isScript(file) ) {
+                source = scriptParser.parse(file.toFile());
+                scriptLinter.add(file.toFile());
+            }
+            else {
+                source = configParser.parse(file.toFile());
+                sources.put(file, source);
+            }
 
             // the analysis mutates the AST, so dump it first
             var errors = source.getErrorCollector().getErrors();
@@ -234,11 +242,11 @@ public class CorpusDump {
             }
         }
 
-        scriptParser.analyze();
+        scriptLinter.analyze();
         configParser.analyze();
 
         for( var file : files ) {
-            var source = sources.get(file);
+            var source = isScript(file) ? scriptLinter.source(file.toUri()) : sources.get(file);
             var errors = errorsOf(source);
             var warnings = warningsOf(source);
             if( !errors.isEmpty() || !warnings.isEmpty() )
@@ -250,7 +258,7 @@ public class CorpusDump {
             if( !warnings.isEmpty() )
                 count("lint.files-with-warnings");
             if( errors.isEmpty() )
-                format(file, source);
+                format(file, isScript(file) ? scriptLinter.formattingSource(file.toUri()) : source);
         }
     }
 

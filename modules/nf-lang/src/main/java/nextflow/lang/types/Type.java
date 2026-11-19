@@ -50,8 +50,16 @@ public sealed interface Type permits Type.Special, Type.ClassType, Type.TypeVar,
      */
     String display();
 
-    /** {@code ?}: the dynamic type (Groovy {@code Object}), assignable to and from any type. */
+    /** {@code ?}: the dynamic type (an untyped value), assignable to and from any type. */
     Special UNKNOWN = Special.UNKNOWN;
+
+    /**
+     * {@code ?}: the type {@code Object} as declared (e.g. {@code x: Object}, a
+     * stdlib method returning {@code Object}, or a wildcard type argument). Any
+     * value can be assigned to it, but unlike {@link #UNKNOWN} its members and
+     * operators are not known, so using them is an error.
+     */
+    Special OBJECT = Special.OBJECT;
 
     /** The type of {@code null}. */
     Special NULL = Special.NULL;
@@ -61,7 +69,7 @@ public sealed interface Type permits Type.Special, Type.ClassType, Type.TypeVar,
 
     /** The types without structure. */
     enum Special implements Type {
-        UNKNOWN("?"), NULL("null"), VOID("void");
+        UNKNOWN("?"), OBJECT("?"), NULL("null"), VOID("void");
 
         private final String display;
 
