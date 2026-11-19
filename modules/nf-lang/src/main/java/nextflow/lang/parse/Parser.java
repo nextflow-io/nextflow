@@ -2793,7 +2793,7 @@ public final class Parser {
         long value = 0;
         if (isAllDigits(digits, radix)) {
             var big = new BigInteger(digits, radix);
-            // TODO: an integer beyond 64 bits without a suffix is a BigInteger in Groovy
+            // only the low 64 bits are kept; the runtime takes the type and value of the literal from its text
             value = big.longValue();
             var max = suffix == 'i' || suffix == 'I' ? Integer.MAX_VALUE : Long.MAX_VALUE;
             var tooLarge = negated ? big.compareTo(BigInteger.valueOf(max).add(BigInteger.ONE)) > 0 : big.compareTo(BigInteger.valueOf(max)) > 0;

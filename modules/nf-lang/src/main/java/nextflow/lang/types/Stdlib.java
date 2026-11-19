@@ -62,9 +62,10 @@ import nextflow.script.types.VersionNumber;
  *
  * <p>Declarations are reflected on first use and cached. The shim
  * {@link nextflow.script.types.shim.Closure} is a closure with any parameters,
- * and {@link NamedParam} on a map param gives its named params. A Groovy
- * {@code GString} (a runtime value) is recognized by name as {@code String},
- * so this class does not depend on Groovy.
+ * and {@link NamedParam} on a map param gives its named params. Groovy types
+ * of other classes are recognized by name, so this class does not depend on
+ * Groovy: {@code groovy.lang.Closure} (e.g. a param of a runtime class) is
+ * also a closure, and {@code GString} (a runtime value) is {@code String}.
  *
  * <p>Other Java classes are found through a {@link ClassResolver} and
  * reflected the same way, as declarations of kind {@link TypeDecl.Kind#CLASS}.
@@ -75,6 +76,7 @@ import nextflow.script.types.VersionNumber;
  */
 public final class Stdlib {
 
+    private static final String CLOSURE = "groovy.lang.Closure";
     private static final String GSTRING = "groovy.lang.GString";
 
     /** The standard types that normalization maps to (see {@link #normalize(Class)}). */
@@ -383,7 +385,7 @@ public final class Stdlib {
             return Type.OBJECT;
         if( c == void.class || c == Void.class )
             return Type.VOID;
-        if( c == nextflow.script.types.shim.Closure.class )
+        if( c == nextflow.script.types.shim.Closure.class || CLOSURE.equals(c.getName()) )
             return Type.FunctionType.closure(args != null && args.size() == 1 ? args.get(0) : Type.UNKNOWN);
         if( c.isArray() )
             return listOf(typeOf(c.getComponentType()));
@@ -676,12 +678,13 @@ public final class Stdlib {
     }
 
     /**
-     * The name of a param type for sorting: the closure shim sorts as the
-     * Groovy class that it stands for, which the declarations used before,
-     * so that the order of overloads is kept.
+     * The name of a param type for sorting. The closure shim sorts as
+     * {@code groovy.lang.Closure}, which the declarations used before it, so
+     * that overloads keep their order (e.g. {@code collectFile(Closure)}
+     * before {@code collectFile(Map)}) and calls resolve as before.
      */
     private static String sortName(Class<?> c) {
-        return c == nextflow.script.types.shim.Closure.class ? "groovy.lang.Closure" : c.getName();
+        return c == nextflow.script.types.shim.Closure.class ? CLOSURE : c.getName();
     }
 
     /** A supertype as declared, without normalization, so that the class hierarchy is kept. */

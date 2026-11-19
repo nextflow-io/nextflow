@@ -171,6 +171,14 @@ class StdlibTest {
         }
 
         @Test
+        void groovyClosuresOfOtherClassesAreClosures() throws Exception {
+            var stdlib = new Stdlib(ClassResolver.of(StdlibTest.class.getClassLoader()));
+            assertThat(stdlib.typeOf(groovy.lang.Closure.class)).isInstanceOf(Type.FunctionType.class);
+            var each = org.codehaus.groovy.runtime.DefaultGroovyMethods.class.getMethod("each", Object.class, groovy.lang.Closure.class);
+            assertThat(stdlib.typeOf(each.getGenericParameterTypes()[1])).isInstanceOf(Type.FunctionType.class);
+        }
+
+        @Test
         void functionalInterfacesAreFunctionTypes() {
             var channel = type(Channel.class, type(Integer.class));
             var decl = STDLIB.declOf(channel);
