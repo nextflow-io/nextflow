@@ -18,7 +18,6 @@ package nextflow.script.control;
 import java.io.File;
 import java.net.URI;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -30,12 +29,13 @@ import nextflow.lang.analysis.ScriptAnalysis;
 import nextflow.lang.diag.Diagnostic;
 import nextflow.lang.diag.ErrorCode;
 import nextflow.lang.diag.Severity;
+import nextflow.lang.format.Formatter;
+import nextflow.lang.format.FormattingOptions;
 import nextflow.lang.parse.ParseResult;
 import nextflow.lang.resolve.FileSourceLoader;
 import nextflow.lang.resolve.Module;
 import nextflow.lang.source.SourceFile;
 import nextflow.lang.types.Stdlib;
-import nextflow.script.dsl.Types;
 import org.codehaus.groovy.control.CompilerConfiguration;
 import org.codehaus.groovy.control.SourceUnit;
 import org.codehaus.groovy.control.messages.SyntaxErrorMessage;
@@ -48,9 +48,8 @@ import org.codehaus.groovy.syntax.Token;
  * ({@link ScriptAnalysis}), and report the diagnostics of each script as the
  * errors and warnings of a Groovy source unit, which lint prints.
  *
- * <p>The Groovy AST of a script is built only to format it, since the
- * formatter has not moved to the new AST yet. Temporary, until lint reports
- * diagnostics directly and the formatter moves to the new AST.
+ * <p>Scripts are formatted with {@link Formatter} on the new AST. The
+ * source units are temporary, until lint reports diagnostics directly.
  *
  * @author Ben Sherman <bentshermann@gmail.com>
  */
@@ -62,19 +61,13 @@ public class ScriptLinter {
         CONFIG.setWarningLevel(WarningMessage.POSSIBLE_ERRORS);
     }
 
-    private final Path projectDir;
-
-    private final GroovyClassLoader classLoader;
+    private final GroovyClassLoader classLoader = new GroovyClassLoader();
 
     private final ScriptAnalysis analysis;
 
     private final Map<Module,SourceUnit> sources = new LinkedHashMap<>();
 
-    private ScriptParser formattingParser;
-
-    public ScriptLinter(Path projectDir, GroovyClassLoader classLoader) {
-        this.projectDir = projectDir;
-        this.classLoader = classLoader;
+    public ScriptLinter(Path projectDir) {
         this.analysis = new ScriptAnalysis(Stdlib.standard(), new FileSourceLoader(), projectDir);
     }
 
@@ -126,28 +119,14 @@ public class ScriptLinter {
     }
 
     /**
-     * The analyzed Groovy AST of a script, for the formatter. The Groovy AST
-     * of every script is built and resolved on first use.
+     * Format a script that was added and analyzed.
      *
      * @param uri
+     * @param options
      */
-    public SourceUnit formattingSource(URI uri) {
-        if( formattingParser == null )
-            formattingParser = parseForFormatting();
-        return formattingParser.compiler().getSource(uri);
-    }
-
-    private ScriptParser parseForFormatting() {
-        var parser = new ScriptParser(projectDir, classLoader);
-        var compiler = parser.compiler();
-        for( var module : analysis.modules() )
-            parser.parse(new File(module.uri()));
-        // the formatter reads the names resolved in the Groovy AST
-        for( var source : new ArrayList<>(compiler.getSources().values()) ) {
-            new ResolveIncludeVisitor(source, projectDir, compiler).visit();
-            new ScriptResolveVisitor(source, compiler.compilationUnit(), Types.DEFAULT_SCRIPT_IMPORTS, Collections.emptyList()).visit();
-        }
-        return parser;
+    public Formatter.Result format(URI uri, FormattingOptions options) {
+        var module = analysis.module(Path.of(uri));
+        return Formatter.format(module.root(), analysis.resolution(module), options);
     }
 
     /**

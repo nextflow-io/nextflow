@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package nextflow.script.formatter;
+package nextflow.lang.format;
 
 import java.util.ArrayList;
 import java.util.BitSet;
@@ -28,26 +28,32 @@ import nextflow.lang.parse.Tokens;
 import nextflow.lang.source.SourceFile;
 
 /**
- * The comments in a source file, collected from the tokens of the lexer.
+ * The comments of a source file, with the line layout that the formatter
+ * needs: which lines have tokens (for blank lines) and the first column of
+ * each line (for indentation).
  *
  * @author Ben Sherman <bentshermann@gmail.com>
  */
-public class Comments {
+public final class Comments {
 
-    public static final Comments EMPTY = new Comments(Collections.emptyList(), new BitSet(), Collections.emptyMap(), null);
+    /**
+     * A comment. The text has its line endings normalized to LF and its
+     * trailing whitespace removed; {@code start} and {@code end} are offsets.
+     *
+     * @param ownLine whether the comment is the first thing on its line, as
+     *     opposed to an end-of-line comment after some code
+     */
+    public record Comment(String text, int start, int end, int line, int column, int lastLine, boolean ownLine) {
+        @Override
+        public String toString() {
+            return text + " (line " + line + ")";
+        }
+    }
 
     private final List<Comment> comments;
 
-    /**
-     * The lines that contain at least one token, used to derive the
-     * number of blank lines above a given line.
-     */
     private final BitSet contentLines;
 
-    /**
-     * The column of the first token on each line, used to tell whether a
-     * node begins its line -- i.e. whether its column is an indentation.
-     */
     private final Map<Integer,Integer> firstColumns;
 
     private final String shebang;
@@ -59,23 +65,20 @@ public class Comments {
         this.shebang = shebang;
     }
 
+    public List<Comment> comments() {
+        return comments;
+    }
+
+    public String shebang() {
+        return shebang;
+    }
+
     /**
-     * Determine whether a position is the first token on its line.
-     *
-     * @param line   1-based
-     * @param column 1-based
+     * Whether an offset is at the first token of its line.
      */
     public boolean startsLine(int line, int column) {
         var first = firstColumns.get(line);
         return first != null && first == column;
-    }
-
-    public List<Comment> getComments() {
-        return comments;
-    }
-
-    public String getShebang() {
-        return shebang;
     }
 
     public int blankLinesBefore(int line) {
@@ -86,11 +89,15 @@ public class Comments {
     }
 
     /**
-     * Collect the comments from the tokens of the hand-written lexer, which
-     * keeps comments apart from the tokens.
+     * Collect the comments of a source file by lexing it.
      *
-     * @param tokens
+     * @param source
+     * @param script whether the source is a script rather than a config file
      */
+    public static Comments of(SourceFile source, boolean script) {
+        return collect(Lexer.lex(source, script));
+    }
+
     public static Comments collect(Tokens tokens) {
         var source = tokens.source();
         var text = source.text();
@@ -103,7 +110,7 @@ public class Comments {
         if( tokens.shebang() != null ) {
             // the shebang must stay on the first line, so it is not
             // subject to comment attachment
-            shebang = text.substring(tokens.shebang().start(), tokens.shebang().end()).replace("\r\n", "\n").replace('\r', '\n').stripTrailing();
+            shebang = normalizeText(text.substring(tokens.shebang().start(), tokens.shebang().end()));
             contentLines.set(1);
             firstColumns.put(1, 1);
         }
@@ -129,15 +136,16 @@ public class Comments {
                     continue;
             }
 
-            var tokenText = text.substring(start, end).replace("\r\n", "\n").replace('\r', '\n').stripTrailing();
+            var raw = text.substring(start, end).stripTrailing();
+            var tokenText = normalizeText(raw);
             var line = source.line(start);
             var column = source.column(start);
-            var lastLine = line + Comment.countNewLines(tokenText);
+            var lastLine = line + countNewLines(tokenText);
             contentLines.set(line, lastLine + 1);
             firstColumns.putIfAbsent(line, column);
 
             if( isComment )
-                comments.add(new Comment(tokenText, line, column, lastCodeLine != line));
+                comments.add(new Comment(tokenText, start, start + raw.length(), line, column, lastLine, lastCodeLine != line));
             else
                 lastCodeLine = lastLine;
         }
@@ -145,24 +153,43 @@ public class Comments {
         return new Comments(comments, contentLines, firstColumns, shebang);
     }
 
-    /**
-     * Get the normalized text of every comment in a source string, sorted, so
-     * that the comments of two sources can be compared for equality. Used to
-     * verify that formatting did not lose or alter a comment.
-     *
-     * @param source
-     * @param config whether the source is a config file rather than a script
-     */
-    public static List<String> textsOf(String source, boolean config) {
-        var comments = collect(Lexer.lex(new SourceFile("", source), !config));
-        var result = new ArrayList<String>();
-        if( comments.getShebang() != null )
-            result.add(Comment.normalize(comments.getShebang()));
-        for( var comment : comments.getComments() )
-            result.add(Comment.normalize(comment.text));
-        Collections.sort(result);
+    private static String normalizeText(String text) {
+        return text.replace("\r\n", "\n").replace('\r', '\n').stripTrailing();
+    }
+
+    static int countNewLines(String text) {
+        int result = 0;
+        for( int i = 0; i < text.length(); i++ ) {
+            if( text.charAt(i) == '\n' )
+                result++;
+        }
         return result;
     }
 
+    /**
+     * Normalize the text of a comment to a form that does not change when it
+     * is re-indented or re-wrapped, to compare the comments of two sources.
+     */
+    public static String normalize(String text) {
+        return text.replaceAll("\\s+", " ").strip();
+    }
+
+    /**
+     * The normalized text of every comment in a source, sorted, to check
+     * that formatting did not lose, duplicate, or alter a comment.
+     *
+     * @param source
+     * @param script whether the source is a script rather than a config file
+     */
+    public static List<String> textsOf(String source, boolean script) {
+        var comments = of(new SourceFile("", source), script);
+        var result = new ArrayList<String>();
+        if( comments.shebang() != null )
+            result.add(normalize(comments.shebang()));
+        for( var comment : comments.comments() )
+            result.add(normalize(comment.text()));
+        Collections.sort(result);
+        return result;
+    }
 
 }

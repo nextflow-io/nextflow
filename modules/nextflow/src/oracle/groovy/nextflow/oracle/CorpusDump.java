@@ -34,14 +34,13 @@ import groovy.lang.GroovyClassLoader;
 import groovy.transform.CompilationUnitAware;
 import nextflow.config.control.ConfigLinter;
 import nextflow.config.control.ConfigParser;
-import nextflow.config.formatter.ConfigFormattingVisitor;
 import nextflow.config.parser.v2.ConfigCompiler;
+import nextflow.lang.format.Formatter;
+import nextflow.lang.format.FormattingOptions;
 import nextflow.script.control.ParanoidWarning;
 import nextflow.script.control.ScriptLinter;
 import nextflow.script.control.ScriptParser;
 import nextflow.script.control.SeverityAware;
-import nextflow.script.formatter.FormattingOptions;
-import nextflow.script.formatter.ScriptFormattingVisitor;
 import nextflow.script.parser.v2.ScriptCompiler;
 import nextflow.util.ClassLoaderFactory;
 import nextflow.util.PathUtils;
@@ -216,7 +215,7 @@ public class CorpusDump {
         var classLoader = ClassLoaderFactory.create(List.of(project.resolve("lib")));
         // the Groovy AST of scripts is only dumped, lint uses the new analysis
         var scriptParser = new ScriptParser(project, classLoader);
-        var scriptLinter = new ScriptLinter(project, classLoader);
+        var scriptLinter = new ScriptLinter(project);
         // the Groovy AST of config files is only dumped, lint uses the new analysis
         var configParser = new ConfigParser();
         var configLinter = new ConfigLinter();
@@ -260,7 +259,7 @@ public class CorpusDump {
             if( !warnings.isEmpty() )
                 count("lint.files-with-warnings");
             if( errors.isEmpty() )
-                format(file, isScript(file) ? scriptLinter.formattingSource(file.toUri()) : configLinter.formattingSource(file.toUri()));
+                format(file, isScript(file) ? scriptLinter.format(file.toUri(), FORMATTING_OPTIONS) : configLinter.format(file.toUri(), FORMATTING_OPTIONS));
         }
     }
 
@@ -345,21 +344,9 @@ public class CorpusDump {
         return new WarningMessage(WarningMessage.POSSIBLE_ERRORS, cause.getOriginalMessage(), token, source);
     }
 
-    private void format(Path file, SourceUnit source) throws IOException {
-        String result;
-        List<?> missing;
-        if( isScript(file) ) {
-            var formatter = new ScriptFormattingVisitor(source, FORMATTING_OPTIONS);
-            formatter.visit();
-            result = formatter.toString();
-            missing = formatter.getMissingComments();
-        }
-        else {
-            var formatter = new ConfigFormattingVisitor(source, FORMATTING_OPTIONS);
-            formatter.visit();
-            result = formatter.toString();
-            missing = formatter.getMissingComments();
-        }
+    private void format(Path file, Formatter.Result formatted) throws IOException {
+        var result = formatted.text();
+        var missing = formatted.missingComments();
         write("format", file, result);
         count("format.files");
         if( !result.equals(Files.readString(file)) )

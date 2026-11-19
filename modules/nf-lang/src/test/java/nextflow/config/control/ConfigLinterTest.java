@@ -21,9 +21,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
-import nextflow.config.formatter.ConfigFormattingVisitor;
+import nextflow.lang.format.FormattingOptions;
 import nextflow.script.control.ParanoidWarning;
-import nextflow.script.formatter.FormattingOptions;
 import org.codehaus.groovy.control.SourceUnit;
 import org.codehaus.groovy.control.messages.SyntaxErrorMessage;
 import org.junit.jupiter.api.Test;
@@ -116,15 +115,15 @@ class ConfigLinterTest {
     }
 
     @Test
-    void formatsTheGroovyAst() throws IOException {
+    void formatsAConfigFile() throws IOException {
         var linter = linter("nextflow.config", """
             process {
             withName: 'FOO' { ext.args = { "--x ${meta.id}" } }
             }
             """);
-        var formatter = new ConfigFormattingVisitor(linter.formattingSource(root.resolve("nextflow.config").toUri()), new FormattingOptions(4, true, false, false, false));
-        formatter.visit();
-        assertThat(formatter.toString()).isEqualTo("""
+        var result = linter.format(root.resolve("nextflow.config").toUri(), new FormattingOptions(4, true, false, false, false));
+        assertThat(result.missingComments()).isEmpty();
+        assertThat(result.text()).isEqualTo("""
             process {
                 withName: FOO {
                     ext.args = { "--x ${meta.id}" }

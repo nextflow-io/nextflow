@@ -33,7 +33,7 @@ import nextflow.lang.parse.Lexer;
 import nextflow.lang.parse.Parser;
 import nextflow.lang.source.SourceFile;
 import nextflow.script.ast.ASTNodeMarker;
-import nextflow.script.formatter.Comments;
+import nextflow.lang.format.Comments;
 import nextflow.script.parser.AstConverter;
 import org.codehaus.groovy.ast.ClassHelper;
 import org.codehaus.groovy.ast.ClassNode;

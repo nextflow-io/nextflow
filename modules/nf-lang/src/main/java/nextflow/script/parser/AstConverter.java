@@ -33,7 +33,6 @@ import nextflow.lang.parse.Tokens;
 import nextflow.lang.source.SourceFile;
 import nextflow.lang.source.Span;
 import nextflow.script.ast.ASTNodeMarker;
-import nextflow.script.formatter.Comment;
 import org.apache.groovy.parser.antlr4.util.StringUtils;
 import org.codehaus.groovy.ast.ASTNode;
 import org.codehaus.groovy.ast.ClassHelper;
@@ -282,7 +281,7 @@ public abstract class AstConverter {
             // the `else` keyword is the only thing between the two branches,
             // and it is needed to tell which branch a comment there belongs to
             var elseOffset = skipTrivia(s.then().span().end(), true);
-            result.putNodeMetaData(ASTNodeMarker.ELSE_POSITION, Comment.position(line(elseOffset), column(elseOffset)));
+            result.putNodeMetaData(ASTNodeMarker.ELSE_POSITION, ((long) line(elseOffset) << 32) | (column(elseOffset) & 0xffffffffL));
         }
         return result;
     }

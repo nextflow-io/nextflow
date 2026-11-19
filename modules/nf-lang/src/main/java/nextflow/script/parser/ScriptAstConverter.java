@@ -52,7 +52,7 @@ import nextflow.script.ast.RecordNode;
 import nextflow.script.ast.ScriptNode;
 import nextflow.script.ast.TupleParameter;
 import nextflow.script.ast.WorkflowNode;
-import nextflow.script.formatter.Comments;
+import nextflow.lang.format.Comments;
 import nextflow.script.types.Record;
 import nextflow.script.types.Tuple;
 import org.codehaus.groovy.antlr.EnumHelper;
@@ -134,8 +134,8 @@ public class ScriptAstConverter extends AstConverter {
         if( commentsEnabled ) {
             var comments = Comments.collect(tokens);
             moduleNode.putNodeMetaData(ASTNodeMarker.COMMENTS, comments);
-            if( comments.getShebang() != null )
-                moduleNode.setShebang(comments.getShebang());
+            if( comments.shebang() != null )
+                moduleNode.setShebang(comments.shebang());
         }
 
         return moduleNode;

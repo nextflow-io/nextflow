@@ -21,9 +21,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
-import groovy.lang.GroovyClassLoader;
-import nextflow.script.formatter.FormattingOptions;
-import nextflow.script.formatter.ScriptFormattingVisitor;
+import nextflow.lang.format.FormattingOptions;
 import org.codehaus.groovy.control.SourceUnit;
 import org.codehaus.groovy.control.messages.SyntaxErrorMessage;
 import org.junit.jupiter.api.Test;
@@ -42,7 +40,7 @@ class ScriptLinterTest {
     private ScriptLinter linter(String main) throws IOException {
         var file = projectDir.resolve("main.nf");
         Files.writeString(file, main);
-        var linter = new ScriptLinter(projectDir, new GroovyClassLoader());
+        var linter = new ScriptLinter(projectDir);
         linter.add(file.toFile());
         linter.analyze();
         return linter;
@@ -183,16 +181,15 @@ class ScriptLinterTest {
     }
 
     @Test
-    void formatsWithTheGroovyAst() throws IOException {
+    void formatsAScript() throws IOException {
         var linter = linter("""
             workflow {
               channel.of(1).view()
             }
             """);
-        var source = linter.formattingSource(projectDir.resolve("main.nf").toUri());
-        var formatter = new ScriptFormattingVisitor(source, new FormattingOptions(4, true));
-        formatter.visit();
-        assertThat(formatter.toString()).isEqualTo("""
+        var result = linter.format(projectDir.resolve("main.nf").toUri(), new FormattingOptions(4, true));
+        assertThat(result.missingComments()).isEmpty();
+        assertThat(result.text()).isEqualTo("""
             workflow {
                 channel.of(1).view()
             }

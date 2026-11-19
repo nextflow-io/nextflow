@@ -145,7 +145,7 @@ class StdlibEquivalenceTest {
         assertThat(decl.deprecated()).isEqualTo(!cn.getAnnotations(ClassHelper.makeCached(Deprecated.class)).isEmpty());
         assertThat(decl.typeParams().stream().map(Type.TypeVar::name).toList())
             .isEqualTo(cn.getGenericsTypes() == null ? List.of() : Arrays.stream(cn.getGenericsTypes()).map(gt -> gt.getName()).toList());
-        assertThat(decl.kind() == TypeDecl.Kind.NAMESPACE).isEqualTo(nextflow.script.dsl.Types.isNamespace(cn));
+        assertThat(decl.kind() == TypeDecl.Kind.NAMESPACE).isEqualTo(cn.implementsInterface(org.codehaus.groovy.ast.ClassHelper.makeCached(nextflow.script.dsl.Namespace.class)));
     }
 
     // -- inherited members and ops, as looked up by the type checker

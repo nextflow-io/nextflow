@@ -30,17 +30,14 @@ import groovy.transform.CompileStatic
 import groovy.util.logging.Slf4j
 import nextflow.BuildInfo
 import nextflow.config.control.ConfigLinter
-import nextflow.config.formatter.ConfigFormattingVisitor
 import nextflow.exception.AbortOperationException
+import nextflow.lang.format.FormattingOptions
 import nextflow.script.control.ScriptLinter
 import nextflow.script.control.ParanoidWarning
 import nextflow.script.control.SeverityAware
-import nextflow.script.formatter.FormattingOptions
-import nextflow.script.formatter.ScriptFormattingVisitor
 import nextflow.script.parser.v2.ErrorListener
 import nextflow.script.parser.v2.ErrorSummary
 import nextflow.script.parser.v2.StandardErrorListener
-import nextflow.util.ClassLoaderFactory
 import nextflow.util.PathUtils
 import nextflow.util.TestOnly
 import org.codehaus.groovy.control.SourceUnit
@@ -142,11 +139,7 @@ class CmdLint extends CmdBase {
         if( !spaces && !tabs )
             spaces = 4
 
-        final baseDir = Path.of(projectDir)
-        final libDir = baseDir.resolve('lib')
-        final classLoader = ClassLoaderFactory.create([ libDir ])
-
-        scriptLinter = new ScriptLinter(baseDir, classLoader)
+        scriptLinter = new ScriptLinter(Path.of(projectDir))
         configLinter = new ConfigLinter()
         errorListener = switch( outputMode ) {
             case 'json' -> new JsonErrorListener()
@@ -410,17 +403,16 @@ class CmdLint extends CmdBase {
         log.debug "Formatting script ${file}"
         errorListener.beforeFormat(file)
 
-        final formatter = new ScriptFormattingVisitor(scriptLinter.formattingSource(file.toURI()), formattingOptions)
-        formatter.visit()
+        final result = scriptLinter.format(file.toURI(), formattingOptions)
 
         // refuse to format a file whose comments would not be preserved
-        final missing = formatter.getMissingComments()
+        final missing = result.missingComments()
         if( missing ) {
             log.warn "Not formatting ${file} -- ${missing.size()} comment(s) would be lost:\n${missing.collect(it -> '  ' + it).join('\n')}"
             return file.text
         }
 
-        return formatter.toString()
+        return result.text()
     }
 
     private String formatConfig(File file) {
@@ -433,17 +425,16 @@ class CmdLint extends CmdBase {
         log.debug "Formatting config ${file}"
         errorListener.beforeFormat(file)
 
-        final formatter = new ConfigFormattingVisitor(configLinter.formattingSource(file.toURI()), formattingOptions)
-        formatter.visit()
+        final result = configLinter.format(file.toURI(), formattingOptions)
 
         // refuse to format a file whose comments would not be preserved
-        final missing = formatter.getMissingComments()
+        final missing = result.missingComments()
         if( missing ) {
             log.warn "Not formatting ${file} -- ${missing.size()} comment(s) would be lost:\n${missing.collect(it -> '  ' + it).join('\n')}"
             return file.text
         }
 
-        return formatter.toString()
+        return result.text()
     }
 
 }

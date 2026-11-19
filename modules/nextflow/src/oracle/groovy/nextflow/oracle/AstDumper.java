@@ -49,8 +49,8 @@ import nextflow.script.ast.ProcessNodeV2;
 import nextflow.script.ast.ScriptNode;
 import nextflow.script.ast.TupleParameter;
 import nextflow.script.ast.WorkflowNode;
-import nextflow.script.formatter.Comment;
-import nextflow.script.formatter.Comments;
+import nextflow.lang.format.Comments;
+import nextflow.lang.format.Comments.Comment;
 import org.codehaus.groovy.ast.ASTNode;
 import org.codehaus.groovy.ast.AnnotatedNode;
 import org.codehaus.groovy.ast.AnnotationNode;
@@ -192,12 +192,14 @@ public class AstDumper {
     private void comments(ModuleNode module) {
         if( !(module.getNodeMetaData(ASTNodeMarker.COMMENTS) instanceof Comments comments) )
             return;
-        list("comments", comments.getComments(), this::comment);
+        list("comments", comments.comments(), this::comment);
     }
 
     private void comment(Comment c) {
-        line(null, "Comment " + c.line + ":" + c.column + "-" + c.lastLine + ":" + c.lastColumn
-            + (c.ownLine ? " own-line " : " ") + quote(c.text));
+        var lastIndex = c.text().lastIndexOf('\n');
+        var lastColumn = lastIndex < 0 ? c.column() + c.text().length() : c.text().length() - lastIndex;
+        line(null, "Comment " + c.line() + ":" + c.column() + "-" + c.lastLine() + ":" + lastColumn
+            + (c.ownLine() ? " own-line " : " ") + quote(c.text()));
     }
 
     // -- script declarations

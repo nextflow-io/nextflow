@@ -25,6 +25,8 @@ import java.util.Map;
 
 import groovy.lang.GroovyClassLoader;
 import nextflow.lang.analysis.ConfigAnalysis;
+import nextflow.lang.format.Formatter;
+import nextflow.lang.format.FormattingOptions;
 import nextflow.lang.resolve.ConfigModule;
 import nextflow.lang.resolve.FileSourceLoader;
 import nextflow.lang.types.Stdlib;
@@ -39,9 +41,8 @@ import org.codehaus.groovy.control.messages.WarningMessage;
  * ({@link ConfigAnalysis}), and report the diagnostics of each file as the
  * errors and warnings of a Groovy source unit, which lint prints.
  *
- * <p>The Groovy AST of a config file is built only to format it, since the
- * formatter has not moved to the new AST yet. Temporary, until lint reports
- * diagnostics directly and the formatter moves to the new AST.
+ * <p>Config files are formatted with {@link Formatter} on the new AST. The
+ * source units are temporary, until lint reports diagnostics directly.
  *
  * @author Ben Sherman <bentshermann@gmail.com>
  */
@@ -58,8 +59,6 @@ public class ConfigLinter {
     private final GroovyClassLoader classLoader = new GroovyClassLoader();
 
     private final Map<ConfigModule,SourceUnit> sources = new LinkedHashMap<>();
-
-    private ConfigParser formattingParser;
 
     public ConfigAnalysis analysis() {
         return analysis;
@@ -106,19 +105,13 @@ public class ConfigLinter {
     }
 
     /**
-     * The analyzed Groovy AST of a config file, for the formatter. The
-     * Groovy AST of every config file is built and resolved on first use.
+     * Format a config file that was added and analyzed.
      *
      * @param uri
+     * @param options
      */
-    public SourceUnit formattingSource(URI uri) {
-        if( formattingParser == null ) {
-            formattingParser = new ConfigParser();
-            for( var config : analysis.configs() )
-                formattingParser.parse(new File(config.uri()));
-            // the formatter reads the names resolved in the Groovy AST
-            formattingParser.analyze();
-        }
-        return formattingParser.compiler().getSource(uri);
+    public Formatter.Result format(URI uri, FormattingOptions options) {
+        var config = analysis.config(Path.of(uri));
+        return Formatter.format(config.root(), analysis.resolution(config), options);
     }
 }

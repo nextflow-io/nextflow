@@ -240,26 +240,6 @@ public class Types {
     }
 
     /**
-     * Given a method node corresponding to a built-in constant, determine
-     * whether the constant is a namespace.
-     *
-     * @param mn
-     */
-    public static boolean isNamespace(MethodNode mn) {
-        var cn = mn.getReturnType();
-        return cn.isResolved() && Namespace.class.isAssignableFrom(cn.getTypeClass());
-    }
-
-    /**
-     * Determine whether a class is a namespace.
-     *
-     * @param cn
-     */
-    public static boolean isNamespace(ClassNode cn) {
-        return cn.implementsInterface(ClassHelper.makeCached(Namespace.class));
-    }
-
-    /**
      * Determine whether a type is a record type, either
      * as Record or a user-defined record type.
      *
