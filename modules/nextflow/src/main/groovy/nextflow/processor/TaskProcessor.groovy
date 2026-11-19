@@ -71,6 +71,7 @@ import nextflow.extension.DataflowHelper
 import nextflow.file.FileHelper
 import nextflow.file.FileHolder
 import nextflow.file.FilePorter
+import nextflow.lang.types.Stdlib
 import nextflow.plugin.Plugins
 import nextflow.script.BaseScript
 import nextflow.script.BodyDef
@@ -81,7 +82,6 @@ import nextflow.script.ScriptMeta
 import nextflow.script.ScriptType
 import nextflow.script.bundle.ResourcesBundle
 import nextflow.script.dsl.Nullable
-import nextflow.script.dsl.Types
 import nextflow.script.params.DefaultOutParam
 import nextflow.script.params.EachInParam
 import nextflow.script.params.EnvInParam
@@ -1891,7 +1891,7 @@ class TaskProcessor {
             return
         final actualType = value.getClass()
         if( !isAssignableFrom(expectedType, actualType) )
-            log.warn "[${safeTaskName(task)}] invalid argument type for ${location} -- expected a ${Types.getName(expectedType)} but got a ${Types.getName(actualType)}"
+            log.warn "[${safeTaskName(task)}] invalid argument type for ${location} -- expected a ${Stdlib.displayName(expectedType)} but got a ${Stdlib.displayName(actualType)}"
         // record types are not validated by `nextflow run`, so check the fields of named record types here
         if( expectedType != Record.class && Record.class.isAssignableFrom(expectedType) && value instanceof Map ) {
             final record = value as Map

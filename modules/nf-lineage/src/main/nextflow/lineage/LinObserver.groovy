@@ -18,6 +18,7 @@ package nextflow.lineage
 
 import nextflow.NextflowMeta
 import nextflow.extension.FilesEx
+import nextflow.lang.types.Stdlib
 import nextflow.lineage.exception.OutputRelativePathException
 import nextflow.module.ModuleInfo
 import nextflow.module.ModuleSpecFactory
@@ -50,7 +51,6 @@ import nextflow.processor.TaskHasher
 import nextflow.processor.TaskRun
 import nextflow.script.PlatformMetadata
 import nextflow.script.ScriptMeta
-import nextflow.script.dsl.Types
 import nextflow.script.params.BaseParam
 import nextflow.script.params.CmdEvalParam
 import nextflow.script.params.DefaultInParam
@@ -557,8 +557,8 @@ class LinObserver implements TraceObserverV2 {
      */
     protected static String getTypedParameterType(Class type, Object value) {
         if( (type == null || type == Object) && value != null )
-            return value instanceof Record ? Types.getName(Record) : getParameterType(value)
-        return Types.getName(type ?: Object)
+            return value instanceof Record ? Stdlib.displayName(Record) : getParameterType(value)
+        return Stdlib.displayName(type ?: Object)
     }
 
     private Object convertPathsToLidReferences(Object value) {

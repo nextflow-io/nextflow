@@ -26,7 +26,7 @@ import nextflow.script.types.Tuple;
 
 /**
  * Nextflow's rules for assigning, comparing and showing types: a port of
- * {@code nextflow.script.dsl.Types} onto the Groovy-free type model.
+ * the former {@code nextflow.script.dsl.Types} onto the Groovy-free type model.
  *
  * <p>The former rules worked on Groovy class nodes, so some distinctions of
  * the model are mapped back to them: {@link Type#UNKNOWN} is an untyped value

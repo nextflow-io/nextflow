@@ -530,6 +530,34 @@ public final class Stdlib {
         return c;
     }
 
+    /**
+     * The name of a Java type in runtime messages and plugin specs: the
+     * simple name of the canonical Nextflow type of a class ({@code ?} for
+     * {@code Object}), with the type arguments of a parameterized type; any
+     * other type (type variable, wildcard) by its Java name.
+     *
+     * @param type
+     */
+    public static String displayName(java.lang.reflect.Type type) {
+        if( type instanceof Class<?> c )
+            return displayName(normalize(c).getSimpleName());
+        if( type instanceof ParameterizedType pt ) {
+            var sb = new StringBuilder(displayName(pt.getRawType())).append('<');
+            var args = pt.getActualTypeArguments();
+            for( int i = 0; i < args.length; i++ ) {
+                if( i > 0 )
+                    sb.append(", ");
+                sb.append(displayName(args[i]));
+            }
+            return sb.append('>').toString();
+        }
+        return displayName(type.getTypeName());
+    }
+
+    private static String displayName(String name) {
+        return "Object".equals(name) ? "?" : name;
+    }
+
     /** The Java classes that the standard types stand for. */
     private static final Map<Class<?>,Class<?>> CANONICAL_CLASSES = Map.ofEntries(
         Map.entry(nextflow.script.types.shim.Bag.class,         nextflow.script.types.Bag.class),

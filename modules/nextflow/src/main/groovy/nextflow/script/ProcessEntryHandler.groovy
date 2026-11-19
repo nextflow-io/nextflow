@@ -22,10 +22,10 @@ import groovy.transform.PackageScope
 import groovy.util.logging.Slf4j
 import nextflow.Session
 import nextflow.Nextflow
+import nextflow.lang.types.Stdlib
 import nextflow.module.ModuleSpec
 import nextflow.module.ModuleSpecFactory
 import nextflow.module.ModuleStorage
-import nextflow.script.dsl.Types
 import nextflow.script.params.DefaultInParam
 import nextflow.script.params.EnvInParam
 import nextflow.script.params.FileInParam
@@ -442,7 +442,7 @@ class ProcessEntryHandler {
         // report a value that could not be converted
         final actualType = result?.getClass()
         if( type != null && actualType != null && !ParamsHelper.isAssignableFrom(type, actualType) )
-            throw new IllegalArgumentException("Parameter `--${name}` with type ${Types.getName(type)} cannot be assigned to ${result} [${Types.getName(actualType)}]")
+            throw new IllegalArgumentException("Parameter `--${name}` with type ${Stdlib.displayName(type)} cannot be assigned to ${result} [${Stdlib.displayName(actualType)}]")
 
         return result
     }

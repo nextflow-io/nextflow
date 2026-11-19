@@ -29,9 +29,9 @@ import nextflow.dataflow.ChannelImpl
 import nextflow.dataflow.ChannelNamespace
 import nextflow.dataflow.ValueImpl
 import nextflow.exception.ScriptRuntimeException
+import nextflow.lang.types.Stdlib
 import nextflow.script.dsl.Nullable
 import nextflow.script.dsl.PipelineParams
-import nextflow.script.dsl.Types
 import nextflow.script.types.Channel
 import nextflow.script.types.Record
 import nextflow.script.types.Value
@@ -243,7 +243,7 @@ class ParamsHelper {
      */
     private static List loadChannelInput(Param decl, Object value) {
         if( value !instanceof CharSequence && value !instanceof Path )
-            throw new ScriptRuntimeException("Parameter `${decl.name}` with type ${Types.getName(decl.type)} should be a samplesheet file, but received: ${value} [${Types.getName(value.getClass())}]")
+            throw new ScriptRuntimeException("Parameter `${decl.name}` with type ${Stdlib.displayName(decl.type)} should be a samplesheet file, but received: ${value} [${Stdlib.displayName(value.getClass())}]")
 
         final path = value instanceof Path
             ? (Path)value
@@ -252,7 +252,7 @@ class ParamsHelper {
         final elementRawType = TypeHelper.getRawType(elementType)
 
         if( !Map.isAssignableFrom(elementRawType) && !Record.isAssignableFrom(elementRawType) )
-            throw new ScriptRuntimeException("Parameter `${decl.name}` with type ${Types.getName(decl.type)} cannot be loaded from a samplesheet -- the element type should be Map, Record, or a record type")
+            throw new ScriptRuntimeException("Parameter `${decl.name}` with type ${Stdlib.displayName(decl.type)} cannot be loaded from a samplesheet -- the element type should be Map, Record, or a record type")
 
         return loadFromFile(decl.name, path).collect { el ->
             try {
@@ -473,7 +473,7 @@ class ParamsHelper {
         catch( GroovyCastException | UnsupportedOperationException | IllegalArgumentException e ) {
             final actualType = value.getClass()
             final detail = e.message ? " -- ${e.message}" : ''
-            throw new ScriptRuntimeException("Parameter `${decl.name}` with type ${Types.getName(decl.type)} cannot be assigned to ${value} [${Types.getName(actualType)}]${detail}")
+            throw new ScriptRuntimeException("Parameter `${decl.name}` with type ${Stdlib.displayName(decl.type)} cannot be assigned to ${value} [${Stdlib.displayName(actualType)}]${detail}")
         }
     }
 
@@ -509,7 +509,7 @@ class ParamsHelper {
         final expectedType = TypeHelper.getRawType(decl.type)
         final actualType = value?.getClass()
         if( actualType != null && !isAssignableFrom(expectedType, actualType) )
-            throw new ScriptRuntimeException("Parameter `${decl.name}` with type ${Types.getName(decl.type)} cannot be assigned to ${value} [${Types.getName(actualType)}]")
+            throw new ScriptRuntimeException("Parameter `${decl.name}` with type ${Stdlib.displayName(decl.type)} cannot be assigned to ${value} [${Stdlib.displayName(actualType)}]")
     }
 
     static boolean isAssignableFrom(Class target, Class source) {

@@ -23,7 +23,7 @@ import java.util.Map;
 /**
  * Generic type inference: the type parameters of a receiver and of a
  * method, bound from the call arguments. A port of the generics functions of
- * {@code TypeCheckingUtils}.
+ * the former {@code TypeCheckingUtils}.
  *
  * <p>As in the former checker, type parameters are bound by name (Groovy's
  * {@code GenericsTypeName}), so an inherited method sees the type arguments of

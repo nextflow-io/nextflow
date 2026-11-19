@@ -20,8 +20,8 @@ import java.lang.reflect.ParameterizedType
 import java.lang.reflect.Type
 
 import groovy.transform.CompileStatic
+import nextflow.lang.types.Stdlib
 import nextflow.script.dsl.Description
-import nextflow.script.dsl.Types
 
 /**
  * Generate specs for functions, channel factories, and operators.
@@ -55,11 +55,11 @@ class FunctionSpec {
 
     private static Object fromType(Type type) {
         if( type instanceof ParameterizedType ) {
-            final name = Types.getName(type.getRawType())
+            final name = Stdlib.displayName(type.getRawType())
             final typeArguments = type.getActualTypeArguments().collect { t -> fromType(t) }
             return [ name: name, typeArguments: typeArguments ]
         }
 
-        return Types.getName(type)
+        return Stdlib.displayName(type)
     }
 }

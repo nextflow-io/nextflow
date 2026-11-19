@@ -59,6 +59,27 @@ class StdlibTest {
             assertThat(STDLIB.configImport("Duration").name()).isEqualTo("Duration");
         }
 
+        static class Sample implements Record {}
+
+        @Test
+        void javaTypesHaveDisplayNames() throws Exception {
+            assertThat(Stdlib.displayName(java.nio.file.Path.of("/a").getClass())).isEqualTo("Path");
+            assertThat(Stdlib.displayName(java.util.ArrayList.class)).isEqualTo("List");
+            assertThat(Stdlib.displayName(Sample.class)).isEqualTo("Record");
+            assertThat(Stdlib.displayName(Record.class)).isEqualTo("Record");
+            assertThat(Stdlib.displayName(String.class)).isEqualTo("String");
+            assertThat(Stdlib.displayName(groovy.lang.GString.class)).isEqualTo("String");
+            assertThat(Stdlib.displayName(Long.class)).isEqualTo("Integer");
+            assertThat(Stdlib.displayName(Object.class)).isEqualTo("?");
+            assertThat(Stdlib.displayName(String[].class)).isEqualTo("String[]");
+            var ext = nextflow.script.types.TaskConfig.class.getMethod("getExt").getGenericReturnType();
+            assertThat(Stdlib.displayName(ext)).isEqualTo("Map<String, String>");
+            var label = nextflow.script.types.TaskConfig.class.getMethod("getLabel").getGenericReturnType();
+            assertThat(Stdlib.displayName(label)).isEqualTo("List<String>");
+            var map = Channel.class.getMethod("map", java.util.function.Function.class).getGenericReturnType();
+            assertThat(Stdlib.displayName(map)).isEqualTo("Channel<R>");
+        }
+
         @Test
         void recordsAndTuplesAreStructural() {
             assertThat(type(Record.class)).isEqualTo(new Type.RecordType(Map.of()));
@@ -178,7 +199,7 @@ class StdlibTest {
 
         @Test
         void declarationsCanBeLoadedConcurrently() throws Exception {
-            var classes = StdlibEquivalenceTest.declarations();
+            var classes = StdlibSnapshotTest.declarations();
             classes.addAll(List.of(java.util.stream.Stream.class, java.util.function.BinaryOperator.class, java.util.Optional.class, java.io.File.class));
             var expected = new ArrayList<String>();
             for( var c : classes )
