@@ -18,7 +18,6 @@ package nextflow.script.parser.v2;
 
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -234,10 +233,6 @@ public class ScriptTranslator extends GroovyTranslator {
                 translator.declareTypes();
             for( var translator : translators.values() )
                 translator.declareTypeMembers();
-        }
-
-        public Collection<ScriptTranslator> translators() {
-            return translators.values();
         }
     }
 
