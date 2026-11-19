@@ -1,7 +1,7 @@
 # Hand-written parser and Groovy-free AST for nf-lang
 
 - Authors: Ben Sherman
-- Status: accepted
+- Status: accepted (implemented, with the deviations in [Implementation notes](#implementation-notes))
 - Date: 2026-11-18
 - Tags: lang, parser, linter, performance
 
@@ -81,3 +81,13 @@ Each phase is independently mergeable and differentially tested against the prev
 - The translation must reproduce subtle Groovy semantics: number literal types, GString vs String, closure arity (`{ -> x }` vs `{ x }`), variable scopes, source positions.
 - Syntax edge cases in real pipelines that the docs don't cover.
 - Downstream consumers of diagnostic wording (`lint -o json`, tests).
+
+## Implementation notes
+
+Decided while implementing, where the result differs from the text above:
+
+- **Syntax errors**: nf's messages are used, with nf's hint appended as `message -- hint` (the format of Nextflow's existing messages), so that common mistakes keep a specific explanation (e.g. `cpus 2` in a config file). All syntax errors of a file are reported, not just the first.
+- **`lib/` classes**: nf-lang does not compile `lib/`, but it does not treat every name as unknown either, so that misspelled names are still reported. Lint indexes the class declarations of `lib/` sources (by simple name in the default package, by qualified name in a package). A name that `lib/` may declare is an opaque class (members unchecked), including any class name when `lib/` has a jar. The runtime gives the analysis its class loader (which includes `lib/`), so a class is resolved exactly as Groovy resolves it. Qualified names outside the JDK are checked against the runtime classes in both lint and the runtime. The old lint also resolved the file name of a script or config file as a class (Groovy's script class); that quirk was dropped, as the runtime never had it.
+- **Formatter**: types and class names are printed as written instead of as the canonical Nextflow type (which changed semantics, e.g. `as long` to `as Integer`), plus fixes for broken output (typed catch in configs, quoted config names, comments in directive arguments and unbraced branches) and non-idempotent output. Lint refuses to write formatted code that loses comments or does not parse.
+- **Stdlib declarations**: `groovy.lang.Closure` params became the declaration-only shim `nextflow.script.types.shim.Closure`, and `@NamedParams` became nf-lang annotations of the same shape. A snapshot test of the type model replaces the comparison with Groovy's `ClassNode`s.
+- **Differential oracle**: the `ast/` category (the intermediate Groovy AST of phase 1) was retired once no such AST existed; `syntax/`, `lint/`, `format/` and `groovy/` (the Groovy AST given to the compiler, plus resolved process names and compile errors) stayed the gates.

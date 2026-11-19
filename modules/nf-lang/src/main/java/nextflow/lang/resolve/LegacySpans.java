@@ -33,9 +33,9 @@ import nextflow.lang.source.Span;
  * brackets, a {@code $name} interpolation spans the {@code $}, and the
  * condition of {@code when:} spans the section.
  *
- * <p>Used by name resolution and type checking. Temporary: these are
- * artifacts of the ANTLR rule spans, kept only for lint parity until the
- * Groovy-based analysis is removed (phase 3).
+ * <p>Used by name resolution and type checking. These are artifacts of the
+ * ANTLR rule spans. They are kept because they decide the ranges (and so the
+ * positions) that lint reports; dropping them changes lint output.
  *
  * @author Ben Sherman <bentshermann@gmail.com>
  */
