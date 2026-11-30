@@ -16,9 +16,9 @@
 
 package nextflow.cli
 
-import static nextflow.scm.MultiRevisionRepositoryStrategy.BARE_REPO
-import static nextflow.scm.MultiRevisionRepositoryStrategy.REPOS_SUBDIR
-import static nextflow.scm.MultiRevisionRepositoryStrategy.REVISION_SUBDIR
+import static nextflow.scm.MultiRevisionRepository.BARE_REPO
+import static nextflow.scm.MultiRevisionRepository.REPOS_SUBDIR
+import static nextflow.scm.MultiRevisionRepository.REVISION_SUBDIR
 
 import java.nio.file.Files
 import java.nio.file.Path

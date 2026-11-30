@@ -16,8 +16,8 @@
 
 package nextflow.cli
 
-import static nextflow.scm.MultiRevisionRepositoryStrategy.REPOS_SUBDIR
-import static nextflow.scm.MultiRevisionRepositoryStrategy.REVISION_SUBDIR
+import static nextflow.scm.MultiRevisionRepository.REPOS_SUBDIR
+import static nextflow.scm.MultiRevisionRepository.REVISION_SUBDIR
 
 import io.seqera.npr.api.schema.v1.Pipeline
 import io.seqera.npr.api.schema.v1.PipelineRelease
