@@ -653,6 +653,8 @@ class CmdRun extends CmdBase implements HubAware {
             if( !manager.isRunnable() || latest ) {
                 if( offline && remoteSource && release && rev )
                     throw new AbortOperationException("Revision `$rev` of `${release.name}` is not in the local cache -- pull it first, or use the release commit")
+                if( offline && remoteSource && release )
+                    throw RegistrySupport.missingRevision(release.name, manager)
                 if( offline && remoteSource )
                     throw new AbortOperationException("Unknown project `$repo` -- NOTE: automatic download from remote repositories is disabled")
                 log.info "Pulling $repo ..."

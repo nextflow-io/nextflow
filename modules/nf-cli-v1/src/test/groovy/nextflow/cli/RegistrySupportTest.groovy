@@ -46,7 +46,6 @@ class RegistrySupportTest extends Specification {
         'nf-core/rnaseq'                                             | 'Registry-Dev.Nextflow.io' | 'https://registry-dev.nextflow.io/api'  | 'nf-core/rnaseq' | 'secret'
         'https://registry-dev.nextflow.io/pipelines/acme/hello/'     | null                       | 'https://registry-dev.nextflow.io/api'  | 'acme/hello'     | 'secret'
         'https://registry.nextflow.io/modules/nf-core/fastqc'        | null                       | null                                    | null             | null
-        'https://example.com/pipelines/nf-core/rnaseq'               | null                       | null                                    | null             | null
         'http://registry-dev.nextflow.io/pipelines/nf-core/rnaseq'   | null                       | 'https://registry-dev.nextflow.io/api'  | 'nf-core/rnaseq' | 'secret'
     }
 
@@ -71,6 +70,20 @@ class RegistrySupportTest extends Specification {
         expect:
         RegistrySupport.registryAddress('https://example.com/registry/pipelines/acme/hello', null) { config }?.name == 'acme/hello'
         RegistrySupport.registryAddress('https://example.com/pipelines/acme/hello', null) { config } == null
+    }
+
+    def 'should reject a pipeline page of a registry that is not configured' () {
+        when:
+        RegistrySupport.registryAddress(NAME, null) { new RegistryConfig() }
+
+        then:
+        def e = thrown(AbortOperationException)
+        e.message == "Registry `${HOST}` is not configured -- add it to `registry.url`"
+
+        where:
+        NAME                                                              | HOST
+        'https://registry-dev.nextflow.io/pipelines/jorge-test/nf-demo'   | 'registry-dev.nextflow.io'
+        'https://example.com:8443/pipelines/nf-core/rnaseq'               | 'example.com:8443'
     }
 
     def 'should reject a hub that is neither a provider nor a registry' () {

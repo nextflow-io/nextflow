@@ -1330,6 +1330,21 @@ class AssetManagerTest extends Specification {
         manager.repositoryUrl == 'https://github.com/other/hello'
     }
 
+    def 'should take the Git provider from a clone cached under a local name' () {
+        given: 'a GitLab clone cached under a registry name, without a checked out revision'
+        def bare = tempDir.root.resolve("$REPOS_SUBDIR/acme/hello/$BARE_REPO").toFile()
+        bare.mkdirs()
+        Git.init().setBare(true).setDirectory(bare).call().close()
+        new File(bare, 'config') << '[remote "origin"]\n\turl = https://gitlab.com/acme/hello.git\n'
+
+        when: 'not the default hub, which may be a registry (NXF_HUB)'
+        def manager = new AssetManager('acme/hello', null, null, null, 'acme/hello')
+
+        then:
+        manager.hub == 'gitlab'
+        manager.repositoryUrl == 'https://gitlab.com/acme/hello'
+    }
+
     def 'should not check the cached clone of a plain Git run' () {
         given: 'a clone whose origin URL path differs from the project URL path'
         def bare = tempDir.root.resolve("$REPOS_SUBDIR/acme/hello/$BARE_REPO").toFile()

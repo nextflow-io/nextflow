@@ -28,6 +28,7 @@ import nextflow.config.RegistryConfig
 import nextflow.exception.AbortOperationException
 import nextflow.module.PipelineSource
 import nextflow.module.RegistryClientFactory
+import nextflow.scm.AssetManager
 import nextflow.scm.ProviderConfig
 
 /**
@@ -59,7 +60,8 @@ class RegistrySupport {
 
     /**
      * The registry addressed by a registry page URL, or by a registry host as hub ({@code -hub} or {@code NXF_HUB}).
-     * A hub that is a Git provider name keeps addressing Git, as before.
+     * A hub that is a Git provider name keeps addressing Git, as before. A page URL on a host that
+     * is neither a Git provider nor a known registry is an error.
      *
      * @return the registry address, or {@code null} when {@code name} and {@code hub} address Git
      */
@@ -87,8 +89,9 @@ class RegistrySupport {
         // an address names one registry, and the API key belongs to the primary one
         final apiKey = api && api == config.url ? config.apiKey : null
         if( isUrl ) {
+            // a pipeline page on a host that is neither a Git provider nor a known registry
             if( !api )
-                return null
+                throw new AbortOperationException("Registry `${uri.authority}` is not configured -- add it to `registry.url`")
             // a registry URL must be a pipeline page; the scheme is ignored since requests use the configured API URL
             final prefix = (URI.create(pageUrl(api)).path ?: '') + '/pipelines/'
             if( !uri.path.startsWith(prefix) )
@@ -123,6 +126,22 @@ class RegistrySupport {
         final release = PipelineSource.resolve(client ?: RegistryClientFactory.forUrls([address.url], address.apiKey), address.name, revision)
         log.info "Using registry release ${address.name}@${release.version}" + (release.commitId ? " (commit ${release.commitId.take(10)})" : '')
         return release
+    }
+
+    /**
+     * Error for a registry pipeline used without a revision: only release commits are downloaded,
+     * not the default branch, so a downloaded revision must be given with {@code -r}
+     */
+    static AbortOperationException missingRevision(String name, AssetManager manager) {
+        List<String> revisions = []
+        try {
+            revisions = manager.getBranchesAndTags(false).pulled as List<String>
+        }
+        catch( Exception e ) {
+            log.debug "Cannot list the downloaded revisions of ${name}: ${e.message}"
+        }
+        final hint = revisions ? ", e.g. ${revisions.join(', ')}" : ''
+        return new AbortOperationException("No default revision of `${name}` is downloaded -- use `-r` to give a downloaded revision${hint}")
     }
 
     /** Base URL of the registry web pages: the API URL without {@code /api} */

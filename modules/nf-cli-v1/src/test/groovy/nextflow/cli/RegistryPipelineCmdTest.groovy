@@ -16,7 +16,9 @@
 
 package nextflow.cli
 
+import static nextflow.scm.MultiRevisionRepositoryStrategy.BARE_REPO
 import static nextflow.scm.MultiRevisionRepositoryStrategy.REPOS_SUBDIR
+import static nextflow.scm.MultiRevisionRepositoryStrategy.REVISION_SUBDIR
 
 import java.nio.file.Files
 import java.nio.file.Path
@@ -129,6 +131,50 @@ class RegistryPipelineCmdTest extends Specification {
         then:
         lines.contains("println 'v1'")
         !lines.contains("println 'v2'")
+    }
+
+    def 'should ask for a downloaded revision to view a registry pipeline without -r' () {
+        given: 'release 1.0.0 is a Git tag'
+        Git.open(folder.resolve('hello.git').toFile()).withCloseable { Git git ->
+            git.tag().setName('1.0.0').setObjectId(git.repository.parseCommit(git.repository.resolve(v1))).setAnnotated(false).call()
+        }
+        pullRelease()
+        def cmd = new CmdView(args: [PAGE_URL])
+        cmd.launcher = launcher()
+
+        when:
+        cmd.run()
+
+        then:
+        def e = thrown(AbortOperationException)
+        e.message == 'No default revision of `acme/hello` is downloaded -- use `-r` to give a downloaded revision, e.g. 1.0.0'
+    }
+
+    def 'should take the Git host of a cached registry pipeline from its clone when NXF_HUB is a registry host' () {
+        given: 'a pipeline cloned from GitLab'
+        pullRelease()
+        def config = root.resolve("$REPOS_SUBDIR/acme/hello/$BARE_REPO/config")
+        config.text = config.text.replaceFirst(/url = .*/, 'url = https://gitlab.com/acme/hello.git')
+        SysEnv.push(NXF_HUB: 'registry.nextflow.io')
+        def buffer = new ByteArrayOutputStream()
+        def info = new CmdInfo(args: ['acme/hello'], out: new PrintStream(buffer))
+        info.launcher = launcher()
+        def drop = new CmdDrop(args: ['acme/hello'], revision: v1, force: true)
+        drop.launcher = launcher()
+
+        when:
+        info.run()
+        Plugins.stop()
+        then:
+        buffer.toString().contains(' repository  : https://gitlab.com/acme/hello')
+
+        when:
+        drop.run()
+        then:
+        !root.resolve("$REPOS_SUBDIR/acme/hello/$REVISION_SUBDIR/$v1").exists()
+
+        cleanup:
+        SysEnv.pop()
     }
 
     def 'should drop a cached registry pipeline by its page URL' () {

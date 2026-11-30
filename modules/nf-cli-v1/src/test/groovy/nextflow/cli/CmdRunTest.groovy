@@ -529,6 +529,13 @@ class CmdRunTest extends Specification {
         then:
         def e = thrown(AbortOperationException)
         e.message.contains('Revision `1.0.0` of `acme/hello` is not in the local cache')
+
+        when: 'it runs offline without a revision, and the default branch is not downloaded'
+        runCmd(hubProvider: 'registry.nextflow.io', offline: true).getScriptFile0('acme/hello')
+
+        then:
+        e = thrown(AbortOperationException)
+        e.message == 'No default revision of `acme/hello` is downloaded -- use `-r` to give a downloaded revision'
     }
 
     def 'should fail clearly offline for an uncached registry pipeline' () {

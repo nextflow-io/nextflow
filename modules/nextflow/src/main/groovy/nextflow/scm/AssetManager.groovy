@@ -391,7 +391,8 @@ class AssetManager implements Closeable {
     /**
      * Reconcile the Git project of a project cached under a local name (i.e. a registry
      * pipeline) with the one of its local clone. Given as a URL, a clone of a different
-     * repository is an error. Given as a plain name (offline), the clone decides.
+     * repository is an error. Given as a plain name (offline), the clone decides, including
+     * the Git provider, since the default hub ({@code NXF_HUB}) may be a registry.
      *
      * Plain Git runs are not checked: some providers (e.g. Bitbucket Server) use a
      * different path in the clone URL than in the project URL.
@@ -399,7 +400,22 @@ class AssetManager implements Closeable {
      * @param fromUrl Whether the Git project was given as a URL
      */
     private void checkRemoteProject(boolean fromUrl) {
-        final cloned = getClonedProject()
+        final url = getClonedUrl()
+        if( !url )
+            return
+        final ProviderConfig config
+        try {
+            config = RepositoryFactory.getProviderConfig(providerConfigs, url)
+        }
+        catch( Exception e ) {
+            log.debug "Cannot find the Git provider of the local clone -- cause: ${e.message}"
+            return
+        }
+        if( !providerConfigs.contains(config) )
+            providerConfigs.add(config)
+        if( !hub )
+            this.hub = config.name
+        final cloned = config.resolveProjectName(url.path.stripStart('/'))
         // Git hosts match names ignoring the case, and the clone URL uses the host's spelling
         if( !cloned || cloned.equalsIgnoreCase(remoteProject) )
             return
@@ -409,8 +425,8 @@ class AssetManager implements Closeable {
         this.remoteProject = cloned
     }
 
-    /** The Git project of the local multi-revision clone, read from its `origin` remote, or {@code null} */
-    private String getClonedProject() {
+    /** The `origin` remote URL of the local multi-revision clone, or {@code null} */
+    private GitUrl getClonedUrl() {
         // legacy clones keep using their folder name; local names are only used with multi-revision clones
         if( !(strategy instanceof MultiRevisionRepositoryStrategy) )
             return null
@@ -422,9 +438,7 @@ class AssetManager implements Closeable {
             return null
         try {
             final url = new GitUrl(str)
-            if( url.protocol == 'file' )
-                return null
-            return RepositoryFactory.getProviderConfig(providerConfigs, url).resolveProjectName(url.path.stripStart('/'))
+            return url.protocol == 'file' ? null : url
         }
         catch( Exception e ) {
             log.debug "Cannot parse Git remote URL: ${redactUrlPassword(str)} -- cause: ${e.message}"
