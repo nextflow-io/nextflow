@@ -141,6 +141,16 @@ class FastaSplitterTest extends Specification {
         splitter.target(compressed).list() == [[id:'compressed']]
     }
 
+    def 'should honor decompress false for a FASTA file with a gzip suffix' () {
+        given:
+        def folder = TestHelper.createInMemTempDir()
+        def plain = folder.resolve('plain.fa.gz')
+        plain.text = '>plain\nCC\n'
+
+        expect:
+        new FastaSplitter().options(decompress: false, record: [id:true]).target(plain).list() == [[id:'plain']]
+    }
+
     def testSplitFastaFile () {
 
         setup:
