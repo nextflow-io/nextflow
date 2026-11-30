@@ -44,10 +44,24 @@ class ModuleChecksum {
     private static final Map<Path,String> PIPELINE_CHECKSUMS = new ConcurrentHashMap<>()
 
     /**
-     * Compute the SHA-256 checksum of a module directory
+     * Compute the SHA-256 checksum of a module directory, in the same format as
+     * {@link io.seqera.npr.client.ModuleChecksum#computeDirectory} except that
+     * symbolic links are hashed as links (see {@link #updateLink}).
      */
     static String compute(Path moduleDir) {
-        return SharedChecksum.computeDirectory(moduleDir)
+        if( !Files.isDirectory(moduleDir) )
+            throw new IllegalArgumentException("Not a directory: $moduleDir")
+        final digest = MessageDigest.getInstance('SHA-256')
+        for( final file : listFiles(moduleDir, false) ) {
+            final rel = moduleDir.relativize(file).toString()
+            if( Files.isSymbolicLink(file) ) {
+                updateLink(digest, rel, file)
+                continue
+            }
+            digest.update(rel.getBytes())
+            digest.update(Files.readAllBytes(file))
+        }
+        return digest.digest().encodeHex().toString()
     }
 
     /**
@@ -71,34 +85,55 @@ class ModuleChecksum {
     }
 
     private static String computePipeline0(Path dir) {
+        final digest = MessageDigest.getInstance('SHA-256')
+        for( final file : listFiles(dir, true) ) {
+            final rel = dir.relativize(file).toString()
+            if( Files.isSymbolicLink(file) ) {
+                updateLink(digest, rel, file)
+                continue
+            }
+            final content = Files.readAllBytes(file)
+            // the path and length delimit each file
+            digest.update("${rel}\0${content.length}\0".toString().getBytes(StandardCharsets.UTF_8))
+            digest.update(content)
+        }
+        return digest.digest().encodeHex().toString()
+    }
+
+    /**
+     * Hash a symbolic link by its path and target, without following it,
+     * so that retargeting or removing the link changes the checksum
+     */
+    private static void updateLink(MessageDigest digest, String rel, Path link) {
+        digest.update("${rel}\0->\0${Files.readSymbolicLink(link)}\0".toString().getBytes(StandardCharsets.UTF_8))
+    }
+
+    /**
+     * The sorted regular files and symbolic links under a directory, without
+     * following links and excluding {@code .module-info} files. For a pipeline,
+     * {@code .git} and nested folders with their own {@code .module-info} are skipped.
+     */
+    private static List<Path> listFiles(Path dir, boolean pipeline) {
         final files = new ArrayList<Path>()
         Files.walkFileTree(dir, new SimpleFileVisitor<Path>() {
             @Override
             FileVisitResult preVisitDirectory(Path d, BasicFileAttributes attrs) {
-                if( d.fileName.toString() == '.git' )
+                if( pipeline && d.fileName.toString() == '.git' )
                     return FileVisitResult.SKIP_SUBTREE
-                if( d != dir && Files.exists(d.resolve(ModuleInfo.MODULE_INFO_FILE)) )
+                if( pipeline && d != dir && Files.exists(d.resolve(ModuleInfo.MODULE_INFO_FILE)) )
                     return FileVisitResult.SKIP_SUBTREE
                 return FileVisitResult.CONTINUE
             }
 
             @Override
             FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
-                if( attrs.isRegularFile() && file.fileName.toString() != ModuleInfo.MODULE_INFO_FILE )
+                if( (attrs.isRegularFile() || attrs.isSymbolicLink()) && file.fileName.toString() != ModuleInfo.MODULE_INFO_FILE )
                     files.add(file)
                 return FileVisitResult.CONTINUE
             }
         })
         Collections.sort(files)
-
-        final digest = MessageDigest.getInstance('SHA-256')
-        for( final file : files ) {
-            final content = Files.readAllBytes(file)
-            // the path and length delimit each file
-            digest.update("${dir.relativize(file)}\0${content.length}\0".toString().getBytes(StandardCharsets.UTF_8))
-            digest.update(content)
-        }
-        return digest.digest().encodeHex().toString()
+        return files
     }
 
     /**

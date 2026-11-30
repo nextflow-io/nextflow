@@ -19,6 +19,7 @@ package nextflow.module
 import java.nio.file.Files
 import java.nio.file.Path
 
+import io.seqera.npr.client.ModuleChecksum as SharedChecksum
 import spock.lang.Specification
 
 /**
@@ -436,5 +437,17 @@ class ModuleChecksumTest extends Specification {
         ModuleChecksum.clearPipeline(dir)
         then:
         ModuleChecksum.computePipeline(dir) != c1
+    }
+
+    def 'should keep the shared module checksum format for regular files'() {
+        given:
+        def dir = tempDir.resolve('module')
+        Files.createDirectories(dir.resolve('templates'))
+        dir.resolve('main.nf').text = 'process TEST { }'
+        dir.resolve('templates/run.sh').text = 'echo hi'
+        ModuleChecksum.save(dir, 'x')
+
+        expect:
+        ModuleChecksum.compute(dir) == SharedChecksum.computeDirectory(dir)
     }
 }

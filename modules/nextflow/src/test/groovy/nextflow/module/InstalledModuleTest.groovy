@@ -20,6 +20,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 import spock.lang.Specification
+import spock.lang.Unroll
 
 /**
  * Test suite for InstalledModule
@@ -237,5 +238,67 @@ class InstalledModuleTest extends Specification {
         ModuleChecksum.clearPipeline(dir)
         then:
         installed.integrity == ModuleIntegrity.MODIFIED
+    }
+
+    @Unroll
+    def 'should report a retargeted or deleted symlink as MODIFIED in a #KIND'() {
+        given:
+        def dir = tempDir.resolve('installed')
+        Files.createDirectories(dir.resolve('bin'))
+        dir.resolve('main.nf').text = 'workflow { }'
+        dir.resolve('bin/a.sh').text = 'echo a'
+        dir.resolve('bin/b.sh').text = 'echo a'
+        dir.resolve('meta.yml').text = 'name: test/linked'
+        def link = dir.resolve('run.sh')
+        Files.createSymbolicLink(link, Path.of('bin/a.sh'))
+        Files.createDirectories(tempDir.resolve('ext'))
+        Files.createSymbolicLink(dir.resolve('lib'), Path.of('../ext'))
+        final pipeline = KIND == ModuleSpec.KIND_PIPELINE
+        def checksum = { pipeline ? ModuleChecksum.computePipeline(dir) : ModuleChecksum.compute(dir) }
+        def installed = new InstalledModule(
+            reference: new ModuleReference('test', 'linked'),
+            directory: dir,
+            mainFile: dir.resolve('main.nf'),
+            manifestFile: dir.resolve('meta.yml'),
+            moduleInfoFile: dir.resolve('.module-info'),
+            kind: KIND,
+            expectedChecksum: checksum()
+        )
+        ModuleInfo.save(dir, [kind: KIND, checksum: installed.expectedChecksum])
+
+        expect:
+        installed.integrity == ModuleIntegrity.VALID
+
+        when: 'the link points to a file with the same content'
+        Files.delete(link)
+        Files.createSymbolicLink(link, Path.of('bin/b.sh'))
+        ModuleChecksum.clearPipeline(dir)
+        then:
+        installed.integrity == ModuleIntegrity.MODIFIED
+
+        when: 'the link is restored'
+        Files.delete(link)
+        Files.createSymbolicLink(link, Path.of('bin/a.sh'))
+        ModuleChecksum.clearPipeline(dir)
+        then:
+        installed.integrity == ModuleIntegrity.VALID
+
+        when: 'the link is deleted'
+        Files.delete(link)
+        ModuleChecksum.clearPipeline(dir)
+        then:
+        installed.integrity == ModuleIntegrity.MODIFIED
+
+        when: 'a file is added behind a directory link, which is not followed'
+        Files.createSymbolicLink(link, Path.of('bin/a.sh'))
+        ModuleChecksum.clearPipeline(dir)
+        def before = checksum()
+        ModuleChecksum.clearPipeline(dir)
+        tempDir.resolve('ext/new.sh').text = 'echo new'
+        then:
+        checksum() == before
+
+        where:
+        KIND << [ModuleSpec.KIND_PROCESS, ModuleSpec.KIND_PIPELINE]
     }
 }
