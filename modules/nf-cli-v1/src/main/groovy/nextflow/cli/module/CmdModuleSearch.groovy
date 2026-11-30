@@ -21,11 +21,11 @@ import com.beust.jcommander.Parameter
 import com.beust.jcommander.ParameterException
 import com.beust.jcommander.Parameters
 import groovy.json.JsonOutput
-import groovy.transform.Canonical
 import groovy.transform.CompileStatic
 import groovy.util.logging.Slf4j
 import io.seqera.npr.api.schema.v1.ModuleSearchResult
 import io.seqera.npr.api.schema.v1.PipelineSummary
+import io.seqera.npr.api.schema.v1.SearchModulesResponse
 import io.seqera.npr.client.RegistryClient
 import nextflow.cli.CmdBase
 import nextflow.config.ConfigCmdAdapter
@@ -49,6 +49,12 @@ class CmdModuleSearch extends CmdBase {
 
     private static final int MAX_PAGE_SIZE = 100
 
+    private static final String KIND_PROCESS = 'process'
+
+    private static final String KIND_PIPELINE = 'pipeline'
+
+    private static final List<String> KINDS = List.of(KIND_PROCESS, KIND_PIPELINE)
+
     @Parameter(names = ["-limit"], description = "Maximum number of results")
     int limit = 20
 
@@ -67,6 +73,22 @@ class CmdModuleSearch extends CmdBase {
         void validate(String name, String value) {
             if( !MODES.contains(value) )
                 throw new ParameterException("Output mode must be one of $MODES (found: $value)")
+        }
+    }
+
+    @Parameter(
+        names = ['-kind'],
+        description = 'Kind of results to search for: process, pipeline',
+        validateWith = KindValidator
+    )
+    String kind = KIND_PROCESS
+
+    static class KindValidator implements IParameterValidator {
+
+        @Override
+        void validate(String name, String value) {
+            if( !KINDS.contains(value?.toLowerCase()) )
+                throw new ParameterException("Search kind must be one of $KINDS (found: $value)")
         }
     }
 
@@ -100,34 +122,68 @@ class CmdModuleSearch extends CmdBase {
         // Create client to search
         final client = this.client ?: RegistryClientFactory.forConfig(registryConfig)
 
+        final pipeline = kind.toLowerCase() == KIND_PIPELINE
         try {
             println "Searching for '${query}'..."
-            // modules first, pipelines fill the rest of the limit
-            final results = client.searchModules(query, limit)
-            final modules = (results?.results ?: List.<ModuleSearchResult>of()).take(limit)
-            final pipelines = searchPipelines(client, query, limit - modules.size())
-
-            if( !modules && !pipelines.pipelines ) {
-                println "No modules or pipelines found"
-                return
-            }
-
-            if( !output || output == 'simple' ) {
-                printFormattedResults(modules, pipelines.pipelines)
-            } else if( output == 'json' ) {
-                // the registry totals; pipelines are counted only when listed
-                final total = (results?.totalResults ?: modules.size()) + (pipelines.total ?: pipelines.pipelines.size())
-                printJsonResults(query, total, modules, pipelines.pipelines)
-            } else {
-                throw new AbortOperationException("Not implemented output mode $output)")
-            }
+            if( pipeline )
+                searchPipelines(client, query)
+            else
+                searchModules(client, query)
         }
         catch( AbortOperationException e ) {
             throw e
         }
         catch( Exception e ) {
-            log.error("Failed to search modules", e)
+            log.error("Failed to search ${pipeline ? 'pipelines' : 'modules'}", e)
             throw new AbortOperationException("Search failed: ${e.message}", e)
+        }
+    }
+
+    private void searchModules(RegistryClient client, String query) {
+        final results = client.searchModules(query, limit)
+
+        if( !results || results.totalResults == 0 || !results.results || results.results.isEmpty() ) {
+            println "No modules found"
+            return
+        }
+
+        if( !output || output == 'simple' ) {
+            printFormattedResults(results)
+        } else if( output == 'json' ) {
+            printJsonResults(results)
+        } else {
+            throw new AbortOperationException("Not implemented output mode $output)")
+        }
+    }
+
+    private void searchPipelines(RegistryClient client, String query) {
+        // the registry caps the page size, and the size must be the same on every page
+        final size = Math.min(limit, MAX_PAGE_SIZE)
+        final pipelines = new ArrayList<PipelineSummary>()
+        Long total = null
+        for( int page = 1; pipelines.size() < limit; page++ ) {
+            final response = client.listPipelines(query, page, size)
+            if( total == null )
+                total = response?.totalSize
+            if( !response?.pipelines )
+                break
+            pipelines.addAll(response.pipelines)
+            if( response.last )
+                break
+        }
+        final results = pipelines.take(limit)
+
+        if( !results ) {
+            println "No pipelines found"
+            return
+        }
+
+        if( !output || output == 'simple' ) {
+            printFormattedPipelines(results)
+        } else if( output == 'json' ) {
+            printJsonPipelines(query, total ?: results.size(), results)
+        } else {
+            throw new AbortOperationException("Not implemented output mode $output)")
         }
     }
 
@@ -139,47 +195,12 @@ class CmdModuleSearch extends CmdBase {
         return result.kind != null ? result.kind.toString() : 'Process'
     }
 
-    @Canonical
-    private static class PipelineResults {
-        List<PipelineSummary> pipelines = []
-        Long total
-    }
-
-    /**
-     * At most {@code max} pipelines matching the query, with the registry total;
-     * empty when the registry can't list pipelines
-     */
-    private static PipelineResults searchPipelines(RegistryClient client, String query, int max) {
-        final result = new PipelineResults()
-        if( max <= 0 )
-            return result
-        // the registry caps the page size, and the size must be the same on every page
-        final size = Math.min(max, MAX_PAGE_SIZE)
-        try {
-            for( int page = 1; result.pipelines.size() < max; page++ ) {
-                final response = client.listPipelines(query, page, size)
-                if( result.total == null )
-                    result.total = response?.totalSize
-                if( !response?.pipelines )
-                    break
-                result.pipelines.addAll(response.pipelines)
-                if( response.last )
-                    break
-            }
-        }
-        catch( Exception e ) {
-            log.debug "Failed to search pipelines: ${e.message}"
-        }
-        result.pipelines = result.pipelines.take(max)
-        return result
-    }
-
-    private void printFormattedResults(List<ModuleSearchResult> modules, List<PipelineSummary> pipelines) {
+    private void printFormattedResults(SearchModulesResponse response) {
         println ""
-        println "Top ${modules.size() + pipelines.size()} matching result(s):"
+        println "Top ${response.totalResults} matching module(s):"
         println ""
 
-        modules.each { ModuleSearchResult result ->
+        response.results.each { ModuleSearchResult result ->
             println "  ${result.name}"
             println "    Kind: ${kindOf(result)}"
             if( result.description ) {
@@ -187,6 +208,34 @@ class CmdModuleSearch extends CmdBase {
             }
             println ""
         }
+    }
+
+    private void printJsonResults(SearchModulesResponse response) {
+        final modules = response.results.collect { ModuleSearchResult result ->
+            [
+                name          : result.name,
+                repositoryPath: result.repositoryPath,
+                kind          : kindOf(result),
+                description   : result.description,
+                relevanceScore: result.relevanceScore,
+                keywords      : result.keywords,
+                tools         : result.tools,
+                revoked       : result.revoked
+            ]
+        }
+
+        println JsonOutput.prettyPrint(JsonOutput.toJson(
+            query: response.query,
+            totalResults: response.totalResults,
+            results: modules
+        ))
+    }
+
+    private void printFormattedPipelines(List<PipelineSummary> pipelines) {
+        println ""
+        println "Top ${pipelines.size()} matching pipeline(s):"
+        println ""
+
         pipelines.each { PipelineSummary p ->
             println "  ${p.name}"
             println "    Kind: ${ModuleSpec.KIND_PIPELINE}"
@@ -198,21 +247,9 @@ class CmdModuleSearch extends CmdBase {
         }
     }
 
-    private void printJsonResults(String query, long total, List<ModuleSearchResult> modules, List<PipelineSummary> pipelines) {
-        final rows = modules.collect { ModuleSearchResult result ->
+    private void printJsonPipelines(String query, long total, List<PipelineSummary> pipelines) {
+        final rows = pipelines.collect { PipelineSummary p ->
             [
-                name          : result.name,
-                repositoryPath: result.repositoryPath,
-                kind          : kindOf(result),
-                description   : result.description,
-                relevanceScore: result.relevanceScore,
-                keywords      : result.keywords,
-                tools         : result.tools,
-                revoked       : result.revoked
-            ]
-        } as List<Map>
-        pipelines.each { PipelineSummary p ->
-            rows << [
                 name         : p.name,
                 kind         : ModuleSpec.KIND_PIPELINE,
                 latestVersion: p.latestVersion,

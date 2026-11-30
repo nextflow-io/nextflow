@@ -16,6 +16,7 @@
 
 package nextflow.cli.module
 
+import com.beust.jcommander.ParameterException
 import groovy.json.JsonSlurper
 import io.seqera.npr.client.RegistryClient
 import io.seqera.npr.api.schema.v1.ModuleKind
@@ -191,7 +192,7 @@ class CmdModuleSearchTest extends Specification {
         def output = capture.toString()
 
         then:
-        output.contains('No modules or pipelines found')
+        output.contains('No modules found')
 
     }
 
@@ -251,21 +252,18 @@ class CmdModuleSearchTest extends Specification {
         (1..5).every { i -> output.contains("Module ${i}") }
     }
 
-    private CmdModuleSearch searchCmd(RegistryClient client, String output = 'simple') {
-        def cmd = new CmdModuleSearch(args: ['rna'], limit: 5, output: output, client: client)
+    private CmdModuleSearch searchCmd(RegistryClient client, Map opts = [:]) {
+        def cmd = new CmdModuleSearch(args: ['rna'], limit: 5, client: client)
+        opts.each { k, v -> cmd.setProperty(k as String, v) }
         cmd.launcher = Mock(Launcher) { getOptions() >> null }
         return cmd
     }
 
-    private static SearchModulesResponse modules(String... names) {
-        new SearchModulesResponse(query: 'rna', totalResults: names.size(), results: names.collect { new ModuleSearchResult(name: it, description: "Module $it") })
-    }
-
     private static ListPipelinesResponse pipelines(String... names) {
-        new ListPipelinesResponse().pipelines(names.collect { new PipelineSummary().name(it).latestVersion('3.14.0').metadata(new PipelineMetadata().description('RNA-seq analysis')) })
+        new ListPipelinesResponse().pipelines(names.collect { new PipelineSummary().name(it).latestVersion('3.14.0').metadata(new PipelineMetadata().description('RNA-seq analysis').keywords(['rna'])) })
     }
 
-    def 'should list modules first, then pipelines'() {
+    def 'should search modules only by default'() {
         given:
         def client = Mock(RegistryClient)
 
@@ -274,111 +272,99 @@ class CmdModuleSearchTest extends Specification {
         def output = capture.toString()
 
         then:
-        1 * client.searchModules('rna', 5) >> modules('nf-core/salmon')
-        1 * client.listPipelines('rna', 1, 4) >> pipelines('nf-core/rnaseq')
-        output.contains('Top 2 matching result(s):')
-        output.indexOf('nf-core/salmon') < output.indexOf('nf-core/rnaseq')
+        1 * client.searchModules('rna', 5) >> new SearchModulesResponse(query: 'rna', totalResults: 1, results: [new ModuleSearchResult(name: 'nf-core/salmon')])
+        0 * client.listPipelines(*_)
+        output.contains('Top 1 matching module(s):')
+        output.contains('nf-core/salmon')
+    }
+
+    def 'should search pipelines only with -kind pipeline'() {
+        given:
+        def client = Mock(RegistryClient)
+
+        when:
+        searchCmd(client, [kind: 'Pipeline']).run()
+        def output = capture.toString()
+
+        then:
+        0 * client.searchModules(*_)
+        1 * client.listPipelines('rna', 1, 5) >> pipelines('nf-core/rnaseq')
+        output.contains('Top 1 matching pipeline(s):')
         output.contains('  nf-core/rnaseq\n    Kind: Pipeline\n    Version: 3.14.0\n    Description: RNA-seq analysis')
     }
 
-    def 'should append pipelines to the JSON results'() {
+    def 'should print pipelines as JSON'() {
         given:
         def client = Mock(RegistryClient) {
-            searchModules('rna', 5) >> new SearchModulesResponse(query: 'rna', totalResults: 40, results: [new ModuleSearchResult(name: 'nf-core/salmon')])
-            listPipelines('rna', 1, 4) >> pipelines('nf-core/rnaseq').totalSize(7L)
+            listPipelines('rna', 1, 5) >> pipelines('nf-core/rnaseq').totalSize(7L)
         }
 
         when:
-        searchCmd(client, 'json').run()
-        def output = capture.toString()
-        def json = new JsonSlurper().parseText(output.substring(output.indexOf('{')))
-
-        then: 'the registry totals of both kinds'
-        json.totalResults == 47
-        json.results*.name == ['nf-core/salmon', 'nf-core/rnaseq']
-        json.results[0].kind == 'Process'
-        json.results[1].kind == 'Pipeline'
-        json.results[1].latestVersion == '3.14.0'
-        json.results[1].description == 'RNA-seq analysis'
-    }
-
-    def 'should show pipelines when no module matches'() {
-        given:
-        def client = Mock(RegistryClient) {
-            searchModules('rna', 5) >> modules()
-            listPipelines('rna', 1, 5) >> pipelines('nf-core/rnaseq')
-        }
-
-        when:
-        searchCmd(client).run()
-        def output = capture.toString()
-
-        then:
-        output.contains('nf-core/rnaseq')
-        !output.contains('No modules or pipelines found')
-    }
-
-    def 'should not search pipelines when modules fill the limit'() {
-        given:
-        def client = Mock(RegistryClient)
-
-        when:
-        searchCmd(client, 'json').run()
+        searchCmd(client, [kind: 'pipeline', output: 'json']).run()
         def output = capture.toString()
         def json = new JsonSlurper().parseText(output.substring(output.indexOf('{')))
 
         then:
-        1 * client.searchModules('rna', 5) >> new SearchModulesResponse(query: 'rna', totalResults: 12, results: (1..5).collect { new ModuleSearchResult(name: "nf-core/m$it") })
-        0 * client.listPipelines(*_)
-        json.results.size() == 5
-        json.totalResults == 12
+        json.query == 'rna'
+        json.totalResults == 7
+        json.results == [[name: 'nf-core/rnaseq', kind: 'Pipeline', latestVersion: '3.14.0', description: 'RNA-seq analysis', keywords: ['rna']]]
     }
 
     def 'should read further pipeline pages up to the limit'() {
         given:
         def client = Mock(RegistryClient)
-        def cmd = searchCmd(client)
-        cmd.limit = 150
         def page = { int n -> pipelines(*(1..n).collect { "nf-core/p$it" } as String[]) }
 
         when:
-        cmd.run()
+        searchCmd(client, [kind: 'pipeline', limit: 150]).run()
 
         then:
-        1 * client.searchModules('rna', 150) >> modules()
         1 * client.listPipelines('rna', 1, 100) >> page(100).last(false)
         1 * client.listPipelines('rna', 2, 100) >> page(100).last(false)
         0 * client.listPipelines(*_)
-        capture.toString().contains('Top 150 matching result(s):')
+        capture.toString().contains('Top 150 matching pipeline(s):')
     }
 
-    def 'should show modules only when the pipeline search fails'() {
+    def 'should report when no pipeline matches'() {
         given:
         def client = Mock(RegistryClient) {
-            searchModules('rna', 5) >> modules('nf-core/salmon')
-            listPipelines('rna', 1, 4) >> { throw new RegistryException('Server error', 500) }
-        }
-
-        when:
-        searchCmd(client).run()
-        def output = capture.toString()
-
-        then:
-        output.contains('Top 1 matching result(s):')
-        output.contains('nf-core/salmon')
-    }
-
-    def 'should report when neither modules nor pipelines match'() {
-        given:
-        def client = Mock(RegistryClient) {
-            searchModules('rna', 5) >> modules()
             listPipelines('rna', 1, 5) >> new ListPipelinesResponse().pipelines([])
         }
 
         when:
-        searchCmd(client).run()
+        searchCmd(client, [kind: 'pipeline']).run()
 
         then:
-        capture.toString().contains('No modules or pipelines found')
+        capture.toString().contains('No pipelines found')
+    }
+
+    def 'should fail when the pipeline search fails'() {
+        given:
+        def client = Mock(RegistryClient) {
+            listPipelines('rna', 1, 5) >> { throw new RegistryException('Server error', 500) }
+        }
+
+        when:
+        searchCmd(client, [kind: 'pipeline']).run()
+
+        then:
+        def e = thrown(AbortOperationException)
+        e.message.startsWith('Search failed:')
+    }
+
+    def 'should validate the search kind'() {
+        when:
+        new CmdModuleSearch.KindValidator().validate('-kind', KIND)
+        then:
+        noExceptionThrown()
+
+        when:
+        new CmdModuleSearch.KindValidator().validate('-kind', 'workflow')
+        then:
+        def e = thrown(ParameterException)
+        e.message == 'Search kind must be one of [process, pipeline] (found: workflow)'
+
+        where:
+        KIND << ['process', 'PROCESS', 'pipeline', 'Pipeline']
     }
 }

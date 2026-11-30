@@ -235,7 +235,7 @@ $ nextflow module install nf-core/rnaseq -version 3.14.0
 include { workflow as RNASEQ } from 'nf-core/rnaseq'
 ```
 
-The `list`, `view`, `search`, and `remove` commands work with pipelines the same way as with modules. The `-update-deps` option and the `module run` command apply only to modules. Use [`nextflow run`][cli-run-registry] to run a registry pipeline.
+The `list`, `view`, and `remove` commands work with pipelines the same way as with modules. Use `module search -kind pipeline` to search for pipelines. The `-update-deps` option and the `module run` command apply only to modules. Use [`nextflow run`][cli-run-registry] to run a registry pipeline.
 
 See [Including a pipeline from the registry][workflow-typed-registry] for details.
 
