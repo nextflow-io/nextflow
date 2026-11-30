@@ -328,10 +328,7 @@ class AssetManager implements Closeable {
 
     /** The `origin` remote URL of the local clone, or {@code null} */
     private GitUrl getClonedUrl() {
-        final file = getLocalGitConfig()
-        if( !file?.exists() )
-            return null
-        final str = new IniFile().load(file).getString('remote "origin"', 'url')
+        final str = getOriginUrl()
         if( !str )
             return null
         try {
@@ -1054,15 +1051,15 @@ class AssetManager implements Closeable {
             return null
         }
 
-        final gitConfig = localGitConfig
-        if( !gitConfig?.exists() ) {
-            return null
-        }
-
-        final iniFile = new IniFile().load(gitConfig)
-        final url = iniFile.getString('remote "origin"', "url")
-        log.debug "Git config: $gitConfig; url: ${redactUrlPassword(url)}"
+        final url = getOriginUrl()
+        log.debug "Git config: $localGitConfig; url: ${redactUrlPassword(url)}"
         return url
+    }
+
+    /** The `origin` remote URL in the local Git config, or {@code null} */
+    private String getOriginUrl() {
+        final gitConfig = localGitConfig
+        return gitConfig?.exists() ? new IniFile().load(gitConfig).getString('remote "origin"', 'url') : null
     }
 
     protected String getGitConfigRemoteDomain() {
