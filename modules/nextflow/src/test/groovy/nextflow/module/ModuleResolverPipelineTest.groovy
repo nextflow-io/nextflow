@@ -19,6 +19,7 @@ package nextflow.module
 import java.nio.file.Files
 import java.nio.file.Path
 
+import io.seqera.npr.api.schema.v1.Module
 import io.seqera.npr.api.schema.v1.Pipeline
 import io.seqera.npr.api.schema.v1.PipelineRelease
 import io.seqera.npr.api.schema.v1.PipelineReleaseStatus
@@ -212,7 +213,20 @@ class ModuleResolverPipelineTest extends Specification {
         where:
         VERSION | MESSAGE
         null    | '`nf-core/rnaseq` not found in the registry -- Unable to GET /v1/pipelines/nf-core/rnaseq from any configured registry (Failed request: x)'
-        '1.0.0' | '`nf-core/rnaseq@1.0.0` not found in the registry -- Unable to GET /v1/pipelines/nf-core/rnaseq from any configured registry (Failed request: x)'
+        '1.0.0' | '`nf-core/rnaseq` not found in the registry -- Unable to GET /v1/pipelines/nf-core/rnaseq from any configured registry (Failed request: x)'
+    }
+
+    def 'reports a missing version of an existing module without trying the pipeline'() {
+        when:
+        resolver().installWithDependencies(ref, '9.9.9')
+        then:
+        1 * client.downloadModuleRelease('nf-core/rnaseq', '9.9.9', _) >> { throw new RegistryException('Unable to GET /v1/modules/nf-core%2Frnaseq/9.9.9 from any configured registry', 404) }
+        1 * client.getModule('nf-core/rnaseq') >> new Module()
+        0 * client.getPipeline(_)
+        0 * client.getPipelineRelease(*_)
+        def e = thrown(AbortOperationException)
+        e.message == 'Version 9.9.9 of `nf-core/rnaseq` not found in the registry -- Unable to GET /v1/modules/nf-core%2Frnaseq/9.9.9 from any configured registry'
+        !Files.exists(dir())
     }
 
     def 'fails to install a pipeline without main.nf and leaves no folder'() {

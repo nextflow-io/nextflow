@@ -206,6 +206,9 @@ class ModuleResolver {
             catch( RegistryException e ) {
                 if( e.statusCode != 404 )
                     throw e
+                // the module exists without this version, or it is not a module
+                if( moduleExists(reference) )
+                    throw PipelineSource.versionNotFound(reference.toString(), version, e)
                 return installPipeline(store, reference, version, e)
             }
 
@@ -225,13 +228,25 @@ class ModuleResolver {
         }
     }
 
+    private boolean moduleExists(ModuleReference reference) {
+        try {
+            registryClient.getModule(reference.fullName)
+            return true
+        }
+        catch( RegistryException e ) {
+            if( e.statusCode == 404 )
+                return false
+            throw e
+        }
+    }
+
     /**
      * @param moduleError The 404 of the module lookup
      */
     private InstalledModule installPipeline(ModuleStorage store, ModuleReference reference, String version, RegistryException moduleError) {
         // module names can have more segments than pipeline names
         if( !PipelineSource.isValidName(reference.fullName) )
-            throw PipelineSource.notFound(reference.toString() + (version ? '@' + version : ''), moduleError)
+            throw PipelineSource.notFound(reference.toString(), moduleError)
         final source = PipelineSource.resolve(registryClient, reference.fullName, version)
         log.info "Installing pipeline ${reference}@${source.version}..."
         final installed = store.installPipeline(reference, source, fetcher)

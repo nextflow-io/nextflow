@@ -17,6 +17,7 @@
 package nextflow.cli.module
 
 import io.seqera.npr.client.RegistryClient
+import io.seqera.npr.client.RegistryException
 import io.seqera.npr.api.schema.v1.Module
 import io.seqera.npr.api.schema.v1.ModuleRelease
 import nextflow.cli.Launcher
@@ -441,6 +442,29 @@ class CmdModuleInstallTest extends Specification {
         then:
         def e = thrown(AbortOperationException)
         e.message == 'nf-core/rnaseq is a pipeline -- -update-deps applies to modules only'
+    }
+
+    def 'should report a missing version of an existing module'() {
+        given:
+        def cmd = new CmdModuleInstall()
+        cmd.launcher = Mock(Launcher) {
+            getOptions() >> null
+        }
+        cmd.args = ['nf-core/fastqc']
+        cmd.version = '9.9.9'
+        cmd.root = tempDir
+        def client = Mock(RegistryClient)
+        cmd.client = client
+
+        when:
+        cmd.run()
+
+        then:
+        client.downloadModuleRelease('nf-core/fastqc', '9.9.9', _) >> { throw new RegistryException('Unable to GET /v1/modules/nf-core%2Ffastqc/9.9.9 from any configured registry', 404) }
+        client.getModule('nf-core/fastqc') >> new Module()
+        0 * client.getPipeline(_)
+        def e = thrown(AbortOperationException)
+        e.message == 'Version 9.9.9 of `nf-core/fastqc` not found in the registry -- Unable to GET /v1/modules/nf-core%2Ffastqc/9.9.9 from any configured registry'
     }
 
     private void installPipeline(String version) {

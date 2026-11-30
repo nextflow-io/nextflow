@@ -126,7 +126,9 @@ class CmdModuleView extends CmdBase {
             }
         }
         catch( RegistryException e ) {
-            // not a module: try the pipeline
+            // the module exists without this version, or it is not a module: try the pipeline
+            if( e.statusCode == 404 && version && moduleExists(registryClient, reference) )
+                throw PipelineSource.versionNotFound(reference.toString(), version, e)
             if( e.statusCode == 404 ) {
                 viewPipeline(registryClient, registryConfig, reference)
                 return
@@ -152,6 +154,18 @@ class CmdModuleView extends CmdBase {
         }
     }
 
+    private static boolean moduleExists(RegistryClient client, ModuleReference reference) {
+        try {
+            client.getModule(reference.fullName)
+            return true
+        }
+        catch( RegistryException e ) {
+            if( e.statusCode == 404 )
+                return false
+            throw e
+        }
+    }
+
     private void viewPipeline(RegistryClient client, RegistryConfig registryConfig, ModuleReference reference) {
         final name = reference.fullName
         Pipeline pipeline = null
@@ -165,6 +179,8 @@ class CmdModuleView extends CmdBase {
                 log.warn "Failed to fetch metadata from registry: ${e.message}"
             else if( !pipeline )
                 throw PipelineSource.notFound(reference.toString(), e)
+            else
+                throw PipelineSource.versionNotFound(reference.toString(), version, e)
         }
         catch( Exception e ) {
             log.warn "Failed to fetch metadata from registry: ${e.message}"

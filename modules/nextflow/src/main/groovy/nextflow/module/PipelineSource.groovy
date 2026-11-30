@@ -54,16 +54,16 @@ class PipelineSource {
     static PipelineSource resolve(RegistryClient client, String name, String version) {
         if( !isValidName(name) )
             throw new AbortOperationException("Invalid pipeline name '$name' -- expected <scope>/<name>, e.g. nf-core/rnaseq")
-        final Pipeline pipeline
+        Pipeline pipeline = null
         final PipelineRelease release
         try {
             pipeline = client.getPipeline(name)
             release = version ? client.getPipelineRelease(name, version) : pipeline.latest
         }
         catch( RegistryException e ) {
-            if( e.statusCode == 404 )
-                throw notFound(name + (version ? '@' + version : ''), e)
-            throw e
+            if( e.statusCode != 404 )
+                throw e
+            throw pipeline ? versionNotFound(name, version, e) : notFound(name, e)
         }
         if( release == null )
             throw new AbortOperationException("Pipeline ${name} has no published release")
@@ -84,7 +84,18 @@ class PipelineSource {
      * the 404 status is only the one of the last registry tried
      */
     static AbortOperationException notFound(String ref, RegistryException e) {
+        return new AbortOperationException("`${ref}` not found in the registry -- ${detail(e)}", e)
+    }
+
+    /**
+     * Not-found error for a version of a module or pipeline that exists
+     */
+    static AbortOperationException versionNotFound(String name, String version, RegistryException e) {
+        return new AbortOperationException("Version ${version} of `${name}` not found in the registry -- ${detail(e)}", e)
+    }
+
+    private static String detail(RegistryException e) {
         final cause = e.cause?.message && e.cause.message != e.message ? " (${e.cause.message})" : ''
-        return new AbortOperationException("`${ref}` not found in the registry -- ${e.message}${cause}", e)
+        return e.message + cause
     }
 }
