@@ -153,7 +153,7 @@ class RegistryPipelineCmdTest extends Specification {
         out.contains("println 'v1'")
     }
 
-    def 'should not take a Git clone of the same name for a registry pipeline when NXF_HUB is a registry host' () {
+    def 'should not use a Git clone with the same name when NXF_HUB is a registry host' () {
         given: 'a pipeline cloned from GitLab'
         pullRelease()
         def config = root.resolve("$REPOS_SUBDIR/acme/hello/$BARE_REPO/config")
@@ -165,7 +165,7 @@ class RegistryPipelineCmdTest extends Specification {
 
         when:
         info.run()
-        then: 'a registry address means the registry, as `-hub github` does not take a GitLab clone'
+        then: 'a registry address uses only the registry, like `-hub github` with a GitLab clone'
         def e = thrown(AbortOperationException)
         e.message.contains('has already been downloaded from a different provider')
 
