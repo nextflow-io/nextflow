@@ -29,6 +29,8 @@ import nextflow.exception.AbortOperationException
 import nextflow.module.PipelineSource
 import nextflow.module.RegistryClientFactory
 import nextflow.scm.AssetManager
+import nextflow.scm.RegistryRepositoryProvider
+import nextflow.scm.HubOptions
 import nextflow.scm.ProviderConfig
 
 /**
@@ -123,7 +125,7 @@ class RegistrySupport {
      * @param revision The registry version, or {@code null} for the latest release
      */
     static PipelineSource resolveRelease(RegistryAddress address, String revision, RegistryClient client = null) {
-        final release = PipelineSource.resolve(client ?: RegistryClientFactory.forUrls([address.url], address.apiKey), address.name, revision)
+        final release = PipelineSource.resolve(registerHub(address, client), address.name, revision)
         log.info "Using registry release ${address.name}@${release.version}" + (release.commitId ? " (commit ${release.commitId.take(10)})" : '')
         return release
     }
@@ -132,6 +134,29 @@ class RegistrySupport {
      * Error for a registry pipeline used without a revision: only release commits are downloaded,
      * not the default branch, so a downloaded revision must be given with {@code -r}
      */
+    /** Register the registry of an address as a hub, so that `AssetManager` serves it with the registry provider */
+    static RegistryClient registerHub(RegistryAddress address, RegistryClient client = null) {
+        client ?= RegistryClientFactory.forUrls([address.url], address.apiKey)
+        RegistryRepositoryProvider.register(hubOf(address), client)
+        return client
+    }
+
+    /** Hub options that select the registry provider of an address */
+    static HubOptions hubOptions(RegistryAddress address, RegistryClient client = null) {
+        registerHub(address, client)
+        return new HubOptions(hubOf(address), null)
+    }
+
+    static String hubOf(RegistryAddress address) {
+        return URI.create(address.url).authority
+    }
+
+    /** Fail clearly for a registry pipeline that is not in the run cache */
+    static void checkDownloaded(String name, AssetManager manager) {
+        if( manager.isNotInitialized() )
+            throw new AbortOperationException("Pipeline `${name}` is not downloaded -- use `nextflow pull` to download it")
+    }
+
     static AbortOperationException missingRevision(String name, AssetManager manager) {
         List<String> revisions = []
         try {

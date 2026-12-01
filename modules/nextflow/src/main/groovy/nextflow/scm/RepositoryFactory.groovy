@@ -65,6 +65,9 @@ class RepositoryFactory implements ExtensionPoint {
             case 'azurerepos':
                 return new AzureRepositoryProvider(project, config)
 
+            case RegistryRepositoryProvider.PLATFORM:
+                return new RegistryRepositoryProvider(project, config)
+
             case 'file':
                 // remove the 'local' prefix for the file provider
                 def localName = project.tokenize('/').last()

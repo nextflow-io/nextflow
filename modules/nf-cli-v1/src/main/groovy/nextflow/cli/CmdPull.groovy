@@ -22,6 +22,7 @@ import groovy.util.logging.Slf4j
 import io.seqera.npr.client.RegistryClient
 import nextflow.exception.AbortOperationException
 import nextflow.plugin.Plugins
+import nextflow.module.RegistryPipelineRepository
 import nextflow.scm.AssetManager
 import nextflow.scm.HubOptions
 import nextflow.util.TestOnly
@@ -103,12 +104,13 @@ class CmdPull extends CmdBase implements HubAware {
     /** Download a registry release at its pinned commit, cached under its registry name as `run` does */
     private void pullRegistryRelease(RegistrySupport.RegistryAddress address, String revision) {
         final release = RegistrySupport.resolveRelease(address, revision, registryClient)
-        final rev = release.commitId ?: release.revision
-        try (final manager = new AssetManager(release.repositoryUrl, rev, null, new HubOptions(null, hubUser), release.name)) {
+        // same revision as `run`: a version tag, or the branch of the latest version
+        final rev = revision ?: RegistryPipelineRepository.BRANCH
+        try (final manager = new AssetManager(release.name, rev, null, RegistrySupport.hubOptions(address, registryClient))) {
             log.info "Checking ${release.name}@${release.version} ..."
             final result = manager.download(rev)
             manager.updateModules()
-            log.info "${result ? ' ' + result : ' done'} - revision: ${manager.getScriptFile(release.workflowPath).revisionInfo}"
+            log.info "${result ? ' ' + result : ' done'} - revision: ${manager.getScriptFile().revisionInfo}"
         }
     }
 

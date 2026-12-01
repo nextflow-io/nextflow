@@ -25,6 +25,9 @@ import java.nio.file.Path
 
 import io.seqera.npr.api.schema.v1.Pipeline
 import io.seqera.npr.api.schema.v1.PipelineRelease
+import io.seqera.npr.api.schema.v1.PipelineReleaseStatus
+import io.seqera.npr.api.schema.v1.PipelineReleaseSummary
+import io.seqera.npr.api.schema.v1.ListPipelineReleasesResponse
 import io.seqera.npr.client.RegistryClient
 import nextflow.SysEnv
 import nextflow.exception.AbortOperationException
@@ -73,6 +76,7 @@ class RegistryPipelineCmdTest extends Specification {
         client = Mock(RegistryClient)
         client.getPipeline('acme/hello') >> new Pipeline().repositoryUrl(bareUrl).latest(new PipelineRelease().version('2.0.0'))
         client.getPipelineRelease('acme/hello', '1.0.0') >> new PipelineRelease().version('1.0.0').gitRevision('v1.0.0').commitId(v1)
+        client.listPipelineReleases('acme/hello') >> new ListPipelineReleasesResponse().releases([new PipelineReleaseSummary().version('1.0.0').status(PipelineReleaseStatus.PUBLISHED)])
     }
 
     def cleanup() {
@@ -133,7 +137,7 @@ class RegistryPipelineCmdTest extends Specification {
         !lines.contains("println 'v2'")
     }
 
-    def 'should ask for a downloaded revision to view a registry pipeline without -r' () {
+    def 'should view the latest downloaded version of a registry pipeline without -r' () {
         given: 'release 1.0.0 is a Git tag'
         Git.open(folder.resolve('hello.git').toFile()).withCloseable { Git git ->
             git.tag().setName('1.0.0').setObjectId(git.repository.parseCommit(git.repository.resolve(v1))).setAnnotated(false).call()
@@ -143,14 +147,13 @@ class RegistryPipelineCmdTest extends Specification {
         cmd.launcher = launcher()
 
         when:
-        cmd.run()
+        def out = stdout { cmd.run() }
 
-        then:
-        def e = thrown(AbortOperationException)
-        e.message == 'No default revision of `acme/hello` is downloaded -- use `-r` to give a downloaded revision, e.g. 1.0.0'
+        then: 'the default branch of the clone is the latest version'
+        out.contains("println 'v1'")
     }
 
-    def 'should take the Git host of a cached registry pipeline from its clone when NXF_HUB is a registry host' () {
+    def 'should not take a Git clone of the same name for a registry pipeline when NXF_HUB is a registry host' () {
         given: 'a pipeline cloned from GitLab'
         pullRelease()
         def config = root.resolve("$REPOS_SUBDIR/acme/hello/$BARE_REPO/config")
@@ -159,19 +162,12 @@ class RegistryPipelineCmdTest extends Specification {
         def buffer = new ByteArrayOutputStream()
         def info = new CmdInfo(args: ['acme/hello'], out: new PrintStream(buffer))
         info.launcher = launcher()
-        def drop = new CmdDrop(args: ['acme/hello'], revision: v1, force: true)
-        drop.launcher = launcher()
 
         when:
         info.run()
-        Plugins.stop()
-        then:
-        buffer.toString().contains(' repository  : https://gitlab.com/acme/hello')
-
-        when:
-        drop.run()
-        then:
-        !root.resolve("$REPOS_SUBDIR/acme/hello/$REVISION_SUBDIR/$v1").exists()
+        then: 'a registry address means the registry, as `-hub github` does not take a GitLab clone'
+        def e = thrown(AbortOperationException)
+        e.message.contains('has already been downloaded from a different provider')
 
         cleanup:
         SysEnv.pop()

@@ -1,0 +1,129 @@
+/*
+ * Copyright 2013-2026, Seqera Labs
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package nextflow.scm
+
+import java.nio.file.Path
+import java.util.concurrent.ConcurrentHashMap
+
+import groovy.transform.CompileStatic
+import io.seqera.npr.client.RegistryClient
+import nextflow.module.RegistryClientFactory
+import nextflow.module.RegistryPipelineRepository
+import nextflow.util.TestOnly
+import org.eclipse.jgit.api.Git
+import org.eclipse.jgit.lib.Constants
+import org.eclipse.jgit.revwalk.RevWalk
+import org.eclipse.jgit.transport.Transport
+import org.eclipse.jgit.treewalk.TreeWalk
+
+/** Serves registry pipelines to the run cache from a local repo with one tag per release */
+@CompileStatic
+class RegistryRepositoryProvider extends RepositoryProvider {
+
+    static final String PLATFORM = 'registry'
+
+    static final String PUBLIC_HOST = 'registry.nextflow.io'
+
+    private static final Map<String,RegistryClient> clients = new ConcurrentHashMap<>()
+
+    // one sync per pipeline and process: a single run opens the transport and reads files several times
+    private static final Set<String> synced = ConcurrentHashMap.newKeySet()
+
+    // keep a strong reference: JGit holds transports only by weak reference
+    private static final RegistryTransport TRANSPORT = new RegistryTransport()
+
+    static {
+        Transport.register(TRANSPORT)
+    }
+
+    /** Make a registry host usable as a hub, with the client to sync from it */
+    static void register(String host, RegistryClient client) {
+        clients.put(host, client)
+    }
+
+    /** Sync again on the next access, as a new process would */
+    @TestOnly
+    static void forget() {
+        synced.clear()
+    }
+
+    /** Provider config of a registry host, so that it works as a hub */
+    static ProviderConfig config(String host) {
+        return new ProviderConfig(host, [platform: PLATFORM, server: "https://${host}".toString()])
+    }
+
+    static Collection<String> hosts() {
+        return clients.keySet()
+    }
+
+    static RegistryClient client(String host) {
+        // unregistered host (e.g. `pull -all`): default API path, no credentials
+        return clients.get(host) ?: RegistryClientFactory.forUrls(["https://${host}/api".toString()], null)
+    }
+
+    /** Local repo with all releases, next to the run-cache clone so `drop` removes both */
+    static Path repository(String project) {
+        return AssetManager.getRoot().toPath().resolve(MultiRevisionRepository.REPOS_SUBDIR).resolve(project).resolve('registry.git')
+    }
+
+    static Path sync(String host, String project) {
+        final repo = repository(project)
+        if( synced.add(repo.toString()) )
+            RegistryPipelineRepository.sync(repo, client(host), project)
+        return repo
+    }
+
+    RegistryRepositoryProvider(String project, ProviderConfig config) {
+        this.project = project
+        this.config = config
+    }
+
+    @Override
+    String getName() { config.name }
+
+    @Override
+    String getEndpointUrl() { getCloneUrl() }
+
+    @Override
+    String getContentUrl(String path) { "${getRepositoryUrl()}/${path}" }
+
+    @Override
+    String getCloneUrl() { "${RegistryTransport.SCHEME}://${config.domain}/${project}" }
+
+    @Override
+    String getRepositoryUrl() { "${config.server}/pipelines/${project}" }
+
+    @Override
+    byte[] readBytes(String path) {
+        try( final git = Git.open(sync(config.domain, project).toFile()) ) {
+            final db = git.repository
+            final id = db.resolve((revision ?: Constants.HEAD) + '^{commit}')
+            if( !id )
+                return null
+            try( final walk = new RevWalk(db) ) {
+                final tree = TreeWalk.forPath(db, path, walk.parseCommit(id).tree)
+                return tree ? db.open(tree.getObjectId(0)).bytes : null
+            }
+        }
+    }
+
+    @Override
+    List<RepositoryEntry> listDirectory(String path, int depth) {
+        final repo = sync(config.domain, project)
+        return new LocalRepositoryProvider(repo.fileName.toString(), new ProviderConfig('local', [path: repo.parent.toString()])).listDirectory(path, depth)
+    }
+}
