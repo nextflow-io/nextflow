@@ -762,7 +762,7 @@ class BashWrapperBuilder {
 
     String getSyncCmd() {
         if ( SysEnv.get( 'NXF_ENABLE_FS_SYNC' ) == "true" ) {
-            return 'sync || true'
+            return 'sync -f $PWD || sync || true'
         }
         return null
     }
