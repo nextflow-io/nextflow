@@ -761,10 +761,12 @@ class BashWrapperBuilder {
     }
 
     String getSyncCmd() {
-        if ( SysEnv.get( 'NXF_ENABLE_FS_SYNC' ) == "true" ) {
-            return 'sync -f $PWD || sync || true'
-        }
-        return null
+        if ( SysEnv.get( 'NXF_ENABLE_FS_SYNC' ) != "true" )
+            return null
+        // target workDir, not $PWD (may be the scratch dir); remote work dirs have no local path
+        if ( workDir?.fileSystem == FileSystems.default )
+            return "sync -f ${Escape.path(workDir)} 2>/dev/null || sync || true"
+        return 'sync || true'
     }
 
     @PackageScope
