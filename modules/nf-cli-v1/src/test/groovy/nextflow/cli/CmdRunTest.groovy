@@ -538,7 +538,7 @@ class CmdRunTest extends Specification {
         when: 'it runs offline without a revision'
         scriptFile = runCmd(hubProvider: 'registry.nextflow.io', offline: true).getScriptFile0('acme/hello')
 
-        then: 'the latest version that was run'
+        then: 'it runs the latest version it ran before'
         scriptFile.revisionInfo.commitId == v1
     }
 
@@ -569,12 +569,16 @@ class CmdRunTest extends Specification {
         releases << new PipelineRelease().version('2.0.0').gitRevision('v2.0.0').commitId(git.commit().setSign(false).setMessage('2.0.0').call().name())
         git.close()
         RegistryRepositoryProvider.forget()
+        RegistryRepositoryProvider.register('registry.nextflow.io', client)
         def pull = new CmdPull(all: true)
         pull.launcher = Mock(Launcher) { getOptions() >> null }
         pull.run()
 
         then: 'an offline run without a version gets it'
         runCmd(hubProvider: 'registry.nextflow.io', offline: true).getScriptFile0('acme/next').main.text == "println '2.0.0'"
+
+        cleanup:
+        RegistryRepositoryProvider.forget()
     }
 
     def 'should fail clearly offline for an uncached registry pipeline' () {

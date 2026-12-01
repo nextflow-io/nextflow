@@ -639,20 +639,18 @@ class CmdRun extends CmdBase implements HubAware {
         // a version is a tag; without one, the branch of the latest version, so `pull -all` moves it forward
         final project = release ? release.name : pipelineName
         final rev = release ? (revision ?: RegistryPipelineRepository.BRANCH) : revision
-        final main = mainScript
         final hubOpts = release ? new HubOptions(URI.create(release.registryUrl).authority, null) : toHubOptions()
-        try( final manager = new AssetManager(project, rev, main, hubOpts) ) {
+        try( final manager = new AssetManager(project, rev, mainScript, hubOpts) ) {
             final repo = manager.getProjectWithRevision()
             final remoteSource = !manager.isLocalScmSource()
 
             boolean checkForUpdate = true
-            if( !manager.isRunnable() || latest ) {
+            // online without a version, fetch the branch of the latest version, which a new release moves
+            if( !manager.isRunnable() || latest || (release && !revision && !offline) ) {
                 if( offline && release )
                     RegistrySupport.checkDownloaded(release.name, manager)
-                if( offline && remoteSource && release && rev )
-                    throw new AbortOperationException("Revision `$rev` of `${release.name}` is not in the local cache -- pull it first with `nextflow pull`")
                 if( offline && remoteSource && release )
-                    throw RegistrySupport.missingRevision(release.name, manager)
+                    throw new AbortOperationException("Revision `$rev` of `${release.name}` is not in the local cache -- pull it first with `nextflow pull`")
                 if( offline && remoteSource )
                     throw new AbortOperationException("Unknown project `$repo` -- NOTE: automatic download from remote repositories is disabled")
                 log.info "Pulling $repo ..."
@@ -665,7 +663,7 @@ class CmdRun extends CmdBase implements HubAware {
             try {
                 manager.checkout(rev)
                 manager.updateModules()
-                final scriptFile = manager.getScriptFile(main)
+                final scriptFile = manager.getScriptFile(mainScript)
                 if( checkForUpdate && !(offline && remoteSource) )
                     manager.checkRemoteStatus(scriptFile.revisionInfo)
                 // return the script file
@@ -695,7 +693,7 @@ class CmdRun extends CmdBase implements HubAware {
         }
         if( !address )
             return null
-        // the release can't be resolved offline: use the copy cached under the registry name
+        // offline the release can't be resolved: the local registry repo is used
         if( offline ) {
             RegistrySupport.registerHub(address, registryClient)
             return new PipelineSource(name: address.name, registryUrl: address.url)

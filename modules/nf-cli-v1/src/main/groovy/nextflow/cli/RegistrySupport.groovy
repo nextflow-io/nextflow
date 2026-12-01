@@ -130,10 +130,6 @@ class RegistrySupport {
         return release
     }
 
-    /**
-     * Error for a registry pipeline used without a revision: only release commits are downloaded,
-     * not the default branch, so a downloaded revision must be given with {@code -r}
-     */
     /** Register the registry of an address as a hub, so that `AssetManager` serves it with the registry provider */
     static RegistryClient registerHub(RegistryAddress address, RegistryClient client = null) {
         client ?= RegistryClientFactory.forUrls([address.url], address.apiKey)
@@ -157,6 +153,7 @@ class RegistrySupport {
             throw new AbortOperationException("Pipeline `${name}` is not downloaded -- use `nextflow pull` to download it")
     }
 
+    /** Error for a registry pipeline whose branch of the latest version is not downloaded */
     static AbortOperationException missingRevision(String name, AssetManager manager) {
         List<String> revisions = []
         try {

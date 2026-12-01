@@ -40,7 +40,7 @@ class RegistryRepositoryProvider extends RepositoryProvider {
 
     private static final Map<String,RegistryClient> clients = new ConcurrentHashMap<>()
 
-    // one sync per pipeline and process: a single run opens the transport and reads files several times
+    // sync once per process: one run reads files many times
     private static final Set<String> synced = ConcurrentHashMap.newKeySet()
 
     // keep a strong reference: JGit holds transports only by weak reference
@@ -59,6 +59,7 @@ class RegistryRepositoryProvider extends RepositoryProvider {
     @TestOnly
     static void forget() {
         synced.clear()
+        clients.clear()
     }
 
     /** Provider config of a registry host, so that it works as a hub */
@@ -71,13 +72,13 @@ class RegistryRepositoryProvider extends RepositoryProvider {
     }
 
     static RegistryClient client(String host) {
-        // unregistered host (e.g. `pull -all`): default API path, no credentials
+        // host not registered (e.g. `pull -all`): use the default API path without credentials
         return clients.get(host) ?: RegistryClientFactory.forUrls(["https://${host}/api".toString()], null)
     }
 
     /** Local repo with all releases, next to the run-cache clone so `drop` removes both */
     static Path repository(String project) {
-        return AssetManager.getRoot().toPath().resolve(MultiRevisionRepository.REPOS_SUBDIR).resolve(project).resolve('registry.git')
+        return AssetManager.root.toPath().resolve(MultiRevisionRepository.REPOS_SUBDIR).resolve(project).resolve('registry.git')
     }
 
     static Path sync(String host, String project) {

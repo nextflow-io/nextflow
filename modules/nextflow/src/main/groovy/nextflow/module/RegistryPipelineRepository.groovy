@@ -60,22 +60,28 @@ class RegistryPipelineRepository {
     private static void sync0(Path repo, RegistryClient client, String name) {
         try( final git = open(repo) ) {
             final db = git.repository
-            boolean added = false
             for( PipelineReleaseSummary summary : client.listPipelineReleases(name).releases ) {
-                if( summary.status != PipelineReleaseStatus.PUBLISHED || db.findRef(Constants.R_TAGS + summary.version) != null )
+                final tagged = db.findRef(Constants.R_TAGS + summary.version) != null
+                // a revoked release must not run, not even from the cache
+                if( summary.status != PipelineReleaseStatus.PUBLISHED ) {
+                    if( tagged )
+                        git.tagDelete().setTags(summary.version).call()
                     continue
-                // one release that can't be fetched (deleted repository) must not block the others
+                }
+                if( tagged )
+                    continue
+                // skip a release that cannot be fetched (e.g. its repo was deleted) so the others still sync
                 try {
                     final release = PipelineSource.resolve(client, name, summary.version)
                     git.tag().setName(release.version).setAnnotated(false).setObjectId(db.parseCommit(fetchCommit(git, release))).call()
-                    added = true
                 }
                 catch( Exception e ) {
                     log.warn "Cannot add release ${name}@${summary.version} -- ${e.message}"
                 }
             }
-            if( added )
-                git.branchCreate().setName(BRANCH).setForce(true).setStartPoint(db.parseCommit(latest(db))).call()
+            final top = latest(db)
+            if( top )
+                git.branchCreate().setName(BRANCH).setForce(true).setStartPoint(db.parseCommit(top)).call()
         }
     }
 
@@ -106,7 +112,7 @@ class RegistryPipelineRepository {
     /** The commit of the highest version */
     private static ObjectId latest(Repository db) {
         final top = db.refDatabase.getRefsByPrefix(Constants.R_TAGS).max { Ref a, Ref b -> compare(Repository.shortenRefName(a.name), Repository.shortenRefName(b.name)) }
-        return db.refDatabase.peel(top).peeledObjectId ?: top.objectId
+        return top ? (db.refDatabase.peel(top).peeledObjectId ?: top.objectId) : null
     }
 
     /** Semver order: a pre-release such as 2.0.0-rc1 comes before 2.0.0 */

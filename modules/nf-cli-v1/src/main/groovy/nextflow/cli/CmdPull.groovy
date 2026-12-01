@@ -101,7 +101,7 @@ class CmdPull extends CmdBase implements HubAware {
             pullProjectRevision(project, revision)
     }
 
-    /** Download a registry release at its pinned commit, cached under its registry name as `run` does */
+    /** Download a registry release through its registry provider, as `run` does */
     private void pullRegistryRelease(RegistrySupport.RegistryAddress address, String revision) {
         final release = RegistrySupport.resolveRelease(address, revision, registryClient)
         // same revision as `run`: a version tag, or the branch of the latest version

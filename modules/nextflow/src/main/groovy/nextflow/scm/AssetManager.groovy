@@ -61,9 +61,6 @@ class AssetManager implements Closeable {
     @PackageScope
     static File root = DEFAULT_ROOT
 
-    /** The folder all pipelines are cached in */
-    static File getRoot() { root }
-
     /**
      * The pipeline name. It must be in the form {@code username/repo} where 'username'
      * is a valid user name or organization account, while 'repo' is the repository name
@@ -1009,7 +1006,7 @@ class AssetManager implements Closeable {
                 final hub = "file:${url.domain}"
                 providerConfigs << new ProviderConfig(hub, [path:url.domain])
             }
-            // a clone made through a registry provider names its registry host, which may not be configured here
+            // registry clone origins name a host that may not be configured
             if( url.protocol == RegistryTransport.SCHEME && !providerConfigs.find { it.name == url.domain } )
                 providerConfigs << RegistryRepositoryProvider.config(url.domain)
             return url.domain
