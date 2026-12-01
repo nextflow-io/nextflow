@@ -19,6 +19,7 @@ package io.seqera.config
 import groovy.transform.CompileStatic
 import groovy.transform.EqualsAndHashCode
 import groovy.transform.ToString
+import groovy.transform.TupleConstructor
 
 /**
  * An entry of the {@code seqera.executor.additionalRegions} setting: a region the scheduler
@@ -29,6 +30,7 @@ import groovy.transform.ToString
  */
 @ToString(includeNames = true, ignoreNulls = true)
 @EqualsAndHashCode
+@TupleConstructor
 @CompileStatic
 class AdditionalRegionOpts {
 
@@ -49,13 +51,6 @@ class AdditionalRegionOpts {
     /** The security group IDs, or {@code null} when not specified */
     final List<String> securityGroups
 
-    AdditionalRegionOpts(String region, String vpcId = null, List<String> subnetIds = null, List<String> securityGroups = null) {
-        this.region = region
-        this.vpcId = vpcId
-        this.subnetIds = subnetIds
-        this.securityGroups = securityGroups
-    }
-
     /**
      * Whether a network was specified for this region.
      */
@@ -66,25 +61,38 @@ class AdditionalRegionOpts {
     /**
      * Parse the {@code additionalRegions} setting.
      *
-     * @param value a comma-separated string, or a list whose entries are region names or maps
+     * @param value a list whose entries are region names or maps, a single map, or a comma-separated string of region names
      * @return the parsed regions, or {@code null} when none is specified
      */
     static List<AdditionalRegionOpts> parse(Object value) {
         if( value == null )
             return null
-        final List entries = value instanceof Collection
-            ? new ArrayList(value as Collection)
-            : value.toString().tokenize(',') as List
         final result = new ArrayList<AdditionalRegionOpts>()
-        for( Object entry : entries ) {
+        final seen = new HashSet<String>()
+        for( Object entry : entries(value) ) {
             final opts = parseEntry(entry)
-            if( opts )
-                result.add(opts)
+            if( !opts )
+                continue
+            // the scheduler rejects a region named twice, comparing them lowercased
+            if( !seen.add(opts.region.toLowerCase()) )
+                throw new IllegalArgumentException("Duplicate region '${opts.region}' in '${SETTING}'")
+            result.add(opts)
         }
         return result ?: null
     }
 
+    private static Collection entries(Object value) {
+        if( value instanceof Map )
+            return List.of(value)
+        if( value instanceof Collection )
+            return value as Collection
+        if( value instanceof CharSequence )
+            return value.toString().tokenize(',')
+        throw new IllegalArgumentException("Invalid '${SETTING}' value: ${value} - expected a list or a comma-separated string")
+    }
+
     private static AdditionalRegionOpts parseEntry(Object entry) {
+        // a null entry is skipped, rather than turned into a region named 'null'
         if( entry == null )
             return null
         if( entry instanceof Map )
@@ -108,8 +116,8 @@ class AdditionalRegionOpts {
         return new AdditionalRegionOpts(
             region,
             net.vpcId?.toString()?.trim() ?: null,
-            toList(net.subnetIds),
-            toList(net.securityGroups) )
+            stringList(net, 'subnetIds', region),
+            stringList(net, 'securityGroups', region) )
     }
 
     private static void checkKeys(Map map, Set<String> allowed, String setting) {
@@ -119,18 +127,13 @@ class AdditionalRegionOpts {
         }
     }
 
-    private static List<String> toList(Object value) {
+    private static List<String> stringList(Map network, String name, String region) {
+        final value = network.get(name)
         if( value == null )
             return null
-        final List items = value instanceof Collection
-            ? new ArrayList(value as Collection)
-            : value.toString().tokenize(',') as List
-        final result = new ArrayList<String>()
-        for( Object it : items ) {
-            final str = it?.toString()?.trim()
-            if( str )
-                result.add(str)
-        }
+        if( value !instanceof Collection )
+            throw new IllegalArgumentException("Invalid '${name}' in '${SETTING}.network' for region '${region}' - expected a list, got: ${value}")
+        final result = (value as Collection).collect { it?.toString()?.trim() }.findAll { it } as List<String>
         return result ?: null
     }
 }

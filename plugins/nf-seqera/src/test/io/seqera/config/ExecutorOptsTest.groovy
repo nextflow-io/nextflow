@@ -16,6 +16,7 @@
 
 package io.seqera.config
 
+import nextflow.config.spec.SpecNode
 import nextflow.platform.AutoLabels
 import nextflow.util.Duration
 import spock.lang.Specification
@@ -106,6 +107,7 @@ class ExecutorOptsTest extends Specification {
         [' us-east-1 ', '']                             | ['us-east-1']
         ['us-east-1', [region: 'us-west-2']]            | ['us-east-1', 'us-west-2']
         [null, 'us-east-1']                             | ['us-east-1']
+        [region: 'us-west-2']                           | ['us-west-2']
     }
 
     def 'should parse additional regions with network' () {
@@ -114,7 +116,7 @@ class ExecutorOptsTest extends Specification {
             endpoint: 'https://sched.example.com',
             additionalRegions: [
                 'us-east-1',
-                [region: 'us-west-2', network: [vpcId: 'vpc-1', subnetIds: ['subnet-1', 'subnet-2'], securityGroups: 'sg-1, sg-2']],
+                [region: 'us-west-2', network: [vpcId: 'vpc-1', subnetIds: ['subnet-1', 'subnet-2'], securityGroups: ['sg-1', 'sg-2']]],
                 [region: 'eu-west-1', network: [subnetIds: ['subnet-3']]],
                 [region: 'ap-south-1', network: [:]]
             ]
@@ -148,6 +150,18 @@ class ExecutorOptsTest extends Specification {
         [[region: 'us-east-1', subnets: ['subnet-1']]]              | "Unknown option 'subnets' in 'seqera.executor.additionalRegions'"
         [[region: 'us-east-1', network: 'vpc-1']]                   | "Invalid 'network'"
         [[region: 'us-east-1', network: [vpc: 'vpc-1']]]            | "Unknown option 'vpc' in 'seqera.executor.additionalRegions.network'"
+        [[region: 'us-east-1', network: [subnetIds: 'subnet-1']]]   | "Invalid 'subnetIds' in 'seqera.executor.additionalRegions.network' for region 'us-east-1' - expected a list"
+        [[region: 'us-east-1', network: [securityGroups: 'sg-1']]]  | "Invalid 'securityGroups' in 'seqera.executor.additionalRegions.network' for region 'us-east-1' - expected a list"
+        ['us-east-1', [region: 'US-East-1 ']]                       | "Duplicate region 'US-East-1' in 'seqera.executor.additionalRegions'"
+        42                                                          | "Invalid 'seqera.executor.additionalRegions' value: 42 - expected a list or a comma-separated string"
+    }
+
+    def 'should declare additional regions as a list or a string in the config spec' () {
+        given:
+        def root = SpecNode.Scope.of(SeqeraConfig, '')
+
+        expect:
+        root.getOption(['executor', 'additionalRegions']).types() == [List, String]
     }
 
     def 'should create config with custom batch flush interval' () {
