@@ -308,11 +308,17 @@ class WaveClientTest extends Specification {
 
     @Unroll
     def 'should warn only when Wave would downgrade a private request' () {
+        given: 'an empty environment, so an exported TOWER_ACCESS_TOKEN cannot decide the result'
+        SysEnv.push([:])
+
         when: 'the client is created, which is where the check runs once per session'
         new WaveClient(Mock(Session) { getConfig() >> CONFIG })
 
         then:
         capture.toString().contains('Wave records will be public') == WARNS
+
+        cleanup:
+        SysEnv.pop()
 
         where:
         WARNS | CONFIG

@@ -69,12 +69,14 @@ The strategy to be used when resolving multiple Wave container requirements (def
 
 <AddedInVersion version="27.04" />
 
-The visibility of the Wave records created by the pipeline, either `'public'` or `'private'` (default: unset, which Wave treats as public). A private record (the container request, and the build, mirror and scan it produces) is readable only by the members of the Seqera Platform workspace that created it.
+The visibility of the Wave records created by the pipeline, either `'public'` or `'private'` (default: unset, which Wave treats as public). A private record (the container request, and the build, mirror and scan it produces) is readable over the Wave `/v1` API and the Wave web pages only by the members of the Seqera Platform workspace that created it.
+
+This covers the records, not the image: the container itself stays pullable by anyone holding its Wave token. Wave's deprecated read endpoints also still return a private record to any caller that has its id, until they are guarded or retired.
 
 Wave decides the visibility of each record. `'private'` is honoured only when both of the following hold, and the record is created public without an error otherwise:
 
 - The request carries Platform credentials. Set `tower.accessToken`, or launch from Seqera Platform.
-- The target container repository is not the community registry. A `wave.freeze` build is pushed there unless `wave.build.repository` is set, so freeze builds need their own repository to be private.
+- The target container repository is not the community registry, which a `wave.build.repository` pointing there also counts as. A conda or pip `wave.freeze` build goes to the community registry unless `wave.build.repository` is set, so it needs its own repository to be private; an image or Dockerfile freeze without one is refused outright.
 
 A Wave service older than this option ignores it, and the records stay public. Private builds are not shared between workspaces, build cache included, so the first one of a given container in each workspace is a full build.
 
