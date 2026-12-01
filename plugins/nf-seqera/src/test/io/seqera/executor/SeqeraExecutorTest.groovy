@@ -414,6 +414,46 @@ class SeqeraExecutorTest extends Specification {
         executor.batchSubmitter?.shutdown()
     }
 
+    def 'createRun sends an empty additionalRegions only when it is set'() {
+        given:
+        SysEnv.push([:])
+        CreateRunRequest captured = null
+        def mockClient = Mock(SchedClient) {
+            createRun(_) >> { args ->
+                captured = args[0] as CreateRunRequest
+                new CreateRunResponse().runId('run-1')
+            }
+        }
+        def workflowMeta = Mock(WorkflowMetadata) {
+            getPlatform() >> null
+        }
+        def session = Mock(Session) {
+            getConfig() >> [tower: [:]]
+            getWorkflowMetadata() >> workflowMeta
+            getWorkDir() >> java.nio.file.Paths.get('/work')
+            getRunName() >> 'test-run'
+        }
+        def executor = new SeqeraExecutor()
+        executor.session = session
+        executor.@seqeraConfig = new ExecutorOpts(OPTS + [endpoint: 'https://sched.example.com', batchFlushInterval: '100ms'])
+        executor.@client = mockClient
+
+        when:
+        executor.createRun()
+
+        then:
+        captured.getAdditionalRegions() == EXPECTED
+
+        cleanup:
+        executor.batchSubmitter?.shutdown()
+
+        where:
+        OPTS                        | EXPECTED
+        [:]                         | null
+        [additionalRegions: []]     | []
+        [additionalRegions: '']     | []
+    }
+
     def 'createRun passes maxCpusPerUser to CreateRunRequest.schedulingRequirement'() {
         given:
         SysEnv.push([:])

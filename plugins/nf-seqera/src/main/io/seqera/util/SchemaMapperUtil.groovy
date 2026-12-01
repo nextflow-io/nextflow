@@ -96,10 +96,11 @@ class SchemaMapperUtil {
      * Maps the additional regions config to the AdditionalRegion API objects.
      *
      * @param opts the config options (can be null)
-     * @return the AdditionalRegion API objects, or null if none is specified
+     * @return the AdditionalRegion API objects, or null if opts is null. An empty list is kept, since the
+     *      scheduler takes it as an override of the compute environment's regions
      */
     static List<AdditionalRegion> toAdditionalRegions(List<AdditionalRegionOpts> opts) {
-        if (!opts)
+        if (opts == null)
             return null
         return opts.collect { AdditionalRegionOpts it ->
             new AdditionalRegion()

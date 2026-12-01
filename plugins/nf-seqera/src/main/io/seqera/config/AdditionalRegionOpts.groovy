@@ -62,7 +62,8 @@ class AdditionalRegionOpts {
      * Parse the {@code additionalRegions} setting.
      *
      * @param value a list whose entries are region names or maps, a single map, or a comma-separated string of region names
-     * @return the parsed regions, or {@code null} when none is specified
+     * @return the parsed regions; {@code null} when the setting is absent, so the compute environment's
+     *      regions apply, or an empty list when it is set but names none, which overrides them
      */
     static List<AdditionalRegionOpts> parse(Object value) {
         if( value == null )
@@ -78,7 +79,7 @@ class AdditionalRegionOpts {
                 throw new IllegalArgumentException("Duplicate region '${opts.region}' in '${SETTING}'")
             result.add(opts)
         }
-        return result ?: null
+        return result
     }
 
     private static Collection entries(Object value) {

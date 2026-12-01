@@ -665,7 +665,7 @@ class MapperUtilTest extends Specification {
     def 'should map additional regions' () {
         expect:
         SchemaMapperUtil.toAdditionalRegions(null) == null
-        SchemaMapperUtil.toAdditionalRegions([]) == null
+        SchemaMapperUtil.toAdditionalRegions([]) == []
 
         and:
         SchemaMapperUtil.toAdditionalRegions([

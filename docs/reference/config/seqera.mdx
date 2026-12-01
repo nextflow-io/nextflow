@@ -32,6 +32,8 @@ seqera.executor.additionalRegions = [
 
 A comma-separated string of region names (e.g. `'us-east-1,us-west-2'`) is also accepted.
 
+When not set, the additional regions of the Seqera Platform compute environment apply. When set, even to an empty list, this setting overrides them. For example, `additionalRegions = []` runs on the primary `region` only.
+
 ##### `seqera.executor.autoLabels`
 
 <DeprecatedInVersion version="26.10">
