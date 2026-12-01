@@ -78,8 +78,9 @@ class ExecutorOpts implements ConfigScope {
         `network` to run tasks in (`vpcId`, `subnetIds`, `securityGroups`). For example:
         `['us-east-1', [region: 'us-west-2', network: [vpcId: 'vpc-1', subnetIds: ['subnet-1'], securityGroups: ['sg-1']]]]`.
         A comma-separated string of region names is also accepted.
-        When not set, the regions of the Seqera Platform compute environment apply. When set,
-        even to an empty list, it overrides them.
+        When it names a region, or is an empty list (`[]`), it overrides the regions of the
+        Seqera Platform compute environment. Otherwise the compute environment's regions apply,
+        including when it names no region (e.g. an empty string, or only null or blank entries).
     """)
     final List additionalRegions
 

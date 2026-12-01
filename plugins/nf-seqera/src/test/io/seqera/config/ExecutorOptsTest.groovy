@@ -100,8 +100,10 @@ class ExecutorOptsTest extends Specification {
         VALUE                                           | EXPECTED
         null                                            | null
         []                                              | []
-        ''                                              | []
-        [null, ' ']                                     | []
+        ''                                              | null
+        ' , '                                           | null
+        [null]                                          | null
+        [null, ' ']                                     | null
         ['us-east-1', 'us-west-2']                      | ['us-east-1', 'us-west-2']
         'us-east-1'                                     | ['us-east-1']
         'us-east-1, us-west-2'                          | ['us-east-1', 'us-west-2']

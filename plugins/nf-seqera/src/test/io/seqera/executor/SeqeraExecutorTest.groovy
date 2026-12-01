@@ -414,7 +414,7 @@ class SeqeraExecutorTest extends Specification {
         executor.batchSubmitter?.shutdown()
     }
 
-    def 'createRun sends an empty additionalRegions only when it is set'() {
+    def 'createRun sends an empty additionalRegions only for a literal empty list'() {
         given:
         SysEnv.push([:])
         CreateRunRequest captured = null
@@ -451,7 +451,8 @@ class SeqeraExecutorTest extends Specification {
         OPTS                        | EXPECTED
         [:]                         | null
         [additionalRegions: []]     | []
-        [additionalRegions: '']     | []
+        [additionalRegions: '']     | null
+        [additionalRegions: [null]] | null
     }
 
     def 'createRun passes maxCpusPerUser to CreateRunRequest.schedulingRequirement'() {

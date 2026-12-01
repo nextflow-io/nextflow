@@ -62,12 +62,15 @@ class AdditionalRegionOpts {
      * Parse the {@code additionalRegions} setting.
      *
      * @param value a list whose entries are region names or maps, a single map, or a comma-separated string of region names
-     * @return the parsed regions; {@code null} when the setting is absent, so the compute environment's
-     *      regions apply, or an empty list when it is set but names none, which overrides them
+     * @return the parsed regions; an empty list only for a literal empty list, which overrides the compute
+     *      environment's regions, else {@code null} when no region is named (the setting is absent, or only
+     *      blank or null entries, e.g. an unset param), so the compute environment's regions apply
      */
     static List<AdditionalRegionOpts> parse(Object value) {
         if( value == null )
             return null
+        if( value instanceof Collection && value.isEmpty() )
+            return List.of()
         final result = new ArrayList<AdditionalRegionOpts>()
         final seen = new HashSet<String>()
         for( Object entry : entries(value) ) {
@@ -79,7 +82,7 @@ class AdditionalRegionOpts {
                 throw new IllegalArgumentException("Duplicate region '${opts.region}' in '${SETTING}'")
             result.add(opts)
         }
-        return result
+        return result ?: null
     }
 
     private static Collection entries(Object value) {
