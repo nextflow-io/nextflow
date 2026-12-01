@@ -341,6 +341,28 @@ class CmdModuleRunTest extends Specification {
         !Files.exists(tempDir.resolve('modules'))
     }
 
+    def 'should not try the pipeline when a registry fails without a 404'() {
+        given:
+        def client = Mock(RegistryClient)
+        def cmd = new CmdModuleRun()
+        cmd.launcher = Mock(Launcher) {
+            getOptions() >> null
+        }
+        cmd.args = ['nf-core/rnaseq']
+        cmd.root = tempDir
+        cmd.client = client
+
+        when:
+        cmd.run()
+
+        then:
+        1 * client.getModule('nf-core/rnaseq') >> { throw new RegistryException('Unable to GET from any configured registry', 0, new RegistryException('Not found', 404)) }
+        0 * client.getPipeline(_)
+        def e = thrown(AbortOperationException)
+        e.message == 'Unable to install module: nf-core/rnaseq'
+        (e.cause as RegistryException).statusCode == 0
+    }
+
     private void installPipeline(String version) {
         def dir = Files.createDirectories(tempDir.resolve('modules/nf-core/rnaseq'))
         dir.resolve('main.nf').text = 'workflow { }'

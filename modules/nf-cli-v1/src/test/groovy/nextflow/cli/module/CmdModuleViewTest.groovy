@@ -972,19 +972,33 @@ class CmdModuleViewTest extends Specification {
         json.usage == 'nextflow run https://registry.nextflow.io/pipelines/nf-core/rnaseq -r 3.13.0'
     }
 
+    def 'should not try the pipeline when a registry fails without a 404'() {
+        given:
+        def client = Mock(RegistryClient)
+
+        when:
+        viewCmd(client).run()
+
+        then:
+        1 * client.getModule('nf-core/rnaseq') >> { throw new RegistryException('Unable to GET from any configured registry', 0, new RegistryException('Not found', 404)) }
+        0 * client.getPipeline(_)
+        def e = thrown(AbortOperationException)
+        e.message == 'No release information available for nf-core/rnaseq'
+    }
+
     def 'should fail when neither a module nor a pipeline is found'() {
         given:
         def client = Mock(RegistryClient) {
             getModule(_) >> { throw new RegistryException('Not found', 404) }
-            getPipeline(_) >> { throw new RegistryException('Unable to GET /v1/pipelines/nf-core/rnaseq from any configured registry', new RegistryException('Not found', 404)) }
+            getPipeline(_) >> { throw new RegistryException('Not found', 404) }
         }
 
         when:
         viewCmd(client).run()
 
-        then: 'the registry detail is kept'
+        then:
         def e = thrown(AbortOperationException)
-        e.message == '`nf-core/rnaseq` not found in the registry -- Unable to GET /v1/pipelines/nf-core/rnaseq from any configured registry (Not found)'
+        e.message == '`nf-core/rnaseq` not found in the registry'
     }
 
     def 'should report a missing version of a module without trying the pipeline'() {
@@ -1001,7 +1015,7 @@ class CmdModuleViewTest extends Specification {
         1 * client.getModule('nf-core/rnaseq') >> new Module()
         0 * client.getPipeline(_)
         def e = thrown(AbortOperationException)
-        e.message == 'Version 9.9.9 of `nf-core/rnaseq` not found in the registry -- Unable to GET /v1/modules/nf-core%2Frnaseq/9.9.9 from any configured registry'
+        e.message == 'Version 9.9.9 of `nf-core/rnaseq` not found in the registry'
     }
 
     def 'should report a missing version of a pipeline'() {
@@ -1019,6 +1033,6 @@ class CmdModuleViewTest extends Specification {
         1 * client.getPipeline('nf-core/rnaseq') >> pipeline()
         1 * client.getPipelineRelease('nf-core/rnaseq', '9.9.9') >> { throw new RegistryException('Unable to GET /v1/pipelines/nf-core%2Frnaseq/9.9.9 from any configured registry', 404) }
         def e = thrown(AbortOperationException)
-        e.message == 'Version 9.9.9 of `nf-core/rnaseq` not found in the registry -- Unable to GET /v1/pipelines/nf-core%2Frnaseq/9.9.9 from any configured registry'
+        e.message == 'Version 9.9.9 of `nf-core/rnaseq` not found in the registry'
     }
 }

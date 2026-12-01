@@ -464,7 +464,7 @@ class CmdModuleInstallTest extends Specification {
         client.getModule('nf-core/fastqc') >> new Module()
         0 * client.getPipeline(_)
         def e = thrown(AbortOperationException)
-        e.message == 'Version 9.9.9 of `nf-core/fastqc` not found in the registry -- Unable to GET /v1/modules/nf-core%2Ffastqc/9.9.9 from any configured registry'
+        e.message == 'Version 9.9.9 of `nf-core/fastqc` not found in the registry'
     }
 
     private void installPipeline(String version) {

@@ -200,20 +200,18 @@ class ModuleResolverPipelineTest extends Specification {
         !Files.exists(dir())
     }
 
-    def 'reports a name missing as both a module and a pipeline with the registry detail'() {
+    def 'reports a name missing as both a module and a pipeline'() {
         when:
         resolver().installWithDependencies(ref, VERSION)
         then:
         client.getModule(_) >> { throw notFound() }
         client.downloadModuleRelease(_, _, _) >> { throw notFound() }
-        client.getPipeline(_) >> { throw new RegistryException('Unable to GET /v1/pipelines/nf-core/rnaseq from any configured registry', new RegistryException('Failed request: x', 404)) }
+        client.getPipeline(_) >> { throw notFound() }
         def e = thrown(AbortOperationException)
-        e.message == MESSAGE
+        e.message == '`nf-core/rnaseq` not found in the registry'
 
         where:
-        VERSION | MESSAGE
-        null    | '`nf-core/rnaseq` not found in the registry -- Unable to GET /v1/pipelines/nf-core/rnaseq from any configured registry (Failed request: x)'
-        '1.0.0' | '`nf-core/rnaseq` not found in the registry -- Unable to GET /v1/pipelines/nf-core/rnaseq from any configured registry (Failed request: x)'
+        VERSION << [null, '1.0.0']
     }
 
     def 'reports a missing version of an existing module without trying the pipeline'() {
@@ -225,7 +223,7 @@ class ModuleResolverPipelineTest extends Specification {
         0 * client.getPipeline(_)
         0 * client.getPipelineRelease(*_)
         def e = thrown(AbortOperationException)
-        e.message == 'Version 9.9.9 of `nf-core/rnaseq` not found in the registry -- Unable to GET /v1/modules/nf-core%2Frnaseq/9.9.9 from any configured registry'
+        e.message == 'Version 9.9.9 of `nf-core/rnaseq` not found in the registry'
         !Files.exists(dir())
     }
 
@@ -257,6 +255,19 @@ class ModuleResolverPipelineTest extends Specification {
         client.getPipeline(_) >> { throw new RegistryException('Unavailable', 503) }
         e = thrown(RegistryException)
         e.statusCode == 503
+    }
+
+    def 'does not try the pipeline when a registry fails without a 404'() {
+        given:
+        def error = new RegistryException('Unable to GET /v1/modules/nf-core%2Frnaseq from any configured registry:\n- https://private: Failed request\n- https://public: Not found', 0, new RegistryException('Not found', 404))
+
+        when:
+        resolver().installWithDependencies(ref)
+        then:
+        client.getModule(_) >> { throw error }
+        0 * client.getPipeline(_)
+        def e = thrown(RegistryException)
+        e.is(error)
     }
 
     def 'a module install with a version makes no extra call'() {

@@ -168,7 +168,7 @@ Before this change, a `scope/name` include in any script not under `modules/` re
 
 - **CLI**: no `pipeline` command group. The `module` commands install, list, remove, search and view both kinds; `run`, `pull`, `clone`, `info`, `view` and `drop` accept registry addresses.
 - **Install folder**: `modules/<scope>/<name>`, holding the whole Git tree at the pinned commit without `.git`, so `conf/` stays available for `includeConfig`.
-- **Kind**: found only when downloading, module first, pipeline on a 404.
+- **Kind**: found only when downloading, module first, pipeline on a 404. With several registries, a 404 means that every registry returned 404, so an unreachable registry is an error rather than "not found".
 - **Info file**: `.module-info`, with `kind=Pipeline` for pipelines. A pipeline has no `meta.yml`, so its version is read from `.module-info`, and its checksum covers the whole tree, excluding `.git` and nested installed folders.
 - **Base directory**: the nearest folder holding `.module-info`.
 - **Install source**: Git now; a registry bundle is future work.

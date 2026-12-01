@@ -80,22 +80,16 @@ class PipelineSource {
     }
 
     /**
-     * Not-found error that keeps the registry detail, since with several registries
-     * the 404 status is only the one of the last registry tried
+     * Not-found error, for a registry 404 (every configured registry returned 404)
      */
     static AbortOperationException notFound(String ref, RegistryException e) {
-        return new AbortOperationException("`${ref}` not found in the registry -- ${detail(e)}", e)
+        return new AbortOperationException("`${ref}` not found in the registry", e)
     }
 
     /**
      * Not-found error for a version of a module or pipeline that exists
      */
     static AbortOperationException versionNotFound(String name, String version, RegistryException e) {
-        return new AbortOperationException("Version ${version} of `${name}` not found in the registry -- ${detail(e)}", e)
-    }
-
-    private static String detail(RegistryException e) {
-        final cause = e.cause?.message && e.cause.message != e.message ? " (${e.cause.message})" : ''
-        return e.message + cause
+        return new AbortOperationException("Version ${version} of `${name}` not found in the registry", e)
     }
 }
