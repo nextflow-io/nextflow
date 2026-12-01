@@ -127,13 +127,13 @@ Module version to run, for example `1.0.0`. Defaults to the latest version.
 ##### `search [options] [query]` {#module-search}
 
 Search for modules or pipelines in the registry by keyword or name.
-Returns matching modules (or pipelines, with `-kind pipeline`) with their description.
+Returns matching process modules (or workflow modules or pipelines, with `-kind workflow` or `-kind pipeline`) with their description.
 
 The following options are available:
 
 ###### `-kind` (`process`)
 
-Kind of results to search for. Options: `process` (default), `pipeline`.
+Kind of results to search for. Options: `process` (default), `workflow`, `pipeline`.
 
 ###### `-limit` (`20`)
 
@@ -288,6 +288,12 @@ Search for alignment-related modules:
 
 ```console
 $ nextflow module search alignment
+```
+
+Search for workflow modules:
+
+```console
+$ nextflow module search -kind workflow qc
 ```
 
 Search for RNA-seq pipelines:

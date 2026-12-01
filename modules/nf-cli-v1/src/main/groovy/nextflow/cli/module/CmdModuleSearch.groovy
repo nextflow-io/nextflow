@@ -23,6 +23,7 @@ import com.beust.jcommander.Parameters
 import groovy.json.JsonOutput
 import groovy.transform.CompileStatic
 import groovy.util.logging.Slf4j
+import io.seqera.npr.api.schema.v1.ModuleKind
 import io.seqera.npr.api.schema.v1.ModuleSearchResult
 import io.seqera.npr.api.schema.v1.PipelineSummary
 import io.seqera.npr.api.schema.v1.SearchModulesResponse
@@ -51,9 +52,11 @@ class CmdModuleSearch extends CmdBase {
 
     private static final String KIND_PROCESS = 'process'
 
+    private static final String KIND_WORKFLOW = 'workflow'
+
     private static final String KIND_PIPELINE = 'pipeline'
 
-    private static final List<String> KINDS = List.of(KIND_PROCESS, KIND_PIPELINE)
+    private static final List<String> KINDS = List.of(KIND_PROCESS, KIND_WORKFLOW, KIND_PIPELINE)
 
     @Parameter(names = ["-limit"], description = "Maximum number of results")
     int limit = 20
@@ -78,7 +81,7 @@ class CmdModuleSearch extends CmdBase {
 
     @Parameter(
         names = ['-kind'],
-        description = 'Kind of results to search for: process, pipeline',
+        description = 'Kind of results to search for: process, workflow, pipeline',
         validateWith = KindValidator
     )
     String kind = KIND_PROCESS
@@ -122,13 +125,14 @@ class CmdModuleSearch extends CmdBase {
         // Create client to search
         final client = this.client ?: RegistryClientFactory.forConfig(registryConfig)
 
-        final pipeline = kind.toLowerCase() == KIND_PIPELINE
+        final searchKind = kind.toLowerCase()
+        final pipeline = searchKind == KIND_PIPELINE
         try {
             println "Searching for '${query}'..."
             if( pipeline )
                 searchPipelines(client, query)
             else
-                searchModules(client, query)
+                searchModules(client, query, searchKind == KIND_WORKFLOW ? ModuleKind.WORKFLOW : ModuleKind.PROCESS)
         }
         catch( AbortOperationException e ) {
             throw e
@@ -139,8 +143,8 @@ class CmdModuleSearch extends CmdBase {
         }
     }
 
-    private void searchModules(RegistryClient client, String query) {
-        final results = client.searchModules(query, limit)
+    private void searchModules(RegistryClient client, String query, ModuleKind kind) {
+        final results = client.searchModules(query, limit, kind)
 
         if( !results || results.totalResults == 0 || !results.results || results.results.isEmpty() ) {
             println "No modules found"

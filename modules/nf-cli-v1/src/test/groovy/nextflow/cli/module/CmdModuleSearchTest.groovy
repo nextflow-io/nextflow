@@ -85,7 +85,7 @@ class CmdModuleSearchTest extends Specification {
         assert response.results
         // Mock the registry client directly using the test field
         def mockClient = Mock(RegistryClient) {
-            searchModules(_, _) >> response
+            searchModules(_, _, _) >> response
         }
         cmd.client = mockClient
 
@@ -140,7 +140,7 @@ class CmdModuleSearchTest extends Specification {
         and:
         // Mock the registry client
         def mockClient = Mock(RegistryClient)
-        mockClient.searchModules('fastqc', 10) >> new SearchModulesResponse(
+        mockClient.searchModules('fastqc', 10, ModuleKind.PROCESS) >> new SearchModulesResponse(
             query: 'fastqc',
             totalResults: 2,
             results: [result1, result2]
@@ -180,7 +180,7 @@ class CmdModuleSearchTest extends Specification {
         and:
         // Mock empty results
         def mockClient = Mock(RegistryClient)
-        mockClient.searchModules('nonexistent-module', 20) >> new SearchModulesResponse(
+        mockClient.searchModules('nonexistent-module', 20, ModuleKind.PROCESS) >> new SearchModulesResponse(
             query: 'nonexistent-module',
             totalResults: 0,
             results: []
@@ -235,7 +235,7 @@ class CmdModuleSearchTest extends Specification {
         and:
         // Mock the client with 5 results
         def mockClient = Mock(RegistryClient)
-        mockClient.searchModules('test', 5) >> new SearchModulesResponse(
+        mockClient.searchModules('test', 5, ModuleKind.PROCESS) >> new SearchModulesResponse(
             query: 'test',
             totalResults: 5,
             results: results
@@ -263,7 +263,7 @@ class CmdModuleSearchTest extends Specification {
         new ListPipelinesResponse().pipelines(names.collect { new PipelineSummary().name(it).latestVersion('3.14.0').metadata(new PipelineMetadata().description('RNA-seq analysis').keywords(['rna'])) })
     }
 
-    def 'should search modules only by default'() {
+    def 'should search process modules by default'() {
         given:
         def client = Mock(RegistryClient)
 
@@ -272,10 +272,27 @@ class CmdModuleSearchTest extends Specification {
         def output = capture.toString()
 
         then:
-        1 * client.searchModules('rna', 5) >> new SearchModulesResponse(query: 'rna', totalResults: 1, results: [new ModuleSearchResult(name: 'nf-core/salmon')])
+        1 * client.searchModules('rna', 5, ModuleKind.PROCESS) >> new SearchModulesResponse(query: 'rna', totalResults: 1, results: [new ModuleSearchResult(name: 'nf-core/salmon')])
         0 * client.listPipelines(*_)
         output.contains('Top 1 matching module(s):')
         output.contains('nf-core/salmon')
+    }
+
+    def 'should search workflow modules with -kind workflow'() {
+        given:
+        def client = Mock(RegistryClient)
+
+        when:
+        searchCmd(client, [kind: KIND]).run()
+        def output = capture.toString()
+
+        then:
+        1 * client.searchModules('rna', 5, ModuleKind.WORKFLOW) >> new SearchModulesResponse(query: 'rna', totalResults: 1, results: [new ModuleSearchResult(name: 'nf-core/fastq_qc', kind: ModuleKind.WORKFLOW)])
+        0 * client.listPipelines(*_)
+        output.contains('  nf-core/fastq_qc\n    Kind: Workflow')
+
+        where:
+        KIND << ['workflow', 'Workflow']
     }
 
     def 'should search pipelines only with -kind pipeline'() {
@@ -359,12 +376,12 @@ class CmdModuleSearchTest extends Specification {
         noExceptionThrown()
 
         when:
-        new CmdModuleSearch.KindValidator().validate('-kind', 'workflow')
+        new CmdModuleSearch.KindValidator().validate('-kind', 'subworkflow')
         then:
         def e = thrown(ParameterException)
-        e.message == 'Search kind must be one of [process, pipeline] (found: workflow)'
+        e.message == 'Search kind must be one of [process, workflow, pipeline] (found: subworkflow)'
 
         where:
-        KIND << ['process', 'PROCESS', 'pipeline', 'Pipeline']
+        KIND << ['process', 'PROCESS', 'workflow', 'Workflow', 'pipeline', 'Pipeline']
     }
 }
