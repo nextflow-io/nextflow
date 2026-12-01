@@ -80,6 +80,4 @@ dependencies {
     // own dependencies and therefore keeps jetty, handlebars and httpcomponents off the
     // test classpath (same approach already used by nextflow, nf-commons and nf-httpfs)
     testImplementation ("org.wiremock:wiremock-standalone:${wiremockVersion}") { exclude module: 'groovy-all' }
-    // Address CVE-2022-45688, CVE-2023-5072 and GHSA-ghc9-756g-vrcv
-    testImplementation 'org.json:json:20260719'
 }
