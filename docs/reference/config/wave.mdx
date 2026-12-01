@@ -65,6 +65,23 @@ When used with `wave.freeze` or `wave.mirror`, the SOCI-enabled container is pub
 ##### `wave.strategy`
 The strategy to be used when resolving multiple Wave container requirements (default: `'container,dockerfile,conda'`).
 
+##### `wave.visibility`
+
+<AddedInVersion version="27.04" />
+
+The visibility of the Wave records created by the pipeline, either `'public'` or `'private'` (default: unset, which Wave treats as public). A private record (the container request, and the build, mirror and scan it produces) is readable only by the members of the Seqera Platform workspace that created it.
+
+Wave decides the visibility of each record. `'private'` is honoured only when both of the following hold, and the record is created public without an error otherwise:
+
+- The request carries Platform credentials. Set `tower.accessToken`, or launch from Seqera Platform.
+- The target container repository is not the community registry. A `wave.freeze` build is pushed there unless `wave.build.repository` is set, so freeze builds need their own repository to be private.
+
+A Wave service older than this option ignores it, and the records stay public. Private builds are not shared between workspaces, build cache included, so the first one of a given container in each workspace is a full build.
+
+:::note
+Wave rejects a `'private'` request naming a `tower.workspaceId` the user does not belong to, rather than downgrading it.
+:::
+
 ##### `wave.build.cacheRepository`
 
 The container repository used to cache image layers built by the Wave service.
