@@ -44,39 +44,43 @@ class RegistryPipelineRepository {
 
     private static final String FETCH_REF = 'refs/registry/fetch'
 
-    /** Add every published release of a pipeline that is not in the repository yet */
-    static void sync(Path repo, RegistryClient client, String name) {
+    /** Add the latest published release and the requested one; drop tags of unpublished releases */
+    static void sync(Path repo, RegistryClient client, String name, String version = null) {
         Files.createDirectories(repo.parent)
         final lock = repo.resolveSibling(".${repo.fileName}.lock").toFile()
         final mutex = new FileMutex(target: lock, timeout: '60s', waitMessage: "Another Nextflow instance is updating ${repo} -- please wait", errorMessage: "Unable to acquire exclusive lock after 60s on file: ${lock}")
         try {
-            mutex.lock { sync0(repo, client, name) }
+            mutex.lock { sync0(repo, client, name, version) }
         }
         finally {
             lock.delete()
         }
     }
 
-    private static void sync0(Path repo, RegistryClient client, String name) {
+    private static void sync0(Path repo, RegistryClient client, String name, String version) {
         try( final git = open(repo) ) {
             final db = git.repository
+            final published = new ArrayList<String>()
             for( PipelineReleaseSummary summary : client.listPipelineReleases(name).releases ) {
-                final tagged = db.findRef(Constants.R_TAGS + summary.version) != null
+                if( summary.status == PipelineReleaseStatus.PUBLISHED )
+                    published.add(summary.version)
                 // a revoked release must not run, not even from the cache
-                if( summary.status != PipelineReleaseStatus.PUBLISHED ) {
-                    if( tagged )
-                        git.tagDelete().setTags(summary.version).call()
+                else if( db.findRef(Constants.R_TAGS + summary.version) != null )
+                    git.tagDelete().setTags(summary.version).call()
+            }
+            // fetch only what is needed now: older versions are added when requested
+            final newest = published.max { String a, String b -> compare(a, b) }
+            final wanted = [newest, version].findAll { String v -> v in published }
+            for( String v : wanted ) {
+                if( db.findRef(Constants.R_TAGS + v) != null )
                     continue
-                }
-                if( tagged )
-                    continue
-                // skip a release that cannot be fetched (e.g. its repo was deleted) so the others still sync
+                // skip a release that cannot be fetched (e.g. its repo was deleted) so the other one still syncs
                 try {
-                    final release = PipelineSource.resolve(client, name, summary.version)
+                    final release = PipelineSource.resolve(client, name, v)
                     git.tag().setName(release.version).setAnnotated(false).setObjectId(db.parseCommit(fetchCommit(git, release))).call()
                 }
                 catch( Exception e ) {
-                    log.warn "Cannot add release ${name}@${summary.version} -- ${e.message}"
+                    log.warn "Cannot add release ${name}@${v} -- ${e.message}"
                 }
             }
             final top = latest(db)
