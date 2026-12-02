@@ -1140,6 +1140,9 @@ class FileHelper {
      * Delete a directory while walking a file tree, tolerating object stores where a
      * directory is only a key prefix and cannot be deleted on its own.
      *
+     * On S3 and Azure a prefix directory vanishes with its last object, so deleting it
+     * throws {@link NoSuchFileException}.
+     *
      * Google Cloud Storage keeps a zero-byte placeholder object for every directory created
      * through gcsfuse, and the NIO provider refuses to delete it. It reports this either as a
      * {@link NoSuchFileException}, or, when the prefix is not empty, as a
@@ -1157,9 +1160,9 @@ class FileHelper {
             Files.delete(dir)
         }
         catch( NoSuchFileException e ) {
-            if( FilesEx.getScheme(dir) != 'gs' )
+            if( FilesEx.getScheme(dir) !in ['gs', 's3', 'az'] )
                 throw e
-            log.debug "Ignoring missing GCS directory: ${FilesEx.toUriString(dir)}"
+            log.debug "Ignoring missing prefix directory: ${FilesEx.toUriString(dir)}"
         }
         catch( InvalidPathException e ) {
             if( FilesEx.getScheme(dir) != 'gs' || !holdsOnlyPlaceholders(dir) )
