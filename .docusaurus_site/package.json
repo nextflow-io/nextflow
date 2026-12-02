@@ -61,8 +61,9 @@
             "uuid": "11.1.1"
         },
         "docusaurus-plugin-llms": {
-            "minimatch": "11.0.1"
-        }
+            "minimatch": "11.0.8"
+        },
+        "websocket-driver": "0.8.1"
     },
     "browserslist": {
         "production": [
