@@ -76,15 +76,20 @@ class RegistryRepositoryProvider extends RepositoryProvider {
         return clients.get(host) ?: RegistryClientFactory.forUrls(["https://${host}/api".toString()], null)
     }
 
-    /** Local repo with all releases, next to the run-cache clone so `drop` removes both */
+    /** Local repo with the fetched releases, next to the run-cache clone so `drop` removes both */
     static Path repository(String project) {
         return AssetManager.root.toPath().resolve(MultiRevisionRepository.REPOS_SUBDIR).resolve(project).resolve('registry.git')
     }
 
-    static Path sync(String host, String project) {
+    /** Sync the latest release, and the given version if any */
+    static Path sync(String host, String project, String version = null) {
         final repo = repository(project)
-        if( synced.add(repo.toString()) )
-            RegistryPipelineRepository.sync(repo, client(host), project)
+        final key = version ? "${repo}@${version}".toString() : repo.toString()
+        if( synced.add(key) ) {
+            // a versioned sync also covers the latest
+            synced.add(repo.toString())
+            RegistryPipelineRepository.sync(repo, client(host), project, version)
+        }
         return repo
     }
 
@@ -110,7 +115,7 @@ class RegistryRepositoryProvider extends RepositoryProvider {
 
     @Override
     byte[] readBytes(String path) {
-        try( final git = Git.open(sync(config.domain, project).toFile()) ) {
+        try( final git = Git.open(sync(config.domain, project, revision).toFile()) ) {
             final db = git.repository
             final id = db.resolve((revision ?: Constants.HEAD) + '^{commit}')
             if( !id )
@@ -124,7 +129,7 @@ class RegistryRepositoryProvider extends RepositoryProvider {
 
     @Override
     List<RepositoryEntry> listDirectory(String path, int depth) {
-        final repo = sync(config.domain, project)
+        final repo = sync(config.domain, project, revision)
         return new LocalRepositoryProvider(repo.fileName.toString(), new ProviderConfig('local', [path: repo.parent.toString()])).listDirectory(path, depth)
     }
 }

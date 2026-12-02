@@ -35,6 +35,7 @@ import nextflow.scm.AssetManager
 import nextflow.scm.RegistryRepositoryProvider
 import nextflow.util.VersionNumber
 import org.eclipse.jgit.api.Git
+import org.eclipse.jgit.lib.Repository
 import org.junit.Rule
 import spock.lang.Specification
 import spock.lang.Unroll
@@ -576,6 +577,43 @@ class CmdRunTest extends Specification {
 
         then: 'an offline run without a version gets it'
         runCmd(hubProvider: 'registry.nextflow.io', offline: true).getScriptFile0('acme/next').main.text == "println '2.0.0'"
+
+        cleanup:
+        RegistryRepositoryProvider.forget()
+    }
+
+    def 'should fetch an older registry version only when requested' () {
+        given: 'a Git repository with releases 1.0.0 and 2.0.0'
+        def folder = tempDir.getRoot()
+        AssetManager.root = folder.resolve('assets').toFile()
+        def source = Files.createDirectories(folder.resolve('src'))
+        def git = Git.init().setDirectory(source.toFile()).call()
+        def releases = ['1.0.0', '2.0.0'].collect { v ->
+            source.resolve('main.nf').text = "println '${v}'"
+            git.add().addFilepattern('.').call()
+            new PipelineRelease().version(v).gitRevision("v${v}").commitId(git.commit().setSign(false).setMessage(v).call().name())
+        }
+        git.close()
+        def client = Mock(RegistryClient)
+        client.getPipeline('acme/next') >> new Pipeline().repositoryUrl("file:${source}".toString()).latest(releases.last())
+        client.getPipelineRelease('acme/next', _) >> { args -> releases.find { it.version == args[1] } }
+        client.listPipelineReleases('acme/next') >> new ListPipelineReleasesResponse().releases(releases.collect { new PipelineReleaseSummary().version(it.version).status(PipelineReleaseStatus.PUBLISHED) })
+        def tags = { Git.open(RegistryRepositoryProvider.repository('acme/next').toFile()).withCloseable { it.tagList().call()*.name.collect { Repository.shortenRefName(it) } } }
+
+        when: 'the latest version runs'
+        def main = runCmd(registryClient: client, hubProvider: 'registry.nextflow.io').getScriptFile0('acme/next').main.text
+
+        then: 'only the latest version is fetched'
+        main == "println '2.0.0'"
+        tags() == ['2.0.0']
+
+        when: 'the older version runs in a new process'
+        RegistryRepositoryProvider.forget()
+        main = runCmd(registryClient: client, hubProvider: 'registry.nextflow.io', revision: '1.0.0').getScriptFile0('acme/next').main.text
+
+        then: 'the older version is added next to the latest'
+        main == "println '1.0.0'"
+        tags() == ['1.0.0', '2.0.0']
 
         cleanup:
         RegistryRepositoryProvider.forget()
