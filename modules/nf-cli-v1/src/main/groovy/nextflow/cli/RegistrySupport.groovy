@@ -28,7 +28,6 @@ import nextflow.config.RegistryConfig
 import nextflow.exception.AbortOperationException
 import nextflow.module.PipelineSource
 import nextflow.module.RegistryClientFactory
-import nextflow.scm.AssetManager
 import nextflow.scm.RegistryRepositoryProvider
 import nextflow.scm.HubOptions
 import nextflow.scm.ProviderConfig
@@ -137,27 +136,22 @@ class RegistrySupport {
         return client
     }
 
-    /** Hub options that select the registry provider of an address */
-    static HubOptions hubOptions(RegistryAddress address, RegistryClient client = null) {
-        registerHub(address, client)
+    /** Pipeline name of a command argument; registers its registry so a sync uses the right client */
+    static String projectName(CmdBase cmd, String arg) {
+        final address = registryAddress(arg, null) { registryConfig(cmd) }
+        if( !address )
+            return arg
+        registerHub(address)
+        return address.name
+    }
+
+    /** Hub options that select the registry provider of an address, once registered */
+    static HubOptions hubOptions(RegistryAddress address) {
         return new HubOptions(hubOf(address), null)
     }
 
-    static String hubOf(RegistryAddress address) {
+    private static String hubOf(RegistryAddress address) {
         return URI.create(address.url).authority
-    }
-
-    /** Error for a registry pipeline whose branch of the latest version is not downloaded */
-    static AbortOperationException missingRevision(String name, AssetManager manager) {
-        List<String> revisions = []
-        try {
-            revisions = manager.getBranchesAndTags(false).pulled as List<String>
-        }
-        catch( Exception e ) {
-            log.debug "Cannot list the downloaded revisions of ${name}: ${e.message}"
-        }
-        final hint = revisions ? ", e.g. ${revisions.join(', ')}" : ''
-        return new AbortOperationException("No default revision of `${name}` is downloaded -- use `-r` to give a downloaded revision${hint}")
     }
 
     /** Base URL of the registry web pages: the API URL without {@code /api} */

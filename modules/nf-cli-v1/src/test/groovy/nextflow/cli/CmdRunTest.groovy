@@ -619,7 +619,7 @@ class CmdRunTest extends Specification {
         RegistryRepositoryProvider.forget()
     }
 
-    def 'should fail clearly offline for an uncached registry pipeline' () {
+    def 'should fail offline for an uncached registry pipeline' () {
         given:
         AssetManager.root = tempDir.getRoot().resolve('assets').toFile()
 
@@ -628,7 +628,7 @@ class CmdRunTest extends Specification {
 
         then:
         def e = thrown(AbortOperationException)
-        e.message == 'Revision `latest` of `acme/hello` is not in the local cache -- pull it first with `nextflow pull`'
+        e.message == 'Unknown project `acme/hello:latest` -- NOTE: automatic download from remote repositories is disabled'
     }
 
     def 'should look up the registry only for a registry address' () {
