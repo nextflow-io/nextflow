@@ -1370,13 +1370,30 @@ class FileHelperTest extends Specification {
         !Files.exists(folder)
 
         when:
-        // the pseudo-directory exemption applies to gs paths only, a local path must still fail
+        // the exemption applies to object-store paths only, a local path must still fail
         FileHelper.deleteDirEntry(missing)
         then:
         thrown(NoSuchFileException)
 
         cleanup:
         folder?.deleteDir()
+    }
+
+    def 'should ignore a missing #SCHEME prefix directory' () {
+        given:
+        def provider = new FakeFileSystemProvider(SCHEME) {
+            void delete(Path path) { throw new NoSuchFileException('dir') }
+        }
+        def fs = [provider: { provider }] as FileSystem
+        def dir = [getFileSystem: { fs }, toUri: { new URI("$SCHEME://bucket/dir") }] as Path
+
+        when:
+        FileHelper.deleteDirEntry(dir)
+        then:
+        noExceptionThrown()
+
+        where:
+        SCHEME << ['gs', 's3', 'az']
     }
 
     def 'should register a provider without installing it in the JDK' () {
