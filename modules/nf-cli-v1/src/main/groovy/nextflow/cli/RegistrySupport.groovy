@@ -147,12 +147,6 @@ class RegistrySupport {
         return URI.create(address.url).authority
     }
 
-    /** Fail clearly for a registry pipeline that is not in the run cache */
-    static void checkDownloaded(String name, AssetManager manager) {
-        if( manager.isNotInitialized() )
-            throw new AbortOperationException("Pipeline `${name}` is not downloaded -- use `nextflow pull` to download it")
-    }
-
     /** Error for a registry pipeline whose branch of the latest version is not downloaded */
     static AbortOperationException missingRevision(String name, AssetManager manager) {
         List<String> revisions = []

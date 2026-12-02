@@ -54,8 +54,6 @@ class CmdDrop extends CmdBase {
         final address = RegistrySupport.registryAddress(args[0], null) { RegistrySupport.registryConfig(this) }
         final name = address?.name
         try (final manager = new AssetManager(name ?: args[0], null, null, address ? RegistrySupport.hubOptions(address) : null)) {
-            if( address )
-                RegistrySupport.checkDownloaded(address.name, manager)
             manager.drop(revision, force)
         }
     }

@@ -647,8 +647,6 @@ class CmdRun extends CmdBase implements HubAware {
             boolean checkForUpdate = true
             // online without a version, fetch the branch of the latest version, which a new release moves
             if( !manager.isRunnable() || latest || (release && !revision && !offline) ) {
-                if( offline && release )
-                    RegistrySupport.checkDownloaded(release.name, manager)
                 if( offline && remoteSource && release )
                     throw new AbortOperationException("Revision `$rev` of `${release.name}` is not in the local cache -- pull it first with `nextflow pull`")
                 if( offline && remoteSource )

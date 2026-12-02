@@ -58,9 +58,7 @@ class CmdView extends CmdBase {
         final address = RegistrySupport.registryAddress(args[0], null) { RegistrySupport.registryConfig(this) }
         final name = address?.name
         try (final manager = new AssetManager(name ?: args[0], revision, null, address ? RegistrySupport.hubOptions(address) : null)) {
-            if( address )
-                RegistrySupport.checkDownloaded(address.name, manager)
-            if( !manager.isLocal() && name && !revision )
+            if( !manager.isLocal() && !manager.isNotInitialized() && name && !revision )
                 throw RegistrySupport.missingRevision(name, manager)
             if( !manager.isLocal() )
                 throw new AbortOperationException("Unknown project `${manager.getProjectWithRevision()}`")

@@ -628,7 +628,7 @@ class CmdRunTest extends Specification {
 
         then:
         def e = thrown(AbortOperationException)
-        e.message == 'Pipeline `acme/hello` is not downloaded -- use `nextflow pull` to download it'
+        e.message == 'Revision `latest` of `acme/hello` is not in the local cache -- pull it first with `nextflow pull`'
     }
 
     def 'should look up the registry only for a registry address' () {
