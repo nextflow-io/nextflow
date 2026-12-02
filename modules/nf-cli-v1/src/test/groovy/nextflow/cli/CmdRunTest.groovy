@@ -31,6 +31,7 @@ import nextflow.NextflowMeta
 import nextflow.SysEnv
 import nextflow.config.ConfigMap
 import nextflow.exception.AbortOperationException
+import nextflow.plugin.Plugins
 import nextflow.scm.AssetManager
 import nextflow.scm.RegistryRepositoryProvider
 import nextflow.util.VersionNumber
@@ -580,6 +581,8 @@ class CmdRunTest extends Specification {
 
         cleanup:
         RegistryRepositoryProvider.forget()
+        // `pull` starts the plugin system, which other specs start again
+        Plugins.stop()
     }
 
     def 'should fetch an older registry version only when requested' () {
