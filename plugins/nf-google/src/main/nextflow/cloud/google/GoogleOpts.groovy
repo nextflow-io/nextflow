@@ -122,6 +122,11 @@ class GoogleOpts implements ConfigScope {
         return result
     }
 
+    /**
+     * @return the value of the {@code project_id} field, or {@code null} when the file
+     *      does not declare one, e.g. workload identity federation ({@code external_account})
+     *      credentials
+     */
     static protected String getProjectIdFromCreds(String credsFilePath) {
         if( !credsFilePath )
             throw new AbortOperationException('Missing Google credentials -- make sure your environment defines the GOOGLE_APPLICATION_CREDENTIALS environment variable')
@@ -129,10 +134,7 @@ class GoogleOpts implements ConfigScope {
         final file = new File(credsFilePath)
         try {
             final creds = (Map)new JsonSlurper().parse(file)
-            if( creds.project_id )
-                return creds.project_id
-            else
-                throw new AbortOperationException("Missing `project_id` in Google credentials file: $credsFilePath")
+            return creds.project_id ?: null
         }
         catch(FileNotFoundException e) {
             throw new AbortOperationException("Missing Google credentials file: $credsFilePath")
@@ -152,14 +154,28 @@ class GoogleOpts implements ConfigScope {
         // If instead, the GOOGLE_APPLICATION_CREDENTIALS environment variable is set,
         // then the project ID will be picked up (along with the credentials) from the
         // JSON file that environment variable points to.
+        //
+        // Credentials files without a project ID (e.g. `external_account`) need
+        // `google.project` set in the nextflow config file.
 
         final config = fromSession(session)
 
-        def projectId
         def credsPath = env.get('GOOGLE_APPLICATION_CREDENTIALS')
-        if( credsPath && (projectId = getProjectIdFromCreds(credsPath)) ) {
+        if( credsPath ) {
+            final projectId = getProjectIdFromCreds(credsPath)
             config.credsFile = new File(credsPath)
-            if( !config.project )
+            if( !projectId ) {
+                log.debug "Google credentials file does not declare a project Id: $credsPath"
+                // the project ID lookup did not prove the file is a usable credential,
+                // load it now to report a broken file here instead of on first use
+                try {
+                    config.getCredentials()
+                }
+                catch (Exception e) {
+                    throw new AbortOperationException("Invalid or corrupted Google credentials file: $credsPath", e)
+                }
+            }
+            else if( !config.project )
                 config.project = projectId
             else if( config.project != projectId )
                 throw new AbortOperationException("Project Id `$config.project` declared in the nextflow config file does not match the one expected by credentials file: $credsPath")

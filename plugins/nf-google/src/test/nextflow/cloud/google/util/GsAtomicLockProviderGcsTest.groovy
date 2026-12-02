@@ -55,9 +55,9 @@ class GsAtomicLockProviderGcsTest extends Specification {
 
     def setupSpec() {
         // a user ADC (`gcloud auth application-default login`) carries no project_id -- only a
-        // service-account key does, and getProjectIdFromCreds THROWS rather than returning null
-        // for one that does not. Skip rather than fail, so a developer with a user ADC is not
-        // stopped by a test CI can still run with its service account.
+        // service-account key does, and getProjectIdFromCreds returns null for one that does
+        // not (and throws for an unreadable file). Skip rather than fail, so a developer with
+        // a user ADC is not stopped by a test CI can still run with its service account.
         String project = null
         try {
             project = GoogleOpts.getProjectIdFromCreds(System.getenv('GOOGLE_APPLICATION_CREDENTIALS'))
