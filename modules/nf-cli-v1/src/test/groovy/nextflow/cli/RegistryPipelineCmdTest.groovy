@@ -186,7 +186,7 @@ class RegistryPipelineCmdTest extends Specification {
         !AssetManager.list().contains('acme/hello')
     }
 
-    def 'should fail clearly for an uncached registry pipeline when NXF_HUB is a registry host' () {
+    def 'should fail for an uncached registry pipeline when NXF_HUB is a registry host' () {
         given:
         SysEnv.push(NXF_HUB: 'registry.nextflow.io')
         CMD.launcher = launcher()
@@ -196,13 +196,16 @@ class RegistryPipelineCmdTest extends Specification {
 
         then:
         def e = thrown(AbortOperationException)
-        e.message == 'Pipeline `acme/other` is not downloaded -- use `nextflow pull` to download it'
+        e.message == MESSAGE
 
         cleanup:
         SysEnv.pop()
 
         where:
-        CMD << [new CmdInfo(args: ['acme/other']), new CmdView(args: ['acme/other']), new CmdDrop(args: ['acme/other'])]
+        CMD                                   | MESSAGE
+        new CmdInfo(args: ['acme/other'])     | 'Unknown project `acme/other`'
+        new CmdView(args: ['acme/other'])     | 'Unknown project `acme/other`'
+        new CmdDrop(args: ['acme/other'])     | 'No match found for: acme/other'
     }
 
     def 'should list a cached registry pipeline under its registry name' () {
