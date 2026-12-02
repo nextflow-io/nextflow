@@ -148,6 +148,21 @@ class WaveClient {
             .build()
         // create http client
         this.httpClient = newHttpClient()
+        checkVisibility()
+    }
+
+    /**
+     * Wave downgrades a private request it cannot honour to public without an error, and the
+     * response does not say which visibility the record got, so warn once for the two cases
+     * Nextflow can see for itself.
+     */
+    protected void checkVisibility() {
+        if( config.visibility() != WaveConfig.PRIVATE )
+            return
+        if( !tower.accessToken )
+            log.warn "Wave records will be public: 'wave.visibility' is 'private', but no Seqera Platform access token was given - set 'tower.accessToken'"
+        else if( config.freezeMode() && !config.buildRepository() )
+            log.warn "Wave records will be public: 'wave.visibility' is 'private', but a frozen build without 'wave.build.repository' is pushed to the community registry"
     }
 
     /* only for testing */
@@ -283,7 +298,8 @@ class WaveClient {
                 scanMode: config.scanMode(),
                 scanLevels: config.scanAllowedLevels(),
                 buildCompression: config.buildCompression(),
-                buildTemplate: config.buildTemplate()
+                buildTemplate: config.buildTemplate(),
+                visibility: config.visibility()
         )
     }
 
@@ -313,7 +329,8 @@ class WaveClient {
                 scanMode: config.scanMode(),
                 scanLevels: config.scanAllowedLevels(),
                 buildCompression: config.buildCompression(),
-                buildTemplate: config.buildTemplate()
+                buildTemplate: config.buildTemplate(),
+                visibility: config.visibility()
         )
         return sendRequest(request)
     }
