@@ -77,10 +77,8 @@ class CmdInfo extends CmdBase {
         }
 
         Plugins.init()
-        // a registry pipeline is served by its registry provider
-        final address = RegistrySupport.registryAddress(args[0], null) { RegistrySupport.registryConfig(this) }
-        final name = address?.name
-        try (final manager = new AssetManager(name ?: args[0], null, null, address ? RegistrySupport.hubOptions(address) : null)) {
+        final name = RegistrySupport.projectName(this, args[0])
+        try (final manager = new AssetManager(name)) {
             if( manager.isNotInitialized() ) {
                 throw new AbortOperationException("Unknown project `${args[0]}`")
             }

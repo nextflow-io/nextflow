@@ -50,10 +50,8 @@ class CmdDrop extends CmdBase {
     @Override
     void run() {
         Plugins.init()
-        // a registry pipeline is served by its registry provider; `-r` is a version or a Git revision
-        final address = RegistrySupport.registryAddress(args[0], null) { RegistrySupport.registryConfig(this) }
-        final name = address?.name
-        try (final manager = new AssetManager(name ?: args[0], null, null, address ? RegistrySupport.hubOptions(address) : null)) {
+        final name = RegistrySupport.projectName(this, args[0])
+        try (final manager = new AssetManager(name)) {
             manager.drop(revision, force)
         }
     }

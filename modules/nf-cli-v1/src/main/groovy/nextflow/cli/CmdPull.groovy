@@ -95,27 +95,17 @@ class CmdPull extends CmdBase implements HubAware {
 
     private void pullProject(String project, String revision) {
         final address = RegistrySupport.registryAddress(project, hubProvider) { RegistrySupport.registryConfig(this) }
-        if( address )
-            pullRegistryRelease(address, revision)
-        else
+        if( !address ) {
             pullProjectRevision(project, revision)
-    }
-
-    /** Download a registry release through its registry provider, as `run` does */
-    private void pullRegistryRelease(RegistrySupport.RegistryAddress address, String revision) {
-        final release = RegistrySupport.resolveRelease(address, revision, registryClient)
-        // same revision as `run`: a version tag, or the branch of the latest version
-        final rev = revision ?: RegistryPipelineRepository.BRANCH
-        try (final manager = new AssetManager(release.name, rev, null, RegistrySupport.hubOptions(address, registryClient))) {
-            log.info "Checking ${release.name}@${release.version} ..."
-            final result = manager.download(rev)
-            manager.updateModules()
-            log.info "${result ? ' ' + result : ' done'} - revision: ${manager.getScriptFile().revisionInfo}"
+            return
         }
+        RegistrySupport.resolveRelease(address, revision, registryClient)
+        // same revision as `run`: a version tag, or the branch of the latest version
+        pullProjectRevision(address.name, revision ?: RegistryPipelineRepository.BRANCH, RegistrySupport.hubOptions(address))
     }
 
-    private pullProjectRevision(String project, String revision) {
-        try (final manager = new AssetManager(project, toHubOptions())) {
+    private pullProjectRevision(String project, String revision, HubOptions hubOpts = toHubOptions()) {
+        try (final manager = new AssetManager(project, hubOpts)) {
             if( revision )
                 manager.setRevision(revision)
 
