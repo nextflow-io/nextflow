@@ -69,19 +69,23 @@ The strategy to be used when resolving multiple Wave container requirements (def
 
 <AddedInVersion version="27.04" />
 
-The visibility of the Wave records created by the pipeline, either `'public'` or `'private'` (default: unset, which Wave treats as public). A private record (the container request, and the build, mirror and scan it produces) is readable over the Wave `/v1` API and the Wave web pages only by the members of the Seqera Platform workspace that created it.
+The visibility of the Wave records that the pipeline creates. Can be `'public'` or `'private'` (default: unset, which Wave treats as `'public'`).
 
-This covers the records, not the image: the container itself stays pullable by anyone holding its Wave token. Wave's deprecated read endpoints also still return a private record to any caller that has its id, until they are guarded or retired.
+Wave records include the container request and the build, mirror, and scan that it produces. Only members of the Seqera Platform workspace that created a private record can read it through the Wave `/v1` API and the Wave web pages.
 
-Wave decides the visibility of each record. `'private'` is honoured only when both of the following hold, and the record is created public without an error otherwise:
+Visibility applies to the records, not the container image. Anyone with the image's Wave token can still pull it. Wave's deprecated read endpoints also return a private record to any caller that has its ID, until Wave secures or retires those endpoints.
 
-- The request carries Platform credentials. Set `tower.accessToken`, or launch from Seqera Platform.
-- The target container repository is not the community registry, which a `wave.build.repository` pointing there also counts as. A conda or pip `wave.freeze` build goes to the community registry unless `wave.build.repository` is set, so it needs its own repository to be private; an image or Dockerfile freeze without one is refused outright.
+Wave decides the visibility of each record. It applies `'private'` only when both of the following conditions are met. Otherwise, it creates the record as public and returns no error.
 
-A Wave service older than this option ignores it, and the records stay public. Private builds are not shared between workspaces, build cache included, so the first one of a given container in each workspace is a full build.
+- The request includes Seqera Platform credentials. Set `tower.accessToken`, or launch the pipeline from Seqera Platform.
+- The target container repository is not the community registry. Setting `wave.build.repository` to the community registry also makes the record public. A conda or pip `wave.freeze` build pushes to the community registry unless you set `wave.build.repository`. Wave refuses an image or Dockerfile freeze build without `wave.build.repository`.
+
+When `wave.visibility` is `'private'`, Nextflow logs a warning if `tower.accessToken` is not set, or if `wave.freeze` is enabled without `wave.build.repository`.
+
+Wave versions that predate this option ignore it and create public records. Workspaces do not share private builds or their build cache. The first private build of a container in each workspace is a full build.
 
 :::note
-Wave rejects a `'private'` request naming a `tower.workspaceId` the user does not belong to, rather than downgrading it.
+Wave rejects a `'private'` request whose `tower.workspaceId` names a workspace the user is not a member of. It does not downgrade the request to public.
 :::
 
 ##### `wave.build.cacheRepository`
