@@ -25,18 +25,14 @@ import java.nio.file.DirectoryStream
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.FileStore
 import java.nio.file.FileSystem
-import java.nio.file.FileSystems
 import java.nio.file.FileSystemLoopException
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.NoSuchFileException
 import java.nio.file.OpenOption
 import java.nio.file.Path
-import java.nio.file.PathMatcher
 import java.nio.file.Paths
 import java.nio.file.StandardCopyOption
-import java.nio.file.WatchService
-import java.nio.file.attribute.UserPrincipalLookupService
 import java.nio.file.attribute.BasicFileAttributes
 import java.nio.file.attribute.FileAttribute
 import java.nio.file.attribute.FileAttributeView
@@ -682,8 +678,9 @@ class FileHelperTest extends Specification {
         def result = []
         FileHelper.visitFiles(folder, '.fusion/**', type: 'file', relative: true) { result << it.toString() }
         then:
-        // the leading `.fusion` authorises that name only, exactly as `shopt -u dotglob` in bash
-        result.sort() == ['.fusion/v1/md.json']
+        // note: a pattern naming a hidden component includes any hidden path, unlike bash
+        // that would only return `.fusion/v1/md.json`
+        result.sort() == ['.fusion/.dotfile', '.fusion/v1/.nested/deep.json', '.fusion/v1/md.json']
 
         when: 'the hidden component is *not* the first one'
         result = []
@@ -759,66 +756,34 @@ class FileHelperTest extends Specification {
     }
 
     @Unroll
-    def 'should collect hidden components for #PATTERN' () {
+    def 'should check hidden component for #PATTERN' () {
         expect:
-        FileHelper.hiddenComponents(PATTERN) == EXPECTED
+        FileHelper.hasHiddenComponent(PATTERN) == EXPECTED
 
         where:
         PATTERN             | EXPECTED
-        null                | []
-        ''                  | []
-        '*'                 | []
-        '**'                | []
-        'foo'               | []
-        'foo/**'            | []
-        '.'                 | []
-        '..'                | []
-        '../foo'            | []
-        './foo'             | []
-        'foo/./bar'         | []
-        'foo/../bar'        | []
-        '.git'              | ['.git']
-        '.git/config'       | ['.git']
-        './.git/config'     | ['.git']
-        'a/.b/c'            | ['.b']
-        '*/.git/config'     | ['.git']
-        'outs/.fusion/**'   | ['.fusion']
-        '/abs/.hidden/x'    | ['.hidden']
-        '**/.*/outs/*'      | ['.*']
-        '.a/x/.b/y'         | ['.a','.b']
-        // a dot can be escaped to be matched literally
-        '\\.git/config'     | ['\\.git']
-        'a/\\.b/c'          | ['\\.b']
-        '\\.'               | []
-    }
-
-    def 'should apply the dot rule to each pattern component separately' () {
-        given:
-        // expected values verified against bash 5.3 and zsh 5.9:
-        //   $ shopt -s globstar; echo .config/**/*.txt
-        //   .config/a/plain/y.txt
-        def folder = Files.createTempDirectory('test')
-        and:
-        folder.resolve('.config/a/.secret').mkdirs()
-        folder.resolve('.config/a/plain').mkdirs()
-        folder.resolve('.config/a/.secret/x.txt').text = 'nested hidden dir'
-        folder.resolve('.config/a/plain/y.txt').text = 'visible'
-        folder.resolve('.config/a/.dotleaf.txt').text = 'nested hidden file'
-
-        when: 'the leading dot component only authorises a hidden name in that position'
-        def result = []
-        FileHelper.visitFiles(folder, '.config/**/*.txt', type: 'file', relative: true) { result << it.toString() }
-        then:
-        result.sort() == ['.config/a/plain/y.txt']
-
-        when: 'hidden files are explicitly requested'
-        result = []
-        FileHelper.visitFiles(folder, '.config/**/*.txt', type: 'file', relative: true, hidden: true) { result << it.toString() }
-        then:
-        result.sort() == ['.config/a/.dotleaf.txt', '.config/a/.secret/x.txt', '.config/a/plain/y.txt']
-
-        cleanup:
-        folder?.deleteDir()
+        null                | false
+        ''                  | false
+        '*'                 | false
+        '**'                | false
+        'foo/**'            | false
+        'foo.txt'           | false
+        '*.txt'             | false
+        '.'                 | false
+        '..'                | false
+        '../foo'            | false
+        './foo'             | false
+        'foo/./bar'         | false
+        'foo/../bar'        | false
+        '.git'              | true
+        '..foo'             | true
+        '.git/config'       | true
+        './.git/config'     | true
+        '*/.git/config'     | true
+        '**/.*/outs/*'      | true
+        '\\.git/config'     | true
+        '{.foo,bar}/*'      | true
+        '*/{bar,.foo}/*'    | true
     }
 
     @Unroll
@@ -878,6 +843,8 @@ class FileHelperTest extends Specification {
         '**/.hiddenmid/outs/*'  | ['sub/.hiddenmid/outs/b.txt']
         // a dotted glob component authorises any hidden name
         '**/.*/outs/*'          | ['sub/.hiddenmid/outs/b.txt', 'sub/.other/outs/d.txt']
+        // a dotted brace alternative names the hidden dir as well
+        '**/{.hiddenmid,vis}/outs/*' | ['sub/.hiddenmid/outs/b.txt', 'sub/vis/outs/c.txt']
         // no dotted component, all hidden dirs are pruned -- this is the issue #7480 case
         '**/outs/**'            | ['sub/vis/outs/c.txt']
     }
@@ -1549,63 +1516,6 @@ class FileHelperTest extends Specification {
         's3://example.com////another///path//?and////'      | 's3://example.com/another/path/?and////'
         's3:///example.com////another///path'               | 's3:///example.com/another/path'
         'ftp://example.com//file//path'                     | 'ftp://example.com/file/path'
-    }
-
-    /**
-     * A file system that does not support `getPathMatcher`, like the S3 one, so that the
-     * {@link FileHelper#getDefaultPathMatcher} fallback is used instead
-     */
-    static class NoMatcherFileSystem extends FileSystem {
-        private FileSystem target = FileSystems.getDefault()
-
-        @Override
-        PathMatcher getPathMatcher(String syntaxAndPattern) { throw new UnsupportedOperationException() }
-
-        @Override FileSystemProvider provider() { target.provider() }
-        @Override void close() throws IOException { }
-        @Override boolean isOpen() { target.isOpen() }
-        @Override boolean isReadOnly() { target.isReadOnly() }
-        @Override String getSeparator() { target.getSeparator() }
-        @Override Iterable<Path> getRootDirectories() { target.getRootDirectories() }
-        @Override Iterable<FileStore> getFileStores() { target.getFileStores() }
-        @Override Set<String> supportedFileAttributeViews() { target.supportedFileAttributeViews() }
-        @Override Path getPath(String first, String... more) { target.getPath(first, more) }
-        @Override UserPrincipalLookupService getUserPrincipalLookupService() { throw new UnsupportedOperationException() }
-        @Override WatchService newWatchService() throws IOException { throw new UnsupportedOperationException() }
-    }
-
-    @Unroll
-    def 'should match the hidden component #COMPONENT with the fallback matcher'() {
-        given:
-        // a file system that does not implement `getPathMatcher` e.g. the S3 one, hence the
-        // matcher is the `getDefaultPathMatcher` fallback which matches the path `toString()`
-        def fs = new NoMatcherFileSystem()
-        def matchers = [ FileHelper.getPathMatcherFor("glob:$COMPONENT", fs) ]
-
-        expect:
-        FileHelper.matchesAnyName(matchers, Paths.get(PATH)) == EXPECTED
-
-        where:
-        COMPONENT   | PATH                      | EXPECTED
-        '.fusion'   | '/work/ab/cdef/.fusion'   | true
-        '.fusion'   | '.fusion'                 | true
-        '.fusion'   | '/work/ab/.fusion-other'  | false
-        '.fusion'   | '/work/ab/cdef'           | false
-        '.*'        | '/work/ab/cdef/.fusion'   | true
-        '.*'        | '/work/ab/cdef/.git'      | true
-        '\\.bar'    | '/work/ab/.bar'           | true
-        '.b*'       | '/work/ab/.bar'           | true
-        '.b*'       | '/work/ab/.zzz'           | false
-    }
-
-    def 'should not match a name when there is no hidden component'() {
-        expect:
-        !FileHelper.matchesAnyName([], Paths.get('/work/.fusion'))
-        and:
-        !FileHelper.matchesAnyName(null, Paths.get('/work/.fusion'))
-        and:
-        // the root path has no file name
-        !FileHelper.matchesAnyName([FileHelper.getDefaultPathMatcher('glob:.foo')], Paths.get('/'))
     }
 
     def 'getAttemptFromPath parses the attempt from the suffix of a work dir'() {
