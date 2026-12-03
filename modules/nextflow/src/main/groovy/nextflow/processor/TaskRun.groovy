@@ -23,9 +23,13 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.function.Function
 
 import com.google.common.hash.HashCode
+import groovy.transform.CompileDynamic
+import groovy.transform.CompileStatic
 import groovy.transform.Memoized
 import groovy.util.logging.Slf4j
 import nextflow.Session
+import nextflow.agent.AgentOutputPlan
+import nextflow.agent.AgentTaskScript
 import nextflow.conda.CondaCache
 import nextflow.conda.CondaConfig
 import nextflow.container.ContainerConfig
@@ -37,7 +41,6 @@ import nextflow.container.resolver.ContainerResolverProvider
 import nextflow.exception.ProcessException
 import nextflow.exception.ProcessTemplateException
 import nextflow.exception.ProcessUnrecoverableException
-import nextflow.file.FileHelper
 import nextflow.file.FileHolder
 import nextflow.script.BodyDef
 import nextflow.script.ProcessConfigV2
@@ -59,9 +62,10 @@ import nextflow.util.ArrayBag
  */
 
 @Slf4j
+@CompileStatic
 class TaskRun implements Cloneable {
 
-    final private ConcurrentHashMap<String,?> cache0 = new ConcurrentHashMap()
+    final private ConcurrentHashMap<String,Object> cache0 = new ConcurrentHashMap<String,Object>()
 
     /**
      * Task unique id
@@ -122,6 +126,14 @@ class TaskRun implements Cloneable {
      * @see TaskProcessor#resolveTaskInputs()
      */
     List<FileHolder> inputFiles = new ArrayBag()
+
+    /**
+     * The files staged by `stageAs` directives in the `stage:` block
+     * of a typed process that are not part of any task input
+     *
+     * @see TaskProcessor#resolveTaskInputsV2()
+     */
+    List<FileHolder> stageAsFiles
 
     /**
      * The value to be piped to the process stdin
@@ -206,6 +218,18 @@ class TaskRun implements Cloneable {
      * Print to the current system console the task produced stdout
      */
     void echoStdout(Session session) {
+
+        // print the final answer of an agent rather than the result frame,
+        // or the raw output if it doesn't contain a valid result frame
+        if( AgentTaskScript.isAgentTask(config) ) {
+            try {
+                session.printConsole(AgentOutputPlan.answer(stdout instanceof Path ? ((Path) stdout).text : stdout))
+                return
+            }
+            catch( Exception e ) {
+                log.debug "Unable to echo agent answer -- ${e.message}"
+            }
+        }
 
         // print the stdout
         if( stdout instanceof Path ) {
@@ -396,7 +420,7 @@ class TaskRun implements Cloneable {
             try {
                 // -- look-up the 'sampleId' property, and if everything is fine
                 //    cache this value in the 'name' attribute
-                return name = "$baseName (${String.valueOf(config.tag).trim()})"
+                return name = "$baseName (${String.valueOf(config.get('tag')).trim()})"
             }
             catch( IllegalStateException e ) {
                 log.debug "Cannot access `tag` property for task: $baseName ($index)"
@@ -417,10 +441,25 @@ class TaskRun implements Cloneable {
         }
     }
 
+    /**
+     * The script as RECORDED, which is not always the script as executed. The value lands in
+     * {@link nextflow.trace.TraceRecord#script}, i.e. in the resume cache database and in whatever
+     * a trace observer forwards -- {@code nf-tower} POSTs it to Seqera Platform.
+     *
+     * <p>For every ordinary task this is exactly {@link #getScript()} (or the template source),
+     * unchanged. The single exception is an AGENT task, whose script is the RPC proxy launch
+     * command and therefore carries the invocation's capability token on argv -- a bearer
+     * credential for the provider API key the driver sends on the start frame. That token is
+     * work-directory-local by design and must not be persisted or transmitted, so it is redacted
+     * here; {@link nextflow.lineage.LinObserver} omits {@code task.script} from the lineage record
+     * for the same reason. {@link nextflow.processor.TaskBean}, which writes {@code .command.sh},
+     * keeps reading {@link #getScript()} and so keeps the real token.
+     */
     String getTraceScript() {
-        return template!=null && body?.source
+        final text = template!=null && body?.source
             ? body.source
             : getScript()
+        return AgentTaskScript.forTrace(config, text)
     }
 
     boolean hasTypedInputsOutputs() {
@@ -433,6 +472,14 @@ class TaskRun implements Cloneable {
     boolean hasCacheableValues() {
 
         if( config?.isDynamic() )
+            return true
+
+        // An `exec` task is the only kind whose context must be persisted: the process body *is*
+        // the task execution, therefore whatever it computed lives only in `task.context` and
+        // cannot be re-derived on a cache hit (this is the in-JVM `agent` body too). A script task
+        // instead re-evaluates its body -- and therefore rebuilds its context -- in
+        // TaskProcessor.invokeTask, before the cache is consulted.
+        if( type == ScriptType.GROOVY || type == ScriptType.PROMPT )
             return true
 
         for( OutParam it : outputs.keySet() ) {
@@ -478,12 +525,13 @@ class TaskRun implements Cloneable {
     private List<String> getOutputFilesNamesV2() {
         final config = processor.config as ProcessConfigV2
         final declaredOutputs = config.getOutputs()
-        final result = []
+        final List<String> result = []
         for( final param : declaredOutputs.files.values() )
             result.add( param.getFilePattern(context) )
         return result.unique()
     }
 
+    @CompileDynamic
     private List<String> getOutputFilesNamesV1() {
         def result = []
 
@@ -500,6 +548,7 @@ class TaskRun implements Cloneable {
      * @param types One or more subclass of {@code InParam}
      * @return An associative array containing all the objects for the specified type
      */
+    @CompileDynamic
     def <T extends OutParam> Map<T,Object> getOutputsByType( Class<T>... types ) {
         def result = [:]
         for( def it : outputs ) {
@@ -535,17 +584,13 @@ class TaskRun implements Cloneable {
     }
 
     def getScratch() {
-        config.scratch
+        config.get('scratch')
     }
 
     String getWorkDirStr() {
         if( !workDir )
             return null
         return workDir.toUriString()
-    }
-
-    Path getWorkDirFor(HashCode hash) {
-        FileHelper.getWorkFolder(processor.executor.getWorkDir(), hash)
     }
 
     static final public String CMD_LOG = '.command.log'
@@ -603,6 +648,7 @@ class TaskRun implements Cloneable {
         return new ArrayList(declaredOutputs.getEnv())
     }
 
+    @CompileDynamic
     private List<String> getOutputEnvNamesV1() {
         final items = getOutputsByType(EnvOutParam)
         if( !items )
@@ -642,6 +688,7 @@ class TaskRun implements Cloneable {
         return result
     }
 
+    @CompileDynamic
     private Map<String,String> getOutputEvalsV1() {
         final items = getOutputsByType(CmdEvalParam)
         final result = new LinkedHashMap(items.size())
@@ -656,7 +703,7 @@ class TaskRun implements Cloneable {
         // note: use an explicit function instead of a closure or lambda syntax, otherwise
         // when calling this method from a subclass it will result into a MissingMethodExeception
         // see  https://issues.apache.org/jira/browse/GROOVY-2433
-        cache0.computeIfAbsent('condaEnv', new Function<String,Path>() {
+        (Path) cache0.computeIfAbsent('condaEnv', new Function<String,Path>() {
             @Override
             Path apply(String it) {
                 return getCondaEnv0()
@@ -664,18 +711,18 @@ class TaskRun implements Cloneable {
     }
 
     private Path getCondaEnv0() {
-        if( !config.conda || !getCondaConfig().isEnabled() )
+        if( !config.get('conda') || !getCondaConfig().isEnabled() )
             return null
 
         final cache = new CondaCache(getCondaConfig())
-        cache.getCachePathFor(config.conda as String)
+        cache.getCachePathFor(config.get('conda') as String)
     }
 
     Path getSpackEnv() {
         // note: use an explicit function instead of a closure or lambda syntax, otherwise
         // when calling this method from a subclass it will result into a MissingMethodExeception
         // see  https://issues.apache.org/jira/browse/GROOVY-2433
-        cache0.computeIfAbsent('spackEnv', new Function<String,Path>() {
+        (Path) cache0.computeIfAbsent('spackEnv', new Function<String,Path>() {
             @Override
             Path apply(String it) {
                 return getSpackEnv0()
@@ -683,20 +730,20 @@ class TaskRun implements Cloneable {
     }
 
     private Path getSpackEnv0() {
-        if( !config.spack || !processor.session.getSpackConfig().isEnabled() )
+        if( !config.get('spack') || !processor.session.getSpackConfig().isEnabled() )
             return null
 
         final String arch = config.getArchitecture()?.spackArch
 
         final cache = new SpackCache(processor.session.getSpackConfig())
-        cache.getCachePathFor(config.spack as String, arch)
+        cache.getCachePathFor(config.get('spack') as String, arch)
     }
 
     protected ContainerInfo containerInfo() {
         // note: use an explicit function instead of a closure or lambda syntax, otherwise
         // when calling this method from a subclass it will result into a MissingMethodException
         // see  https://issues.apache.org/jira/browse/GROOVY-2433
-        cache0.computeIfAbsent('containerInfo', new Function<String,ContainerInfo>() {
+        (ContainerInfo) cache0.computeIfAbsent('containerInfo', new Function<String,ContainerInfo>() {
             @Override
             ContainerInfo apply(String s) {
                 return containerInfo0()
@@ -773,7 +820,7 @@ class TaskRun implements Cloneable {
                 = sess.getContainerConfig(eng)
                 ?: new DockerConfig([:])
         // if a configuration is found is expected to enabled by default
-        if( exe.isContainerNative() ) {
+        if( exe.isContainerNative() && !result.isEnabled() && result instanceof DockerConfig ) {
             result.setEnabled(true)
         }
         return result
@@ -829,9 +876,48 @@ class TaskRun implements Cloneable {
      * @param body A {@code BodyDef} object instance
      */
     void resolve(BodyDef body)  {
-        processor.session.stubRun && config.getStubBlock()
-            ? resolveStub(config.getStubBlock())
-            : resolveBody(body)
+        // track the directives accessed while the command is rendered -- see #isDirectiveReferenced
+        // note the null guards are load-bearing -- the access below is behind a short-circuit
+        config?.trackDirectiveAccess(true)
+        try {
+            processor.session.stubRun && config.getStubBlock()
+                ? resolveStub(config.getStubBlock())
+                : resolveBody(body)
+        }
+        finally {
+            config?.trackDirectiveAccess(false)
+        }
+    }
+
+    /**
+     * Report whether the rendered task command depends on the value of the given
+     * {@code task} directive e.g. {@code memory} for a script interpolating
+     * {@code "-Xmx${task.memory.toGiga()}g"}.
+     *
+     * The command is rendered *before* the task is scheduled, therefore an executor that
+     * adjusts the requested resources at schedule time needs to know whether the command
+     * carries a value it is about to change.
+     *
+     * The reference is *observed*, not inferred: rendering the command accesses the directive
+     * off the task config, and {@link #resolve} tracks the accesses while it happens. That
+     * covers every path the command can be rendered through -- the script, a {@code shell}
+     * block, a {@code template} file, and a dynamic directive value the command interpolates,
+     * whether declared in the process or in the config file -- without any of them being
+     * known here.
+     *
+     * Note it reports the *last* rendering of this task, hence {@code false} until
+     * {@link #resolve} has run, for an {@code exec} task, and for a task array -- which
+     * {@code TaskArrayCollector} assembles without resolving it.
+     *
+     * ponytail: a directive resolved *after* the command has been rendered is not observed
+     * e.g. `beforeScript = { "-Xmx${task.memory}" }`, which the wrapper builder resolves at
+     * submit time. Widen the tracked action to cover the wrapper if that case shows up.
+     *
+     * @param directive The directive name e.g. {@code memory}
+     * @return {@code true} when rendering the command accessed the given directive
+     */
+    boolean isDirectiveReferenced(String directive) {
+        return config != null && config.isDirectiveAccessed(directive)
     }
 
     protected void resolveBody(BodyDef body) {
@@ -950,7 +1036,7 @@ class TaskRun implements Cloneable {
     }
 
     protected char placeholderChar() {
-        (config.placeholder ?: '!') as char
+        (config.get('placeholder') ?: '!') as char
     }
 
     protected Set<String> getVariableNames() {

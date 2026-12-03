@@ -16,6 +16,8 @@
 
 package io.seqera.config
 
+import nextflow.config.spec.SpecNode
+import nextflow.platform.AutoLabels
 import nextflow.util.Duration
 import spock.lang.Specification
 
@@ -42,13 +44,29 @@ class ExecutorOptsTest extends Specification {
         then:
         config.endpoint == 'https://sched.example.com'
         config.region == null
+        config.additionalRegions == null
         config.provider == null
         config.keyPairName == null
         config.batchFlushInterval == Duration.of('5 sec')
+        config.httpOpts().requestTimeout() == java.time.Duration.ofSeconds(45)
+        config.httpOpts().connectTimeout() == java.time.Duration.ofSeconds(10)
         config.machineRequirement != null
         config.machineRequirement.provisioning == null
         !config.autoLabels
         !config.shellEnabled
+        config.fusionMode == null
+    }
+
+    def 'should validate the fusion mode' () {
+        expect:
+        new ExecutorOpts([endpoint: 'https://sched.example.com', fusionMode: 'native']).fusionMode == 'native'
+        new ExecutorOpts([endpoint: 'https://sched.example.com', fusionMode: 'wave']).fusionMode == 'wave'
+
+        when:
+        new ExecutorOpts([endpoint: 'https://sched.example.com', fusionMode: 'host'])
+        then:
+        def e = thrown(IllegalArgumentException)
+        e.message == "Invalid 'seqera.executor.fusionMode' value: 'host' - valid values: wave, native"
     }
 
     def 'should enable on-demand shell access when set' () {
@@ -72,6 +90,81 @@ class ExecutorOptsTest extends Specification {
         then:
         config.endpoint == 'https://sched.example.com'
         config.region == 'us-west-2'
+    }
+
+    def 'should parse additional regions' () {
+        expect:
+        new ExecutorOpts([endpoint: 'https://sched.example.com', additionalRegions: VALUE]).additionalRegions*.region == EXPECTED
+
+        where:
+        VALUE                                           | EXPECTED
+        null                                            | null
+        []                                              | []
+        ''                                              | null
+        ' , '                                           | null
+        [null]                                          | null
+        [null, ' ']                                     | null
+        ['us-east-1', 'us-west-2']                      | ['us-east-1', 'us-west-2']
+        'us-east-1'                                     | ['us-east-1']
+        'us-east-1, us-west-2'                          | ['us-east-1', 'us-west-2']
+        [' us-east-1 ', '']                             | ['us-east-1']
+        ['us-east-1', [region: 'us-west-2']]            | ['us-east-1', 'us-west-2']
+        [null, 'us-east-1']                             | ['us-east-1']
+        [region: 'us-west-2']                           | ['us-west-2']
+    }
+
+    def 'should parse additional regions with network' () {
+        when:
+        def config = new ExecutorOpts([
+            endpoint: 'https://sched.example.com',
+            additionalRegions: [
+                'us-east-1',
+                [region: 'us-west-2', network: [vpcId: 'vpc-1', subnetIds: ['subnet-1', 'subnet-2'], securityGroups: ['sg-1', 'sg-2']]],
+                [region: 'eu-west-1', network: [subnetIds: ['subnet-3']]],
+                [region: 'ap-south-1', network: [:]]
+            ]
+        ])
+
+        then:
+        config.additionalRegions == [
+            new AdditionalRegionOpts('us-east-1'),
+            new AdditionalRegionOpts('us-west-2', 'vpc-1', ['subnet-1', 'subnet-2'], ['sg-1', 'sg-2']),
+            new AdditionalRegionOpts('eu-west-1', null, ['subnet-3'], null),
+            new AdditionalRegionOpts('ap-south-1')
+        ]
+        !config.additionalRegions[0].hasNetwork()
+        config.additionalRegions[1].hasNetwork()
+        config.additionalRegions[2].hasNetwork()
+        !config.additionalRegions[3].hasNetwork()
+    }
+
+    def 'should reject invalid additional regions' () {
+        when:
+        new ExecutorOpts([endpoint: 'https://sched.example.com', additionalRegions: VALUE])
+
+        then:
+        def e = thrown(IllegalArgumentException)
+        e.message.contains(MESSAGE)
+
+        where:
+        VALUE                                                       | MESSAGE
+        [[network: [vpcId: 'vpc-1']]]                               | "Missing 'region'"
+        [[region: ' ']]                                             | "Missing 'region'"
+        [[region: 'us-east-1', subnets: ['subnet-1']]]              | "Unknown option 'subnets' in 'seqera.executor.additionalRegions'"
+        [[region: 'us-east-1', network: 'vpc-1']]                   | "Invalid 'network'"
+        [[region: 'us-east-1', network: [vpc: 'vpc-1']]]            | "Unknown option 'vpc' in 'seqera.executor.additionalRegions.network'"
+        [[region: 'us-east-1', network: [subnetIds: 'subnet-1']]]   | "Invalid 'subnetIds' in 'seqera.executor.additionalRegions.network' for region 'us-east-1' - expected a list"
+        [[region: 'us-east-1', network: [securityGroups: 'sg-1']]]  | "Invalid 'securityGroups' in 'seqera.executor.additionalRegions.network' for region 'us-east-1' - expected a list"
+        ['us-east-1', [region: 'US-East-1 ']]                       | "Duplicate region 'US-East-1' in 'seqera.executor.additionalRegions'"
+        42                                                          | "Invalid 'seqera.executor.additionalRegions' value: 42 - expected a list or a comma-separated string"
+    }
+
+    def 'should declare additional regions as a list or a string in the config spec' () {
+        given:
+        def root = SpecNode.Scope.of(SeqeraConfig, '')
+
+        expect:
+        root.getOption(['executor', 'additionalRegions']).types() == [List, String]
     }
 
     def 'should create config with custom batch flush interval' () {
@@ -115,6 +208,55 @@ class ExecutorOptsTest extends Specification {
         config.retryOpts().delay == Duration.of('2s')
     }
 
+    def 'should bound a single attempt with the configured request timeout' () {
+        when:
+        def config = new ExecutorOpts([
+            endpoint: 'https://sched.example.com',
+            httpClient: [requestTimeout: TIMEOUT]
+        ])
+
+        then:
+        config.httpOpts().requestTimeout() == EXPECTED
+
+        where:
+        TIMEOUT                 | EXPECTED
+        '5 sec'                 | java.time.Duration.ofSeconds(5)
+        Duration.of('5 sec')    | java.time.Duration.ofSeconds(5)
+        // zero means "wait indefinitely"; the Duration form is the one Groovy truthiness
+        // would silently swallow, since Duration.asBoolean() is false at zero
+        '0 sec'                 | null
+        Duration.of('0 sec')    | null
+    }
+
+    def 'should reject a connect timeout that bounds nothing' () {
+        when:
+        new ExecutorOpts([
+            endpoint: 'https://sched.example.com',
+            httpClient: [connectTimeout: TIMEOUT]
+        ])
+
+        then: 'the failure names the option, instead of surfacing from the client builder'
+        def e = thrown(IllegalArgumentException)
+        e.message.contains("'seqera.executor.httpClient.connectTimeout' must be greater than zero")
+
+        where:
+        // zero is unbounded for requestTimeout but meaningless here, so it must not be
+        // silently accepted and handed to a client that rejects it
+        TIMEOUT << ['0 sec', Duration.of('0 sec')]
+    }
+
+    def 'should bound the connect phase separately from the response' () {
+        when:
+        def config = new ExecutorOpts([
+            endpoint: 'https://sched.example.com',
+            httpClient: [connectTimeout: '3 sec', requestTimeout: '5 sec']
+        ])
+
+        then: 'the two bound different phases and neither displaces the other'
+        config.httpOpts().connectTimeout() == java.time.Duration.ofSeconds(3)
+        config.httpOpts().requestTimeout() == java.time.Duration.ofSeconds(5)
+    }
+
     def 'should create config with all settings' () {
         when:
         def config = new ExecutorOpts([
@@ -122,6 +264,7 @@ class ExecutorOptsTest extends Specification {
             region: 'eu-west-1',
             keyPairName: 'my-key',
             batchFlushInterval: '2 sec',
+            httpClient: [requestTimeout: '5 sec'],
             machineRequirement: [
                 provisioning: 'spot'
             ]
@@ -132,10 +275,11 @@ class ExecutorOptsTest extends Specification {
         config.region == 'eu-west-1'
         config.keyPairName == 'my-key'
         config.batchFlushInterval == Duration.of('2 sec')
+        config.httpOpts().requestTimeout() == java.time.Duration.ofSeconds(5)
         config.machineRequirement.provisioning == 'spot'
     }
 
-    def 'should enable all auto labels when set to true' () {
+    def 'should parse the auto labels with the runtime helper' () {
         when:
         def config = new ExecutorOpts([
             endpoint: 'https://sched.example.com',
@@ -143,95 +287,7 @@ class ExecutorOptsTest extends Specification {
         ])
 
         then:
-        config.autoLabels == ExecutorOpts.VALID_AUTO_LABELS
-    }
-
-    def 'should disable auto labels when set to false' () {
-        when:
-        def config = new ExecutorOpts([
-            endpoint: 'https://sched.example.com',
-            autoLabels: false
-        ])
-
-        then:
-        config.autoLabels.isEmpty()
-    }
-
-    def 'should accept auto labels as a list of short names' () {
-        when:
-        def config = new ExecutorOpts([
-            endpoint: 'https://sched.example.com',
-            autoLabels: ['runName', 'projectName']
-        ])
-
-        then:
-        config.autoLabels == ['runName', 'projectName'] as Set
-    }
-
-    def 'should accept workspaceId and computeEnvId in auto labels' () {
-        when:
-        def config = new ExecutorOpts([
-            endpoint: 'https://sched.example.com',
-            autoLabels: ['workspaceId', 'computeEnvId']
-        ])
-
-        then:
-        config.autoLabels == ['workspaceId', 'computeEnvId'] as Set
-    }
-
-    def 'should trim whitespace in auto labels list entries' () {
-        when:
-        def config = new ExecutorOpts([
-            endpoint: 'https://sched.example.com',
-            autoLabels: [' runName', 'projectName ']
-        ])
-
-        then:
-        config.autoLabels == ['runName', 'projectName'] as Set
-    }
-
-    def 'should accept auto labels as a comma-separated string' () {
-        when:
-        def config = new ExecutorOpts([
-            endpoint: 'https://sched.example.com',
-            autoLabels: 'runName,projectName,workflowId'
-        ])
-
-        then:
-        config.autoLabels == ['runName', 'projectName', 'workflowId'] as Set
-    }
-
-    def 'should tolerate whitespace around comma-separated auto labels' () {
-        when:
-        def config = new ExecutorOpts([
-            endpoint: 'https://sched.example.com',
-            autoLabels: 'runName, projectName ,workflowId'
-        ])
-
-        then:
-        config.autoLabels == ['runName', 'projectName', 'workflowId'] as Set
-    }
-
-    def 'should treat empty auto labels list as disabled' () {
-        when:
-        def config = new ExecutorOpts([
-            endpoint: 'https://sched.example.com',
-            autoLabels: []
-        ])
-
-        then:
-        config.autoLabels.isEmpty()
-    }
-
-    def 'should treat empty auto labels string as disabled' () {
-        when:
-        def config = new ExecutorOpts([
-            endpoint: 'https://sched.example.com',
-            autoLabels: ''
-        ])
-
-        then:
-        config.autoLabels.isEmpty()
+        config.autoLabels == AutoLabels.VALID_NAMES
     }
 
     def 'should reject unknown auto labels name' () {

@@ -16,10 +16,13 @@
 
 package io.seqera.util
 
+import io.seqera.config.AdditionalRegionOpts
 import io.seqera.config.MachineRequirementOpts
 import io.seqera.config.SchedulingRequirementOpts
+import io.seqera.sched.api.schema.v1a1.AdditionalRegion
 import io.seqera.sched.api.schema.v1a1.DiskAllocation
 import io.seqera.sched.api.schema.v1a1.EcsCapacityMode
+import io.seqera.sched.api.schema.v1a1.NetworkSpec
 import io.seqera.sched.api.schema.v1a1.PriceModel as SchedPriceModel
 import io.seqera.sched.api.schema.v1a1.ProvisioningModel
 import nextflow.cloud.types.PriceModel
@@ -42,6 +45,32 @@ class MapperUtilTest extends Specification {
     def 'should return null for empty opts' () {
         expect:
         SchemaMapperUtil.toMachineRequirement(new MachineRequirementOpts([:])) == null
+    }
+
+    def 'should send the on-demand cost ratio only when set, including zero' () {
+        when: 'mapped for the run (the default for its tasks) and for a task'
+        def opts = new MachineRequirementOpts([onDemandCostRatio: RATIO])
+        def runReq = SchemaMapperUtil.toMachineRequirement(opts)
+        def taskReq = SchemaMapperUtil.toMachineRequirement(opts, null, null, false, 0)
+
+        then:
+        runReq?.onDemandCostRatio == EXPECTED
+        taskReq?.onDemandCostRatio == EXPECTED
+
+        where:
+        RATIO   | EXPECTED
+        null    | null      // absent: the scheduler's per-cloud default applies
+        0       | 0d        // explicit zero: no limit, must not be dropped
+        2.5     | 2.5d
+    }
+
+    def 'should reject a negative on-demand cost ratio' () {
+        when:
+        SchemaMapperUtil.toMachineRequirement(new MachineRequirementOpts([onDemandCostRatio: -1]))
+
+        then:
+        def e = thrown(IllegalArgumentException)
+        e.message.contains('onDemandCostRatio')
     }
 
     def 'should map all fields' () {
@@ -631,6 +660,21 @@ class MapperUtilTest extends Specification {
         def e = thrown(IllegalArgumentException)
         e.message.contains('diskType')
         e.message.contains('nvme')
+    }
+
+    def 'should map additional regions' () {
+        expect:
+        SchemaMapperUtil.toAdditionalRegions(null) == null
+        SchemaMapperUtil.toAdditionalRegions([]) == []
+
+        and:
+        SchemaMapperUtil.toAdditionalRegions([
+            new AdditionalRegionOpts('us-east-1'),
+            new AdditionalRegionOpts('us-west-2', 'vpc-1', ['subnet-1'], ['sg-1'])
+        ]) == [
+            new AdditionalRegion().region('us-east-1'),
+            new AdditionalRegion().region('us-west-2').network(new NetworkSpec().vpcId('vpc-1').subnetIds(['subnet-1']).securityGroups(['sg-1']))
+        ]
     }
 
 }

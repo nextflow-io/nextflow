@@ -34,6 +34,7 @@ import nextflow.NF
 import nextflow.exception.AbortOperationException
 import nextflow.exception.AbortRunException
 import nextflow.exception.ConfigParseException
+import nextflow.exception.ExitException
 import nextflow.exception.ScriptCompilationException
 import nextflow.exception.ScriptRuntimeException
 import nextflow.secret.SecretsLoader
@@ -89,46 +90,97 @@ class Launcher {
     }
 
     protected void init() {
-        allCommands = (List<CmdBase>)[
-                new CmdAuth(),
-                new CmdClean(),
-                new CmdClone(),
-                new CmdConsole(),
-                new CmdFs(),
-                new CmdInfo(),
-                new CmdLaunch(),
-                new CmdList(),
-                new CmdLog(),
-                new CmdLogFile(),
-                new CmdPull(),
-                new CmdRun(),
-                new CmdKubeRun(),
-                new CmdDrop(),
-                new CmdConfig(),
-                new CmdNode(),
-                new CmdView(),
-                new CmdHelp(),
-                new CmdSelfUpdate(),
-                new CmdPlugin(),
-                new CmdInspect(),
-                new CmdLint(),
-                new CmdLineage(),
-                new CmdModule()
-        ]
-
-        if(SecretsLoader.isEnabled())
-            allCommands.add(new CmdSecret())
-
+        allCommands = new ArrayList<CmdBase>()
         options = new CliOptions()
         jcommander = new JCommander(options)
-        for( CmdBase cmd : allCommands ) {
-            cmd.launcher = this;
-            jcommander.addCommand(cmd.name, cmd, aliases(cmd))
-        }
         jcommander.setProgramName( APP_NAME )
+    }
 
-        //Allow unknown options for module command
-        jcommander.getCommands().get(CmdModule.NAME)?.setAcceptUnknownOptions(true)
+    /**
+     * Command factories by name. Commands are created on demand, because
+     * creating all of them adds significant startup time.
+     */
+    @PackageScope
+    static final Map<String,Closure<? extends CmdBase>> COMMANDS = Collections.unmodifiableMap([
+        'auth':         { -> new CmdAuth() },
+        'clean':        { -> new CmdClean() },
+        'clone':        { -> new CmdClone() },
+        'console':      { -> new CmdConsole() },
+        'fs':           { -> new CmdFs() },
+        'info':         { -> new CmdInfo() },
+        'launch':       { -> new CmdLaunch() },
+        'list':         { -> new CmdList() },
+        'log':          { -> new CmdLog() },
+        'logfile':      { -> new CmdLogFile() },
+        'pull':         { -> new CmdPull() },
+        'run':          { -> new CmdRun() },
+        'kuberun':      { -> new CmdKubeRun() },
+        'drop':         { -> new CmdDrop() },
+        'config':       { -> new CmdConfig() },
+        'node':         { -> new CmdNode() },
+        'view':         { -> new CmdView() },
+        'help':         { -> new CmdHelp() },
+        'self-update':  { -> new CmdSelfUpdate() },
+        'plugin':       { -> new CmdPlugin() },
+        'inspect':      { -> new CmdInspect() },
+        'lint':         { -> new CmdLint() },
+        'lineage':      { -> new CmdLineage() },
+        'module':       { -> new CmdModule() },
+        'secrets':      { -> SecretsLoader.isEnabled() ? new CmdSecret() : null },
+    ])
+
+    // command aliases (see the command `@Parameters` annotation)
+    @PackageScope
+    static final Map<String,String> ALIASES = Map.of(
+        'plugins',  'plugin',
+        'li',       'lineage',
+        'modules',  'module',
+        'secret',   'secrets'
+    )
+
+    /**
+     * Create a command by name or alias.
+     *
+     * @return The command instance or {@code null} if the name is not a command
+     */
+    @PackageScope
+    static CmdBase createCommand(String name) {
+        final factory = COMMANDS.get(ALIASES.getOrDefault(name, name))
+        return factory?.call()
+    }
+
+    private void register(CmdBase cmd) {
+        cmd.launcher = this
+        allCommands.add(cmd)
+        jcommander.addCommand(cmd.name, cmd, aliases(cmd))
+        // allow unknown options for the module command, and for removed commands so they can report their removal
+        if( cmd instanceof CmdModule || cmd instanceof CmdRemoved )
+            jcommander.getCommands().get(cmd.name).setAcceptUnknownOptions(true)
+    }
+
+    /**
+     * Register all commands that are not registered yet, e.g. to print the usage
+     */
+    protected void registerAll() {
+        final registered = jcommander.getCommands().keySet()
+        for( String name : COMMANDS.keySet() ) {
+            if( name in registered )
+                continue
+            final cmd = createCommand(name)
+            if( cmd != null )
+                register(cmd)
+        }
+    }
+
+    /**
+     * Guess the command name in the (normalized) arguments, i.e. the first
+     * argument that is a command name or alias. It may be the value of a
+     * global option instead, in which case the lazy parse falls back to all
+     * commands (see {@link #parseLazily}).
+     */
+    @PackageScope
+    static String findCommandName(List<String> args) {
+        return args.find { String arg -> COMMANDS.containsKey(arg) || ALIASES.containsKey(arg) }
     }
 
     private static final String[] EMPTY = new String[0]
@@ -146,12 +198,13 @@ class Launcher {
         this.cliString = makeCli(System.getenv('NXF_CLI'), args)
         this.colsString = System.getenv('COLUMNS')
 
-        def cols = getColumns()
-        if( cols )
-            jcommander.setColumnSize(cols)
-
         normalizedArgs = normalizeArgs(args)
-        jcommander.parse( normalizedArgs as String[] )
+        if( !parseLazily() ) {
+            // parse again with all commands, so that errors are reported as usual
+            init()
+            registerAll()
+            parse0()
+        }
         fullVersion = '-version' in normalizedArgs
         command = allCommands.find { it.name == jcommander.getParsedCommand()  }
         //Attach unknown options to command in case of needed
@@ -165,6 +218,36 @@ class Launcher {
         checkLogFileName()
 
         return this
+    }
+
+    /**
+     * Parse the arguments with only the requested command registered.
+     *
+     * @return {@code false} if the arguments must be parsed with all commands
+     */
+    private boolean parseLazily() {
+        final name = findCommandName(normalizedArgs)
+        CmdBase cmd = null
+        if( name != null ) {
+            cmd = createCommand(name)
+            if( cmd == null )
+                return false
+            register(cmd)
+        }
+        try {
+            parse0()
+        }
+        catch( ParameterException e ) {
+            return false
+        }
+        return jcommander.getParsedCommand() == cmd?.name
+    }
+
+    private void parse0() {
+        final cols = getColumns()
+        if( cols )
+            jcommander.setColumnSize(cols)
+        jcommander.parse( normalizedArgs as String[] )
     }
 
     protected String makeCli(String cli, String... args) {
@@ -230,7 +313,7 @@ class Launcher {
             normalized << current
 
             // when the first argument is a file, it's supposed to be a script to be executed
-            if( i==1 && !allCommands.find { it.name == current } && new File(current).isFile()  ) {
+            if( i==1 && !COMMANDS.containsKey(current) && new File(current).isFile()  ) {
                 normalized.add(0,CmdRun.NAME)
             }
 
@@ -326,7 +409,7 @@ class Launcher {
                 normalized << 'true'
             }
 
-            else if( current == '-syslog' && (i==args.size() || args[i].startsWith('-') || allCommands.find { it.name == args[i] } )) {
+            else if( current == '-syslog' && (i==args.size() || args[i].startsWith('-') || COMMANDS.containsKey(args[i]) )) {
                 normalized << 'localhost'
             }
 
@@ -374,6 +457,7 @@ class Launcher {
     }
 
     CmdBase findCommand( String cmdName ) {
+        registerAll()
         allCommands.find { it.name == cmdName }
     }
 
@@ -386,6 +470,7 @@ class Launcher {
      */
     void usage(String command = null ) {
 
+        registerAll()
         if( command ) {
             def exists = allCommands.find { it.name == command } != null
             if( !exists ) {
@@ -497,6 +582,7 @@ class Launcher {
 
             // replace the current command with the `help` command
             def target = command?.name
+            registerAll()
             command = allCommands.find { it instanceof CmdHelp }
             if( target ) {
                 (command as CmdHelp).args = [target]
@@ -536,6 +622,12 @@ class Launcher {
             if( log.isTraceEnabled())
                 log.trace "Exit\n" + dumpThreads()
             return 0
+        }
+
+        catch( ExitException e ) {
+            // early termination requested by the pipeline script via `exit()`
+            // -- the message (if any) was already reported by `exit()`
+            return e.exitCode
         }
 
         catch( AbortRunException e ) {
@@ -606,15 +698,10 @@ class Launcher {
     private void setupEnvironment() {
 
         final env = System.getenv()
-        setProxy('HTTP',env)
-        setProxy('HTTPS',env)
-        setProxy('FTP',env)
-
-        setProxy('http',env)
-        setProxy('https',env)
-        setProxy('ftp',env)
-
-        setNoProxy(env)
+        // resolve the http/https/ftp egress proxy from the environment and install it into the JVM
+        // (system properties, default authenticator, Basic-over-CONNECT tunnelling); the resolution
+        // lives in the shared io.seqera:lib-util-net library - see ProxyConfig.setupFromEnvironment
+        ProxyConfig.setupFromEnvironment(env)
 
         setHttpClientProperties(env)
     }
@@ -630,90 +717,14 @@ class Launcher {
     }
 
     /**
-     * Set no proxy property if defined in the launching env
-     *
-     * See for details
-     * https://docs.oracle.com/javase/8/docs/technotes/guides/net/proxies.html
-     *
-     * @param env
-     */
-    @PackageScope
-    static void setNoProxy(Map<String,String> env) {
-        final noProxy = env.get('NO_PROXY') ?: env.get('no_proxy')
-        if(noProxy) {
-            System.setProperty('http.nonProxyHosts', noProxy.tokenize(',').join('|'))
-            // make the same entries available to HxClient-based clients via ProxyConfig
-            ProxyConfig.setNoProxyHosts(noProxy.tokenize(','))
-        }
-    }
-
-
-    /**
-     * Setup proxy system properties and optionally configure the network authenticator
-     *
-     * See:
-     * http://docs.oracle.com/javase/6/docs/technotes/guides/net/proxies.html
-     * https://github.com/nextflow-io/nextflow/issues/24
-     *
-     * @param qualifier Either {@code http/HTTP} or {@code https/HTTPS}.
-     * @param env The environment variables system map
-     */
-    @PackageScope
-    static void setProxy(String qualifier, Map<String,String> env ) {
-        assert qualifier in ['http','https','ftp','HTTP','HTTPS','FTP']
-        def str = null
-        def var = "${qualifier}_" + (qualifier.isLowerCase() ? 'proxy' : 'PROXY')
-        // ALL_PROXY / all_proxy is the fallback when no scheme-specific variable is set
-        def allVar = qualifier.isLowerCase() ? 'all_proxy' : 'ALL_PROXY'
-
-        // -- setup HTTP proxy
-        try {
-            final proxy = ProxyConfig.parse(str = env.get(var.toString()) ?: env.get(allVar))
-            if( proxy ) {
-                // set the expected protocol
-                proxy.protocol = qualifier.toLowerCase()
-                log.debug "Setting $qualifier proxy: $proxy"
-                System.setProperty("${qualifier.toLowerCase()}.proxyHost", proxy.host)
-                if( proxy.port )
-                    System.setProperty("${qualifier.toLowerCase()}.proxyPort", proxy.port)
-                if( proxy.authenticator() ) {
-                    log.debug "Setting $qualifier proxy authenticator"
-                    Authenticator.setDefault(proxy.authenticator())
-                    enableBasicProxyTunneling()
-                }
-                // register so HxClient-based clients honour the same proxy (routing + credentials)
-                ProxyConfig.register(proxy)
-            }
-        }
-        catch ( MalformedURLException e ) {
-            log.warn "Not a valid $qualifier proxy: '$str' -- Check the value of variable `$var` in your environment"
-        }
-
-    }
-
-    /**
-     * The JDK strips proxy credentials from the HTTPS {@code CONNECT} request for the auth schemes
-     * listed in {@code jdk.http.auth.tunneling.disabledSchemes} (default {@code Basic}, see
-     * {@code $JAVA_HOME/conf/net.properties}), so HTTPS targets behind an authenticating proxy fail
-     * with a 407 even when the authenticator is correctly wired. Clear the property so Basic proxy
-     * authentication works over the tunnel — but never override a value the user set explicitly
-     * (e.g. via {@code NXF_OPTS='-Djdk.http.auth.tunneling.disabledSchemes=...'}).
-     */
-    @PackageScope
-    static void enableBasicProxyTunneling() {
-        final key = 'jdk.http.auth.tunneling.disabledSchemes'
-        if( System.getProperty(key) == null ) {
-            log.debug "Clearing $key to allow Basic proxy authentication over HTTPS tunnelling"
-            System.setProperty(key, '')
-        }
-    }
-
-    /**
      * Hey .. Nextflow starts here!
      *
      * @param args The program options as specified by the user on the CLI
      */
     static void main(String... args)  {
+        // preserve Groovy 4 file/path truthiness (non-null is truthy even if the file doesn't exist)
+        // must be set before any Groovy file truthiness check -- see GROOVY-11996
+        System.setProperty('groovy.truth.file.exists.enabled', 'false')
         LoggerHelper.bootstrapLogger()
         final status = new Launcher() .command(args) .run()
         if( status )
@@ -729,7 +740,7 @@ class Launcher {
     static String getVersion(boolean full = false) {
 
         if ( full ) {
-            SPLASH
+            getSplash()
         }
         else {
             "${APP_NAME} version ${BuildInfo.version}.${BuildInfo.buildNum}"
@@ -737,14 +748,11 @@ class Launcher {
 
     }
 
-    /*
-     * The application 'logo'
+    /**
+     * The application 'logo'. Built on demand because formatting the build
+     * timestamp has a noticeable startup cost.
      */
-    /*
-     * The application 'logo'
-     */
-    static public final String SPLASH =
-
+    static String getSplash() {
 """
       N E X T F L O W
       version ${BuildInfo.version} build ${BuildInfo.buildNum}
@@ -752,5 +760,6 @@ class Launcher {
       cite doi:10.1038/nbt.3820
       http://nextflow.io
 """
+    }
 
 }

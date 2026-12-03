@@ -18,8 +18,10 @@ package nextflow.splitter
 
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.locks.Lock
 import java.util.zip.GZIPInputStream
 
+import com.google.common.util.concurrent.Striped
 import groovy.transform.CompileStatic
 import groovy.transform.PackageScope
 import groovy.util.logging.Slf4j
@@ -38,6 +40,8 @@ import nextflow.util.CheckHelper
 @Slf4j
 @CompileStatic
 abstract class AbstractSplitter<T> implements SplitterStrategy {
+
+    private static final Striped<Lock> locks = Striped.lock(64)
 
     protected Map fOptionsMap
 
@@ -103,7 +107,7 @@ abstract class AbstractSplitter<T> implements SplitterStrategy {
     protected Object getTargetObj() { targetObj }
 
     /**
-     * @return The target object that receives the splitted chunks. It can be a {@link groovyx.gpars.dataflow.DataflowChannel} or a {@code List}
+     * @return The target object that receives the splitted chunks. It can be a {@link groovyx.gpars.dataflow.DataflowWriteChannel} or a {@code List}
      */
     def getInto() { into }
 
@@ -132,7 +136,7 @@ abstract class AbstractSplitter<T> implements SplitterStrategy {
      * Apply the splitting operation on the given object
      *
      * @param index the current split count
-     * @return Either {@link groovyx.gpars.dataflow.DataflowChannel} or a {@code List} which holds the splitted chunks
+     * @return Either {@link groovyx.gpars.dataflow.DataflowWriteChannel} or a {@code List} which holds the splitted chunks
      */
     final apply() {
 
@@ -142,21 +146,15 @@ abstract class AbstractSplitter<T> implements SplitterStrategy {
         setSource(source)
 
         this.collector = createCollector()
-        if( collector instanceof CacheableCollector && collector.checkCached() ) {
-            log.debug "Operator `$operatorName` reusing cached chunks at path: ${collector.getBaseFile()}"
-            result = resumeFromCache(collector)
+        // concurrent splits of the same input share the same chunk files and marker,
+        // therefore they are serialised to let the first one create them and the others reuse them
+        final lock = collector instanceof CacheableCollector ? locks.get(collector.getMarkerFile()) : null
+        lock?.lock()
+        try {
+            result = applyOrResume(source)
         }
-        else {
-            try {
-                final stream = normalizeSource(source)
-                result = process(stream)
-
-                if( collector instanceof CacheableCollector )
-                    collector.markComplete()
-            }
-            catch ( StopSplitIterationException e ) {
-                log.trace 'Split iteration interrupted'
-            }
+        finally {
+            lock?.unlock()
         }
 
         /*
@@ -173,6 +171,23 @@ abstract class AbstractSplitter<T> implements SplitterStrategy {
             return into
 
         return result
+    }
+
+    private applyOrResume(source) {
+        if( collector instanceof CacheableCollector && collector.checkCached() ) {
+            log.debug "Operator `$operatorName` reusing cached chunks at path: ${collector.getBaseFile()}"
+            return resumeFromCache(collector)
+        }
+        try {
+            final result = process(normalizeSource(source))
+            if( collector instanceof CacheableCollector )
+                collector.markComplete()
+            return result
+        }
+        catch ( StopSplitIterationException e ) {
+            log.trace 'Split iteration interrupted'
+            return null
+        }
     }
 
     /**
@@ -244,7 +259,7 @@ abstract class AbstractSplitter<T> implements SplitterStrategy {
      *
      * @param targetObject The actual object to be splitted
      * @param index the current split count
-     * @return Either {@link groovyx.gpars.dataflow.DataflowChannel} or a {@code List} which holds the splitted chunks
+     * @return Either {@link groovyx.gpars.dataflow.DataflowWriteChannel} or a {@code List} which holds the splitted chunks
      */
     abstract protected process( T targetObject )
 
@@ -443,7 +458,8 @@ abstract class AbstractSplitter<T> implements SplitterStrategy {
 
     /**
      * Given a {@link Path} return a new {@link InputStream} associated to it.
-     * When the file name ends with {@code .gz} the stream is filtered by a {@link GZIPInputStream}
+     * The {@code decompress} option controls gzip decompression if set. Otherwise, a
+     * {@link GZIPInputStream} is used when the file name ends with {@code .gz}.
      *
      * @param path An path for an existing file
      * @return The {@link InputStream} object for the given file
@@ -452,10 +468,8 @@ abstract class AbstractSplitter<T> implements SplitterStrategy {
 
         def result = Files.newInputStream(path)
 
-        if( decompress == null && path.name.endsWith('.gz') )
-            decompress = true
-
-        if( decompress ) {
+        final shouldDecompress = decompress != null ? decompress : path.name.endsWith('.gz')
+        if( shouldDecompress ) {
             log.debug "Creating gzip splitter for: $path"
             return new GZIPInputStream(result)
         }

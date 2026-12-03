@@ -138,6 +138,11 @@ class SubmitContainerTokenRequest {
     boolean mirror;
 
     /**
+     * Whenever attach a SOCI index to the container, to enable SOCI lazy loading
+     */
+    boolean soci;
+
+    /**
      * The request security scan mode
      */
     ScanMode scanMode;
@@ -157,5 +162,11 @@ class SubmitContainerTokenRequest {
      * The build template to use for container builds
      */
     String buildTemplate
+
+    /**
+     * The visibility of the records created by this request, either {@code public} or {@code private}.
+     * A null value is read by Wave as public.
+     */
+    String visibility
 
 }

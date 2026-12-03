@@ -21,6 +21,7 @@ import groovy.transform.CompileStatic
 import groovy.transform.PackageScope
 import groovy.util.logging.Slf4j
 import nextflow.Session
+import nextflow.executor.local.AgentExecutor
 import nextflow.executor.local.LocalExecutor
 import nextflow.script.BodyDef
 import nextflow.script.ProcessConfig
@@ -44,6 +45,7 @@ class ExecutorFactory {
     final static Map<String, Class<? extends Executor>> BUILT_IN_EXECUTORS = [
             'nope': NopeExecutor,
             'local': LocalExecutor,
+            'agent': AgentExecutor,
             'flux': FluxExecutor,
             'sge':  SgeExecutor,
             'oge':  SgeExecutor,
@@ -65,9 +67,9 @@ class ExecutorFactory {
 
     @PackageScope Map<String, Class<? extends Executor>> executorsMap
 
-    private Map<Class<? extends Executor>,? extends Executor> executors = new HashMap<>()
+    private Map<Class<? extends Executor>,Executor> executors = new HashMap<>()
 
-    @PackageScope Map<Class<? extends Executor>,? extends Executor> getExecutors() { executors }
+    @PackageScope Map<Class<? extends Executor>,Executor> getExecutors() { executors }
 
     ExecutorFactory() {
         init0(Collections.<Class<Executor>>emptyList())
@@ -202,6 +204,33 @@ class ExecutorFactory {
         return result
     }
 
+    /**
+     * Resolve (and cache) the {@link Executor} instance for the given executor name WITHOUT
+     * requiring a task body, so an executor CAPABILITY can be interrogated before the body exists.
+     *
+     * <p>An instance is unavoidable: {@link Executor#isContainerNative()} and
+     * {@link Executor#containerConfigEngine()} are instance methods and can depend on the session
+     * (e.g. {@link LocalExecutor#isContainerNative()} is true when Fusion is enabled), so the
+     * executor class alone is not enough. The instance is stored in the same per-class cache
+     * {@link #getExecutor} uses, hence the executor is created at most once per run.
+     *
+     * <p>Unlike {@link #getExecutor} this performs NO {@code SupportedScriptTypes} check and never
+     * falls back to the local executor: an unknown name raises instead of being silently downgraded.
+     * The instance is returned fully initialised ({@code init()} has run, so its task monitor is
+     * started) and is the SAME one {@link #getExecutor} later hands the task, so asking an executor
+     * about itself here commits the run to it. See {@link nextflow.script.AgentDef#buildAgentTask},
+     * which interrogates exactly the executor the agent task is about to run on.
+     */
+    Executor getExecutorByName(String executorName, Session session) {
+        final clazz = getExecutorClass(executorName)
+        def result = executors.get(clazz)
+        if( result )
+            return result
+        result = createExecutor(clazz, executorName ?: DEFAULT_EXECUTOR, session)
+        executors.put(clazz, result)
+        return result
+    }
+
     protected Executor createExecutor( Class<? extends Executor> clazz, String name, Session session) {
         def result = clazz.newInstance()
         result.session = session
@@ -216,13 +245,13 @@ class ExecutorFactory {
      *
      * @param taskConfig
      */
-    @CompileDynamic
     protected String getExecutorName(ProcessConfig taskConfig, Session session) {
         // create the processor object
-        def result = taskConfig.executor?.toString()
+        def result = taskConfig.getProperty('executor')?.toString()
 
-        if( !result && session.config.executor?.name instanceof String ) {
-            result = session.config.executor.name
+        final executor = session.config.executor
+        if( !result && executor instanceof Map && executor.name instanceof String ) {
+            result = executor.name
         }
 
         log.debug "<< taskConfig executor: $result"

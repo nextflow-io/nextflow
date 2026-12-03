@@ -20,7 +20,8 @@ import java.nio.file.Files
 
 import com.beust.jcommander.DynamicParameter
 import com.beust.jcommander.Parameter
-import nextflow.util.ProxyConfig
+import com.beust.jcommander.ParameterException
+import nextflow.BuildInfo
 import spock.lang.Specification
 import spock.lang.Unroll
 import spock.util.environment.RestoreSystemProperties
@@ -33,13 +34,6 @@ class LauncherTest extends Specification {
 
     @org.junit.Rule
     OutputCapture capture = new OutputCapture()
-
-    def cleanup() {
-        // setProxy() populates the static ProxyConfig registry; clear it so a leaked proxy
-        // does not route later tests (e.g. AssetManagerTest via RepositoryProvider) through a
-        // dead proxy, which hangs the suite until the CI job timeout
-        ProxyConfig.reset()
-    }
 
     def 'should return `version` option' () {
 
@@ -168,7 +162,6 @@ class LauncherTest extends Specification {
         given:
         def script = Files.createTempFile('file',null)
         def launcher = [:] as Launcher
-        launcher.allCommands = [ new CmdRun(), new CmdInfo() ]
 
         expect:
         launcher.normalizeArgs('a','-bb','-ccc','dddd') == ['a','-bb','-ccc','dddd']
@@ -294,6 +287,121 @@ class LauncherTest extends Specification {
         script?.delete()
     }
 
+    def 'should register only the requested command' () {
+        when:
+        def launcher = new Launcher().parseMainArgs(ARGS as String[])
+        then:
+        launcher.command?.name == COMMAND
+        launcher.allCommands*.name == REGISTERED
+
+        where:
+        ARGS                                                    | COMMAND   | REGISTERED
+        ['info']                                                | 'info'    | ['info']
+        ['-q', '-bg', 'info']                                   | 'info'    | ['info']
+        ['-C', 'x.config', '-c', 'y.config', 'info']            | 'info'    | ['info']
+        ['-log', 'x.log', '-trace', 'foo', '-debug', 'bar', 'info'] | 'info' | ['info']
+        ['-syslog', 'info']                                     | 'info'    | ['info']
+        ['-D', 'foo=bar', '-Dx=y', 'info']                      | 'info'    | ['info']
+        ['run', 'main.nf', '--foo', 'bar', '-profile', 'info']  | 'run'     | ['run']
+        ['plugins', 'install', 'nf-foo']                        | 'plugin'  | ['plugin']
+        ['li', 'list']                                          | 'lineage' | ['lineage']
+        ['console', '-foo']                                     | 'console' | ['console']
+        ['-version']                                            | null      | []
+        []                                                      | null      | []
+        ['-trace', 'run', 'run', 'main.nf']                     | 'run'     | ['run']
+    }
+
+    def 'should register all commands when the command guess is wrong' () {
+        when:
+        def launcher = new Launcher().parseMainArgs(ARGS as String[])
+        then:
+        launcher.command?.name == COMMAND
+        launcher.allCommands*.name.toSet() == Launcher.COMMANDS.keySet()
+
+        where:
+        ARGS                                | COMMAND
+        ['-log', 'info', 'run', 'main.nf']  | 'run'
+        ['-log', 'info', '-version']        | null
+        ['-c', 'lint', 'info']              | 'info'
+    }
+
+    def 'should register all commands when printing the help' () {
+        when:
+        def launcher = new Launcher().parseMainArgs(ARGS as String[])
+        launcher.checkForHelp()
+        then:
+        launcher.command instanceof CmdHelp
+        (launcher.command as CmdHelp).args == TARGET
+        launcher.allCommands*.name.toSet() == Launcher.COMMANDS.keySet()
+
+        where:
+        ARGS            | TARGET
+        []              | null
+        ['-h']          | null
+        ['run', '-h']   | ['run']
+        ['info', '-h']  | ['info']
+    }
+
+    def 'should find command when asking help for it' () {
+        when:
+        def launcher = new Launcher().parseMainArgs('help', 'run')
+        then:
+        launcher.command instanceof CmdHelp
+        launcher.findCommand('run') instanceof CmdRun
+        launcher.findCommand('lint') instanceof CmdLint
+        launcher.findCommand('foo') == null
+    }
+
+    def 'should report unknown commands and invalid options as when all commands are registered' () {
+        when:
+        new Launcher().parseMainArgs(ARGS as String[])
+        then:
+        def e = thrown(ParameterException)
+        e.message == eagerError(ARGS)
+
+        where:
+        ARGS << [
+            ['foo'],
+            ['-c', 'x.config', 'foo'],
+            ['info', '-foo'],
+            ['-foo', 'info'],
+            ['-foo'],
+            ['run', 'main.nf', '-c'],
+        ]
+    }
+
+    private static String eagerError(List<String> args) {
+        def launcher = new Launcher()
+        launcher.registerAll()
+        try {
+            launcher.jcommander.parse(launcher.normalizeArgs(args as String[]) as String[])
+            return null
+        }
+        catch( ParameterException e ) {
+            return e.message
+        }
+    }
+
+    def 'should create every command by name and alias' () {
+        when:
+        def launcher = new Launcher()
+        launcher.registerAll()
+        then:
+        launcher.allCommands*.name.toSet() == Launcher.COMMANDS.keySet()
+        launcher.allCommands.every { cmd -> Launcher.createCommand(cmd.name).class == cmd.class }
+        launcher.allCommands.every { cmd -> Launcher.aliases(cmd).every { alias -> Launcher.createCommand(alias).class == cmd.class } }
+        launcher.allCommands.collectMany { cmd -> Launcher.aliases(cmd) as List }.toSet() == Launcher.ALIASES.keySet()
+        launcher.jcommander.commands.keySet() == Launcher.COMMANDS.keySet()
+        and:
+        Launcher.createCommand('foo') == null
+    }
+
+    def 'should build the splash on demand' () {
+        expect:
+        Launcher.getVersion(true).contains('N E X T F L O W')
+        Launcher.getVersion(true).contains("version ${BuildInfo.version} build ${BuildInfo.buildNum}")
+    }
+
     def 'should validate isValue' () {
         expect:
         Launcher.isValue(STR) == EXPECTED
@@ -310,194 +418,6 @@ class LauncherTest extends Specification {
         '-x=y'              | false
     }
 
-
-    @RestoreSystemProperties
-    def 'should setup proxy properties'() {
-
-        when:
-        Launcher.setProxy('HTTP', [HTTP_PROXY: 'alpha.com:333'])
-        then:
-        System.getProperty('http.proxyHost') == 'alpha.com'
-        System.getProperty('http.proxyPort') == '333'
-
-        when:
-        Launcher.setProxy('http', [http_proxy: 'gamma.com:444'])
-        then:
-        System.getProperty('http.proxyHost') == 'gamma.com'
-        System.getProperty('http.proxyPort') == '444'
-
-        when:
-        Launcher.setProxy('HTTPS', [HTTPS_PROXY: 'beta.com:5466'])
-        then:
-        System.getProperty('https.proxyHost') == 'beta.com'
-        System.getProperty('https.proxyPort') == '5466'
-
-        when:
-        Launcher.setProxy('https', [https_proxy: 'zeta.com:6646'])
-        then:
-        System.getProperty('https.proxyHost') == 'zeta.com'
-        System.getProperty('https.proxyPort') == '6646'
-
-        when:
-        Launcher.setProxy('FTP', [FTP_PROXY: 'delta.com:7566'])
-        then:
-        System.getProperty('ftp.proxyHost') == 'delta.com'
-        System.getProperty('ftp.proxyPort') == '7566'
-
-        when:
-        Launcher.setProxy('ftp', [ftp_proxy: 'epsilon.com:6658'])
-        then:
-        System.getProperty('ftp.proxyHost') == 'epsilon.com'
-        System.getProperty('ftp.proxyPort') == '6658'
-    }
-
-    @RestoreSystemProperties
-    def 'should fall back to ALL_PROXY when no scheme-specific proxy is set'() {
-
-        when: 'only ALL_PROXY (lowercase) is set — used as fallback for https'
-        Launcher.setProxy('https', [all_proxy: 'https://all.com:9090'])
-        then:
-        System.getProperty('https.proxyHost') == 'all.com'
-        System.getProperty('https.proxyPort') == '9090'
-
-        when: 'scheme-specific proxy takes precedence over ALL_PROXY'
-        Launcher.setProxy('HTTP', [HTTP_PROXY: 'specific.com:111', ALL_PROXY: 'all.com:999'])
-        then:
-        System.getProperty('http.proxyHost') == 'specific.com'
-        System.getProperty('http.proxyPort') == '111'
-    }
-
-    @RestoreSystemProperties
-    def 'should clear jdk.http.auth.tunneling.disabledSchemes when the proxy has credentials'() {
-        given:
-        System.clearProperty('jdk.http.auth.tunneling.disabledSchemes')
-
-        when:
-        Launcher.setProxy('HTTPS', [HTTPS_PROXY: 'https://user:pass@proxy.com:8080'])
-
-        then: 'cleared so Basic proxy auth works over the HTTPS CONNECT tunnel'
-        System.getProperty('jdk.http.auth.tunneling.disabledSchemes') == ''
-    }
-
-    @RestoreSystemProperties
-    def 'should not touch disabledSchemes when the proxy has no credentials'() {
-        given:
-        System.clearProperty('jdk.http.auth.tunneling.disabledSchemes')
-
-        when:
-        Launcher.setProxy('HTTPS', [HTTPS_PROXY: 'proxy.com:8080'])
-
-        then:
-        System.getProperty('jdk.http.auth.tunneling.disabledSchemes') == null
-    }
-
-    @RestoreSystemProperties
-    def 'should never override a user-set disabledSchemes'() {
-        given:
-        System.setProperty('jdk.http.auth.tunneling.disabledSchemes', 'NTLM')
-
-        when:
-        Launcher.setProxy('HTTPS', [HTTPS_PROXY: 'https://user:pass@proxy.com:8080'])
-
-        then:
-        System.getProperty('jdk.http.auth.tunneling.disabledSchemes') == 'NTLM'
-    }
-
-    @RestoreSystemProperties
-    def 'should setup proxy properties and configure the network authenticator'() {
-
-        when:
-        Launcher.setProxy('HTTP', [HTTP_PROXY: 'http://alphauser:alphapass@alpha.com:333'])
-        PasswordAuthentication auth = Authenticator.requestPasswordAuthentication(
-            'alpha.com', null, 333, 'http', null, null, null, Authenticator.RequestorType.PROXY
-        )
-        then:
-        System.getProperty('http.proxyHost') == 'alpha.com'
-        System.getProperty('http.proxyPort') == '333'
-        and:
-        auth.getUserName() == 'alphauser'
-        auth.getPassword() == 'alphapass'.toCharArray()
-
-        when:
-        Launcher.setProxy('http', [http_proxy: 'http://gammauser:gammapass@gamma.com:444'])
-        auth = Authenticator.requestPasswordAuthentication(
-            'gamma.com', null, 444, 'http', null, null, null, Authenticator.RequestorType.PROXY
-        )
-        then:
-        System.getProperty('http.proxyHost') == 'gamma.com'
-        System.getProperty('http.proxyPort') == '444'
-        and:
-        auth.getUserName() == 'gammauser'
-        auth.getPassword() == 'gammapass'.toCharArray()
-
-        when:
-        Launcher.setProxy('HTTPS', [HTTPS_PROXY: 'https://betauser:betapass@beta.com:5466'])
-        auth = Authenticator.requestPasswordAuthentication(
-            'beta.com', null, 5466, 'HTTPS', null, null, null, Authenticator.RequestorType.PROXY
-        )
-        then:
-        System.getProperty('https.proxyHost') == 'beta.com'
-        System.getProperty('https.proxyPort') == '5466'
-        and:
-        auth.getUserName() == 'betauser'
-        auth.getPassword() == 'betapass'.toCharArray()
-
-        when:
-        Launcher.setProxy('https', [https_proxy: 'https://zetauser:zetapass@zeta.com:6646'])
-        auth = Authenticator.requestPasswordAuthentication(
-            'zeta.com', null, 6646, 'https', null, null, null, Authenticator.RequestorType.PROXY
-        )
-        then:
-        System.getProperty('https.proxyHost') == 'zeta.com'
-        System.getProperty('https.proxyPort') == '6646'
-        and:
-        auth.getUserName() == 'zetauser'
-        auth.getPassword() == 'zetapass'.toCharArray()
-
-        when:
-        Launcher.setProxy('FTP', [FTP_PROXY: 'ftp://deltauser:deltapass@delta.com:7566'])
-        auth = Authenticator.requestPasswordAuthentication(
-            'delta.com', null, 7566, 'ftp', null, null, null, Authenticator.RequestorType.PROXY
-        )
-        then:
-        System.getProperty('ftp.proxyHost') == 'delta.com'
-        System.getProperty('ftp.proxyPort') == '7566'
-        and:
-        auth.getUserName() == 'deltauser'
-        auth.getPassword() == 'deltapass'.toCharArray()
-
-        when:
-        Launcher.setProxy('ftp', [ftp_proxy: 'ftp://epsilonuser:epsilonpass@epsilon.com:6658'])
-        auth = Authenticator.requestPasswordAuthentication(
-            'epsilon.com', null, 6658, 'ftp', null, null, null, Authenticator.RequestorType.PROXY
-        )
-        then:
-        System.getProperty('ftp.proxyHost') == 'epsilon.com'
-        System.getProperty('ftp.proxyPort') == '6658'
-        and:
-        auth.getUserName() == 'epsilonuser'
-        auth.getPassword() == 'epsilonpass'.toCharArray()
-    }
-
-    @RestoreSystemProperties
-    def 'should set no proxy property' () {
-
-        given:
-        System.properties.remove('http.nonProxyHosts')
-
-        when:
-        Launcher.setNoProxy(ENV)
-        then:
-        System.getProperty('http.nonProxyHosts') == EXPECTED
-
-        where:
-        ENV                         | EXPECTED
-        [:]                         | null
-        [no_proxy: 'localhost' ]    | 'localhost'
-        [NO_PROXY: '127.0.0.1' ]    | '127.0.0.1'
-        [NO_PROXY:'localhost,127.0.0.1,.localdomain.com']  | 'localhost|127.0.0.1|.localdomain.com'
-
-    }
 
     @RestoreSystemProperties
     @Unroll

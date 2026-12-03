@@ -17,12 +17,15 @@
 package io.seqera.util
 
 import groovy.transform.CompileStatic
+import io.seqera.config.AdditionalRegionOpts
 import io.seqera.config.MachineRequirementOpts
 import io.seqera.config.SchedulingRequirementOpts
+import io.seqera.sched.api.schema.v1a1.AdditionalRegion
 import io.seqera.sched.api.schema.v1a1.DiskAllocation
 import io.seqera.sched.api.schema.v1a1.DiskRequirement
 import io.seqera.sched.api.schema.v1a1.EcsCapacityMode
 import io.seqera.sched.api.schema.v1a1.MachineRequirement
+import io.seqera.sched.api.schema.v1a1.NetworkSpec
 import io.seqera.sched.api.schema.v1a1.PriceModel as SchedPriceModel
 import io.seqera.sched.api.schema.v1a1.ProvisioningModel
 import io.seqera.sched.api.schema.v1a1.SchedulingRequirement
@@ -64,11 +67,13 @@ class SchemaMapperUtil {
             return null
         final diskReq = toDiskRequirement(opts.diskSize, opts)
         final capacityMode = toEcsCapacityMode(opts.capacityMode)
-        if (!opts.provisioning && !opts.maxSpotAttempts && !opts.machineTypes && !diskReq && !capacityMode)
+        final costRatio = toOnDemandCostRatio(opts)
+        if (!opts.provisioning && !opts.maxSpotAttempts && !opts.machineTypes && !diskReq && !capacityMode && costRatio == null)
             return null
         new MachineRequirement()
             .provisioning(toProvisioningModel(opts.provisioning))
             .maxSpotAttempts(opts.maxSpotAttempts)
+            .onDemandCostRatio(costRatio)
             .machineTypes(opts.machineTypes)
             .disk(diskReq)
             .capacityMode(capacityMode)
@@ -85,6 +90,30 @@ class SchemaMapperUtil {
             return null
         new SchedulingRequirement()
             .maxCpusPerUser(opts.maxCpusPerUser)
+    }
+
+    /**
+     * Maps the additional regions config to the AdditionalRegion API objects.
+     *
+     * @param opts the config options (can be null)
+     * @return the AdditionalRegion API objects, or null if opts is null. An empty list is kept, since the
+     *      scheduler takes it as an override of the compute environment's regions
+     */
+    static List<AdditionalRegion> toAdditionalRegions(List<AdditionalRegionOpts> opts) {
+        if (opts == null)
+            return null
+        return opts.collect { AdditionalRegionOpts it ->
+            new AdditionalRegion()
+                .region(it.region)
+                .network(it.hasNetwork() ? toNetworkSpec(it) : null)
+        }
+    }
+
+    private static NetworkSpec toNetworkSpec(AdditionalRegionOpts opts) {
+        new NetworkSpec()
+            .vpcId(opts.vpcId)
+            .subnetIds(opts.subnetIds)
+            .securityGroups(opts.securityGroups)
     }
 
     /**
@@ -117,17 +146,33 @@ class SchemaMapperUtil {
         final effectiveDiskSize = diskSize ?: opts?.diskSize
         final diskReq = toDiskRequirement(effectiveDiskSize, opts)
         final capacityMode = toEcsCapacityMode(opts?.capacityMode)
+        final costRatio = toOnDemandCostRatio(opts)
         // return null if no settings
-        if (!arch && !provisioning && !maxSpotAttempts && !machineTypes && !diskReq && !snapshotEnabled && !capacityMode)
+        if (!arch && !provisioning && !maxSpotAttempts && !machineTypes && !diskReq && !snapshotEnabled && !capacityMode && costRatio == null)
             return null
         new MachineRequirement()
             .arch(arch)
             .provisioning(toProvisioningModel(provisioning))
             .maxSpotAttempts(maxSpotAttempts)
+            .onDemandCostRatio(costRatio)
             .machineTypes(machineTypes)
             .disk(diskReq)
             .snapshotEnabled(snapshotEnabled ? Boolean.TRUE : null)
             .capacityMode(capacityMode)
+    }
+
+    /**
+     * Validates the spot to on-demand fallback cost ratio. Compared against null rather than by
+     * truthiness, because an explicit {@code 0} (no limit) is a real value that must be sent.
+     *
+     * @param opts the config options (can be null)
+     * @return the ratio, or null when not set
+     */
+    static Double toOnDemandCostRatio(MachineRequirementOpts opts) {
+        final ratio = opts?.onDemandCostRatio
+        if (ratio != null && ratio < 0)
+            throw new IllegalArgumentException("Invalid onDemandCostRatio value: ${ratio} -- the value must be zero or a positive number")
+        return ratio
     }
 
     /**
