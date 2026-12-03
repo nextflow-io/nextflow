@@ -68,6 +68,12 @@ class AssetManager implements Closeable {
      */
     private String project
 
+    /**
+     * The project on the Git host. It differs from {@link #project} when the local
+     * name is not the Git one, e.g. a registry pipeline cached under its registry name
+     */
+    private String remoteProject
+
     private String mainScript
 
     private RepositoryProvider provider
@@ -112,12 +118,12 @@ class AssetManager implements Closeable {
         build(pipelineName, config)
     }
 
-    AssetManager( String pipelineName, String revision, String mainScript = null, HubOptions hubOpts = null ) {
+    AssetManager( String pipelineName, String revision, String mainScript = null, HubOptions hubOpts = null, String localName = null ) {
         assert pipelineName
         // read the default config file (if available)
         def config = ProviderConfig.getDefault()
         // build the object
-        build(pipelineName, config, hubOpts, revision, mainScript)
+        build(pipelineName, config, hubOpts, revision, mainScript, localName)
     }
 
     /**
@@ -129,12 +135,15 @@ class AssetManager implements Closeable {
      * @return The {@link AssetManager} object itself
      */
     @PackageScope
-    AssetManager build( String pipelineName, Map config = null, HubOptions hubOpts = null, String revision = null, String mainScript = null ) {
+    AssetManager build( String pipelineName, Map config = null, HubOptions hubOpts = null, String revision = null, String mainScript = null, String localName = null ) {
 
         this.providerConfigs = ProviderConfig.createFromMap(config)
         this.httpClientOpts = RepositoryProvider.httpClientOpts(config)
 
         this.project = resolveName(pipelineName)
+        this.remoteProject = project
+        if( localName )
+            this.project = localName
         if( mainScript )
             this.mainScript = mainScript
 
@@ -143,6 +152,12 @@ class AssetManager implements Closeable {
 
         initRepository(revision)
         checkLegacyClone()
+        if( localName ) {
+            // without a URL nor a clone, the Git host is unknown
+            if( !hub && isNotInitialized() )
+                throw new AbortOperationException("Pipeline `$localName` is not downloaded -- use `nextflow pull` to download it")
+            checkRemoteProject(isUrl(pipelineName))
+        }
         this.hub = checkHubProvider(hubOpts)
         this.provider = createHubProvider(hub)
 
@@ -218,6 +233,7 @@ class AssetManager implements Closeable {
     @PackageScope
     AssetManager setProject(String name) {
         this.project = name
+        this.remoteProject = name
         if( !repository )
             initRepository(getRevision())
         repository.setProject(name)
@@ -271,6 +287,62 @@ class AssetManager implements Closeable {
             throw new AbortOperationException("A project with name: `$localPath` has already been downloaded from a different provider: `$configProvider`")
         }
 
+    }
+
+    /**
+     * Reconcile the Git project of a project cached under a local name (i.e. a registry
+     * pipeline) with the one of its local clone. Given as a URL, a clone of a different
+     * repository is an error. Given as a plain name (offline), the clone decides, including
+     * the Git provider, since the default hub ({@code NXF_HUB}) may be a registry.
+     *
+     * Plain Git runs are not checked: some providers (e.g. Bitbucket Server) use a
+     * different path in the clone URL than in the project URL.
+     *
+     * @param fromUrl Whether the Git project was given as a URL
+     */
+    private void checkRemoteProject(boolean fromUrl) {
+        final url = getClonedUrl()
+        if( !url )
+            return
+        final ProviderConfig config
+        try {
+            config = RepositoryFactory.getProviderConfig(providerConfigs, url)
+        }
+        catch( Exception e ) {
+            log.debug "Cannot find the Git provider of the local clone -- cause: ${e.message}"
+            return
+        }
+        if( !providerConfigs.contains(config) )
+            providerConfigs.add(config)
+        if( !hub )
+            this.hub = config.name
+        final cloned = config.resolveProjectName(url.path.stripStart('/'))
+        // Git hosts match names ignoring the case, and the clone URL uses the host's spelling
+        if( !cloned || cloned.equalsIgnoreCase(remoteProject) )
+            return
+        if( fromUrl )
+            throw new AbortOperationException("A project with name: `$project` has already been downloaded from a different repository: `$cloned` -- use `nextflow drop $project` to remove it")
+        log.info "Using `$project` cached from `$cloned`"
+        this.remoteProject = cloned
+    }
+
+    /** The `origin` remote URL of the local clone, or {@code null} */
+    private GitUrl getClonedUrl() {
+        final str = getOriginUrl()
+        if( !str )
+            return null
+        try {
+            final url = new GitUrl(str)
+            return url.protocol == 'file' ? null : url
+        }
+        catch( Exception e ) {
+            log.debug "Cannot parse Git remote URL: ${redactUrlPassword(str)} -- cause: ${e.message}"
+            return null
+        }
+    }
+
+    private static boolean isUrl(String name) {
+        return name.startsWith('http://') || name.startsWith('https://') || name.startsWith('file:/')
     }
 
     /**
@@ -373,8 +445,7 @@ class AssetManager implements Closeable {
     @PackageScope
     String resolveNameFromGitUrl( String repository ) {
 
-        final isUrl = repository.startsWith('http://') || repository.startsWith('https://') || repository.startsWith('file:/')
-        if( !isUrl )
+        if( !isUrl(repository) )
             return null
 
         if( repository.endsWith('.nf') )
@@ -427,7 +498,7 @@ class AssetManager implements Closeable {
             throw new AbortOperationException("Unknown repository configuration provider: $providerName")
 
         return RepositoryFactory
-            .newRepositoryProvider(config, project)
+            .newRepositoryProvider(config, remoteProject)
             .setHttpClientOpts(httpClientOpts ?: RepositoryProvider.httpClientOpts())
     }
 
@@ -980,15 +1051,15 @@ class AssetManager implements Closeable {
             return null
         }
 
-        final gitConfig = localGitConfig
-        if( !gitConfig?.exists() ) {
-            return null
-        }
-
-        final iniFile = new IniFile().load(gitConfig)
-        final url = iniFile.getString('remote "origin"', "url")
-        log.debug "Git config: $gitConfig; url: ${redactUrlPassword(url)}"
+        final url = getOriginUrl()
+        log.debug "Git config: $localGitConfig; url: ${redactUrlPassword(url)}"
         return url
+    }
+
+    /** The `origin` remote URL in the local Git config, or {@code null} */
+    private String getOriginUrl() {
+        final gitConfig = localGitConfig
+        return gitConfig?.exists() ? new IniFile().load(gitConfig).getString('remote "origin"', 'url') : null
     }
 
     protected String getGitConfigRemoteDomain() {
