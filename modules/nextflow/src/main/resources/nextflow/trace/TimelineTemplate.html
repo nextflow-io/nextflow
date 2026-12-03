@@ -186,7 +186,7 @@
 
         <% if (workflow) { %>
         <dt>Nextflow command</dt>
-        <dd><pre class="nfcommand"><code>${workflow.commandLine}</code></pre></dd>
+        <dd><pre class="nfcommand"><code>${StringEscapeUtils.escapeHtml4(workflow.commandLine)}</code></pre></dd>
         <% } %>
       </dl>
 

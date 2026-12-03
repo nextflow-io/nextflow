@@ -159,6 +159,8 @@ class TimelineObserver implements TraceObserverV2 {
                 workflow : getWorkflowMetadata(),
                 payload : renderData(),
                 SysHelper : SysHelper,
+                // used to HTML-escape free text such as the command line
+                StringEscapeUtils : StringEscapeUtils,
                 assets_css : [
                         readTemplate('assets/bootstrap.min.css')
                 ],
