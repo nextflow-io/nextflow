@@ -350,12 +350,6 @@ Directory where remote Singularity images are retrieved. It should be a director
 The `NXF_SINGULARITY_LIBRARYDIR` variable is not applied to Singularity native images built dynamically by [Wave](../wave.mdx#build-singularity-native-images). These on-the-fly images are passed to Singularity as `oras://` URIs, and Singularity manages its own image cache.
 :::
 
-##### `NXF_SINGULARITY_NEW_PID_NAMESPACE`
-
-When `true`, Nextflow runs Singularity containers in a new process ID (PID) namespace by adding the `--pid` option (default: `true`). Set to `false` to disable. Nextflow ignores this variable when [`singularity.ociMode`][config-singularity-ocimode] is enabled.
-
-Set this variable in the environment where you launch Nextflow. Nextflow applies it when it generates each task wrapper script (`.command.run`). Setting it on compute nodes has no effect. For Apptainer, use `NXF_APPTAINER_NEW_PID_NAMESPACE`.
-
 ##### `NXF_SPACK_CACHEDIR`
 
 Directory where Spack environments are stored. When using a computing cluster it must be a shared folder accessible from all compute nodes.
@@ -532,7 +526,6 @@ Forces the terminal width of ANSI-formatted log output. Overrides automatic term
 [agent-page]: ../agent
 [agent-provider]: ../agent#the-api-provider
 [cache-stores]: ../cache-and-resume#cache-stores
-[config-singularity-ocimode]: ./config/singularity#singularityocimode
 [process-conda]: ./process/directives/conda
 [process-publishdir]: ./process/directives/publish-dir
 [process-spack]: ./process/directives/spack
