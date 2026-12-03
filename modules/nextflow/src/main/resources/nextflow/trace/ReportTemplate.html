@@ -130,7 +130,7 @@
               <h4>Workflow execution completed unsuccessfully!</h4>
               <p>The exit status of the task that caused the workflow execution to fail was: <code>${workflow.exitStatus}</code>.</p>
               <p>The full error message was:</p>
-              <pre>${workflow.errorReport}</pre>
+              <pre>${StringEscapeUtils.escapeHtml4(workflow.errorReport)}</pre>
           </div>
       <% } %>
 
@@ -151,7 +151,7 @@
         </dl>
 
         <dt>Nextflow command</dt>
-        <dd><pre class="nfcommand"><code>${workflow.commandLine}</code></pre></dd>
+        <dd><pre class="nfcommand"><code>${StringEscapeUtils.escapeHtml4(workflow.commandLine)}</code></pre></dd>
       </dl>
 
       <dl class="row small">
