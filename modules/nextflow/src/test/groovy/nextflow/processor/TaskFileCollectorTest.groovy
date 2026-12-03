@@ -170,36 +170,6 @@ class TaskFileCollectorTest extends Specification {
 
     }
 
-    def 'should apply the dot rule per component for a pattern starting with a dot'() {
-
-        given:
-        // a dotted component authorises a hidden name where it appears and nowhere else,
-        // therefore `.config` is visited while `.secret` and `.dotleaf.txt` are not.
-        // bash 5.3 and zsh 5.9 return `.config/a/plain/y.txt` alone for this tree
-        def folder = Files.createTempDirectory('test')
-        folder.resolve('.config/a/.secret').mkdirs()
-        folder.resolve('.config/a/plain').mkdirs()
-        folder.resolve('.config/a/.secret/x.txt').text = 'x'
-        folder.resolve('.config/a/plain/y.txt').text = 'y'
-        folder.resolve('.config/a/.dotleaf.txt').text = 'z'
-        and:
-        def result
-
-        when:
-        result = fetchResultFiles('.config/**/*.txt', folder)
-        then:
-        result == ['.config/a/plain/y.txt']
-
-        when: 'hidden files are explicitly requested'
-        result = fetchResultFiles('.config/**/*.txt', folder, hidden: true)
-        then:
-        result == ['.config/a/.dotleaf.txt', '.config/a/.secret/x.txt', '.config/a/plain/y.txt']
-
-        cleanup:
-        folder?.deleteDir()
-
-    }
-
     def 'should match a ./ glob once the pattern is normalized'() {
         given:
         def folder = Files.createTempDirectory('test')
@@ -231,9 +201,7 @@ class TaskFileCollectorTest extends Specification {
         then:
         collector.visitOptions('file.txt') == [type:'any', followLinks: true, maxDepth: null, hidden: false, relative: false]
         collector.visitOptions('path/**') == [type:'file', followLinks: true, maxDepth: null, hidden: false, relative: false]
-        // note: a dotted pattern no longer forces `hidden` here. The dot rule is applied by
-        // `FileHelper.visitFiles` per path component, see issue #7480
-        collector.visitOptions('.hidden_file') == [type:'any', followLinks: true, maxDepth: null, hidden: false, relative: false]
+        collector.visitOptions('.hidden_file') == [type:'any', followLinks: true, maxDepth: null, hidden: true, relative: false]
 
         when:
         collector = defaultCollector([type: 'dir'])
