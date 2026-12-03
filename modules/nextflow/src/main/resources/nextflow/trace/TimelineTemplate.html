@@ -1,4 +1,4 @@
-<!doctype html>
+<!DOCTYPE html>
 <!--
   ~ Copyright 2013-2026, Seqera Labs
   ~
@@ -14,84 +14,234 @@
   ~ See the License for the specific language governing permissions and
   ~ limitations under the License.
   -->
-
-<html>
+<html lang="en">
 <head>
-<meta charset="utf-8">
-<meta http-equiv="X-UA-Compatible" content="IE=edge" />
-<link rel="icon" type="image/png" href="https://www.nextflow.io/img/favicon.png" />
-<style type="text/css">
-* {
-  font-family: 'Lato', 'Helvetica Neue', Arial, Helvetica, sans-serif;
-}
+  <meta charset="utf-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+  <meta name="description" content="Nextflow execution timeline<% if (workflow) { %> for run id [${workflow.runName}]<% } %>">
+  <link rel="icon" type="image/png" href="https://www.nextflow.io/img/favicon.png" />
 
-.axis path,
-.axis line {
-fill: none;
-  stroke: black;
-  shape-rendering: crispEdges;
-}
+  <title><% if (workflow) { %>[${workflow.runName}] <% } %>Nextflow Execution Timeline</title>
 
-.axis text {
-  font-size: 10px;
-}
+  <style type="text/css">
+  ${ assets_css.join("\n\n\n\n") }
 
-div#timeline g text {
-  font-size: 13px;
-}
-
-text.timeline-label {
-  font-size: 13px;
-}
-
-#timeline2 .axis {
-  transform: translate(0px,30px);
-  -ms-transform: translate(0px,30px); /* IE 9 */
-  -webkit-transform: translate(0px,30px); /* Safari and Chrome */
-  -o-transform: translate(0px,30px); /* Opera */
-  -moz-transform: translate(0px,30px); /* Firefox */
-}
-
-.coloredDiv {
-  height:20px; width:20px; float:left;
-}
-
-#footer {
-  padding-top: 3em; color: #bfbfbf; font-size: 13px;
-}
-
-#footer a:visited {
-  color: #bfbfbf;
-  text-decoration: underline;
-}
-</style>
+  /* Nextflow Timeline Custom CSS */
+  body {
+    padding-top: 56px;
+  }
+  .navbar-brand img {
+    width: 20px;
+    height: 20px;
+    margin: 0 10px 5px 0;
+  }
+  .jumbotron {
+    padding: 2.5rem 0 1.5rem;
+  }
+  pre {
+    margin-bottom: 0;
+  }
+  pre.nfcommand {
+    white-space: pre-wrap;
+    border: 1px solid #ccc;
+    padding: 10px 15px;
+    border-radius: 5px;
+    background-color: #F0F2F4;
+    font-size: 0.8rem;
+  }
+  .nf-stat {
+    font-size: 1.75rem;
+    font-weight: 300;
+    line-height: 1.2;
+  }
+  .nf-stat-label {
+    color: #6c757d;
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+  #timeline-legend .legend-item {
+    display: inline-flex;
+    align-items: center;
+    margin: 0 1.2rem 0.4rem 0;
+    font-size: 0.85rem;
+    white-space: nowrap;
+  }
+  #timeline-legend .legend-swatch {
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+    margin-right: 0.4rem;
+    border-radius: 3px;
+  }
+  #timeline {
+    overflow-x: auto;
+  }
+  #timeline svg {
+    display: block;
+  }
+  #timeline text {
+    font-size: 12px;
+    fill: #212529;
+  }
+  #timeline text.timeline-label {
+    font-size: 13px;
+    fill: #212529;
+  }
+  #timeline .axis path,
+  #timeline .axis line {
+    fill: none;
+    stroke: #ced4da;
+    shape-rendering: crispEdges;
+  }
+  #timeline .axis text {
+    font-size: 11px;
+    fill: #6c757d;
+  }
+  #timeline rect[class^="timelineSeries_"]:hover {
+    stroke: #343a40;
+    stroke-width: 1px;
+  }
+  #timeline-tooltip {
+    position: fixed;
+    z-index: 1070;
+    display: none;
+    max-width: 380px;
+    padding: 0.4rem 0.6rem;
+    color: #fff;
+    background-color: rgba(0, 0, 0, 0.85);
+    border-radius: 0.25rem;
+    font-size: 0.8rem;
+    line-height: 1.4;
+    pointer-events: none;
+  }
+  #timeline-tooltip .tt-title {
+    font-weight: bold;
+    margin-bottom: 0.2rem;
+  }
+  #timeline-tooltip .tt-key {
+    color: #adb5bd;
+  }
+  footer {
+    background-color: #ededed;
+    margin: 50px 0 0;
+    padding: 20px 0;
+    border-top: 1px solid #cccccc;
+    color: #999999;
+    font-size: 0.8rem;
+  }
+  footer a {
+    color: #999999;
+    text-decoration: underline;
+  }
+  </style>
 
 </head>
-
 <body>
-<div>
-  <h3>Processes execution timeline</h3>
-  <p>
-    Launch time: <span id='label_launch'> </span><br>
-    Elapsed time: <span id='label_elapsed'> </span><br>
-    Legend: job wall time / memory usage (RAM) <span id='label_legend'> </span>
-  </p>
-  <div id="timeline"></div>
-</div>
+  <nav class="navbar navbar-dark fixed-top bg-dark">
+    <a class="navbar-brand" href="#">
+      <img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABQAAAAUCAMAAAC6V+0/AAAABGdBTUEAALGPC/xhBQAAACBjSFJNAAB6JgAAgIQAAPoAAACA6AAAdTAAAOpgAAA6mAAAF3CculE8AAAB7FBMVEUNwJ0AAAAPv54Nv50MwJ0Nv5wFvpQMwJwMv5wNvp4Mv50Ov50Mx6QMv5sNv50Nv50Nv50Nv50Nv50Nv50Nv50Nv50Nv50Nv50NwJ0NwJ0NwJ0NwJ0NwJ0NwJ0NwJ0NwJ0Nv50NwJ4NwJ0NwJ0Nv50Nv50Nv50Nv50Nv50NwJ0NwJ0Nv50Nv50Nv50Nv50Nv5wNv5wNv5wNv50Nv50Nv50NwJ0Mv5wNv5wNv50Nv50Mv5sNv5wNv5wNwJ0Mv50Ov50Nv50Nv5wNv5wNv5wMv5wNv50Nv50Nv50Nv5wMv5wNv50Nv50Nv50Nv50Nv50Nv50Nv50Nv50Nv50Nv50Nv50Nv50Nv50NwJ0NwJ0Nv50Nv50Nv50Nv50Nv50Nv50Nv50NwJ0NwJ0Nv50Nv50Nv50Nv50Nv50Nv50Nv50Nv50Nv50Nv50Nv50Mvp0NwJ0NwJ0Nv50Nv50Nv50Nv50Nv5wMv50Nv50Nv50Nv50NwJ0NwJ0NwJ0Mv5wMv5wNv5wNv5wNv50Nv50Nv50Nv50Nv50NwJ0Nv5wNv5wNv5wNwJ0Nv50Nv50Nv5wNv5wMvpwOv50Nv50Nv5wMv5wMv5wMv5wNv5wNv5wNv5wNv50Nv5wMv5wMv5wNv50Nv50Nv50Nv50Nv50NwJ0Nv53///+WIoI3AAAAoXRSTlMAAAAAAAAAAAAAAAAAAOrNjzwHCUSX0t/rmCYvpO/y0kEBUNzD5P7cOkrm/OG3DCd548IYI9HbbiIKAT7X/nQBisoyTfATIOY8BqT1P1MBW/1rgfdGJZSbnU5XlYgZHoCHiUdQjYL7cn4DmfhSAUHq1N04MoCMxCsGHWnazR8m1dVjGgW2++VGUPrYq91PAQJY4vGoMQE3r/OiTAsNUafg6wFDNJsAAAABYktHRKPH2u8aAAAACXBIWXMAAAsTAAALEwEAmpwYAAAAB3RJTUUH5woMCBkCvO6/DwAAAUhJREFUGNNN0VVTQzEQBeCENDRQoMXdpbgVd/fi7pTi7u7u7rr8UjZzGSAPyck3k9lNQuy0OnsHQpVhwRydnF1cCQC4uXuouDRi6enlDeAjEcDXj6AS/4BAufMhQcEhuOpDCWfqsHCMEZFRJDomNg5jvIGxhEQMSckpqYTytPQMgMwsdXYOWm4eERTrclV+AYC2sEgPUFwiGJVIRWkZQHmFMQJAVynbkMhJVTV81dQC1NUz+oOUNTQ2Nbe0Ore1d/zDzq7uHlOvztz3h1bWxn6AgUE8bvpFNjQMMFI/ioXMY0JBjWp8AmDSUDQFEDzNhETCZ7TY9ay6cg6X+QWBtLi0vIKb1TXB1zcwbG5t75DdlT2M+wdEcHJoh/Ho+ER5utOzc7wJu7i8Up4Op+ubWxtZlPK7+4dHiXVTT88vwlb5Dg1/fXv/+PwGXMpvnWFgSmMAAAAldEVYdGRhdGU6Y3JlYXRlADIwMjMtMTAtMTFUMTU6NDc6MzQrMDA6MDDRqLNIAAAAJXRFWHRkYXRlOm1vZGlmeQAyMDIzLTA5LTA1VDIyOjAzOjAyKzAwOjAwHTnoCQAAAABJRU5ErkJggg==">
+      Nextflow Timeline
+    </a>
+    <% if (workflow) { %>
+    <span class="navbar-text">
+      [${workflow.runName}]
+    </span>
+    <% } %>
+  </nav>
 
-<div id='footer'>
-  Created with Nextflow -- <a href='http://www.nextflow.io' target='_blank'>http://nextflow.io</a>
-</div>
+  <div class="jumbotron mb-0">
+    <div class="container">
 
-<script type="text/javascript" charset="utf-8">
+      <h1 class="display-4">Nextflow execution timeline</h1>
+      <% if (workflow) { %>
+      <h2 class="text-muted mb-4"><samp>[${workflow.runName}]</samp> ${workflow.resume ? '<em>(resumed run)</em>' : ''}</h2>
+
+      <% if ( workflow.success && workflow.stats?.ignoredCount ){ %>
+          <div class="alert alert-warning mb-4">
+              Workflow execution completed successfully. One or more tasks reported an error condition.
+          </div>
+      <% } else if ( workflow.success ) { %>
+          <div class="alert alert-success mb-4">
+              Workflow execution completed successfully!
+          </div>
+      <% } else { %>
+          <div class="alert alert-danger mb-4">
+              Workflow execution completed unsuccessfully! The exit status of the task that caused the workflow execution to fail was: <code>${workflow.exitStatus}</code>.
+          </div>
+      <% } %>
+      <% } %>
+
+      <dl>
+        <dt>Run times</dt>
+        <dd>
+          <% if (workflow) { %>
+          <span id="workflow_start">${SysHelper.fmtDate(workflow.start)}</span> - <span id="workflow_complete">${SysHelper.fmtDate(workflow.complete)}</span>
+          (duration: <strong>${workflow.duration}</strong>)
+          <% } else { %>
+          Launched <span id="label_launch"></span> (elapsed: <strong id="label_elapsed"></strong>)
+          <% } %>
+        </dd>
+
+        <% if (workflow) { %>
+        <dt>Nextflow command</dt>
+        <dd><pre class="nfcommand"><code>${workflow.commandLine}</code></pre></dd>
+        <% } %>
+      </dl>
+
+      <div class="row text-center mt-4">
+        <div class="col-6 col-md-3 mb-3">
+          <div class="nf-stat" id="stat_tasks">-</div>
+          <div class="nf-stat-label">Tasks</div>
+        </div>
+        <div class="col-6 col-md-3 mb-3">
+          <div class="nf-stat" id="stat_processes">-</div>
+          <div class="nf-stat-label">Processes</div>
+        </div>
+        <div class="col-6 col-md-3 mb-3">
+          <div class="nf-stat" id="stat_cached">-</div>
+          <div class="nf-stat-label">Cached</div>
+        </div>
+        <div class="col-6 col-md-3 mb-3">
+          <div class="nf-stat" id="stat_elapsed">-</div>
+          <div class="nf-stat-label">Elapsed</div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <div class="container-fluid px-4">
+    <h2 id="timeline-title" style="padding-top: 40px;">Process execution timeline</h2>
+    <p>Each row is a task. The grey segment is the time between task submission and start,
+      the coloured segment is the task run time (coloured by process, darker grey when cached), labelled with
+      wall time / peak memory usage (RSS). Hover over a bar for details.</p>
+
+    <div id="timeline-legend" class="mb-2"></div>
+
+    <div class="card">
+      <div class="card-body px-2 py-3">
+        <div id="timeline"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="timeline-tooltip"></div>
+
+  <footer>
+    <div class="container-fluid px-4">
+      Generated by <a href="https://www.nextflow.io" target="_blank">Nextflow</a><% if (workflow?.nextflow?.version) { %>, version ${workflow.nextflow.version}<% } %>
+    </div>
+  </footer>
+
+  <script type="text/javascript" charset="utf-8">
   ${ assets_js.join("\n\n\n\n") }
 
   // Nextflow report data
   window.data = $payload;
 
-  var prot = (("https:" == document.location.protocol) ? "https://" : "http://");
-  document.write(unescape("%3Clink href='" + prot + "fonts.googleapis.com/css?family=Lato' rel='stylesheet' type='text/css' %3E%3C/link%3E"));
-</script>
+  </script>
 
 </body>
 </html>

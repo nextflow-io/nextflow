@@ -26,9 +26,11 @@ import groovy.util.logging.Slf4j
 import nextflow.Session
 import nextflow.exception.AbortOperationException
 import nextflow.processor.TaskId
+import nextflow.script.WorkflowMetadata
 import nextflow.trace.config.TimelineConfig
 import nextflow.trace.event.TaskEvent
 import nextflow.util.Duration
+import nextflow.util.SysHelper
 import nextflow.util.TestOnly
 import org.apache.commons.lang3.StringEscapeUtils
 /**
@@ -60,6 +62,11 @@ class TimelineObserver implements TraceObserverV2 {
 
     private boolean overwrite
 
+    /**
+     * Holds workflow session
+     */
+    private Session session
+
     TimelineObserver(TimelineConfig config, Path reportFile) {
         this.reportFile = reportFile
         this.overwrite = config.overwrite
@@ -74,6 +81,7 @@ class TimelineObserver implements TraceObserverV2 {
      */
     @Override
     void onFlowCreate(Session session) {
+        this.session = session
         beginMillis = startMillis = System.currentTimeMillis()
         if( Files.exists(reportFile) && !overwrite )
             throw new AbortOperationException("Timeline file already exists: ${reportFile.toUriString()} -- enable the 'timeline.overwrite' option in your config file to overwrite existing files")
@@ -138,10 +146,22 @@ class TimelineObserver implements TraceObserverV2 {
         beginMillis = Math.min( beginMillis, event.trace.get('submit') as long )
     }
 
+    /**
+     * @return The {@link WorkflowMetadata} object associated to this execution or {@code null} when not available
+     */
+    protected WorkflowMetadata getWorkflowMetadata() {
+        session?.getWorkflowMetadata()
+    }
+
     protected void renderHtml() {
         // render HTML timeline template
         final tpl_fields = [
+                workflow : getWorkflowMetadata(),
                 payload : renderData(),
+                SysHelper : SysHelper,
+                assets_css : [
+                        readTemplate('assets/bootstrap.min.css')
+                ],
                 assets_js : [
                         readTemplate('assets/jquery-3.2.1.min.js'),
                         readTemplate('assets/d3.v3.min.js'),
@@ -195,6 +215,7 @@ class TimelineObserver implements TraceObserverV2 {
 
         template << indent << indent << '{'
         template << "\"label\": \"${StringEscapeUtils.escapeEcmaScript(name)}\", "
+        template << "\"process\": \"${StringEscapeUtils.escapeEcmaScript(process ?: '')}\", "
         template << "\"cached\": ${record.cached}, "
         template << "\"index\": $index, "
         template << "\"times\": ["
