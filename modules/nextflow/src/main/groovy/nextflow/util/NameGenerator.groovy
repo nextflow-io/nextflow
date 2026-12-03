@@ -20,22 +20,20 @@ import groovy.transform.CompileStatic
 import groovy.transform.PackageScope
 
 /**
- * Generate a random mnemonic run name, e.g. {@code agitated_darwin}.
+ * Generate a random mnemonic run name, e.g. {@code irreverent_einstein}.
  *
  * <p>Guidelines for adding names to {@link #NAMES}:
  * <ul>
  *   <li>The person must be known primarily for creative or intellectual work: science,
  *       mathematics, engineering, medicine, computing, invention, or the arts. People known
- *       primarily for business, politics, or activism do not qualify. Well-known fictional
- *       scientists and inventors are also welcome.
+ *       primarily for business, politics, or activism do not qualify.
  *   <li>The person must be publicly notable: their contributions should be documented
- *       in a reliable public source, such as an English Wikipedia article. Personal tributes
- *       and community in-jokes do not qualify.
+ *       in a reliable public source, such as an English Wikipedia article.
  *   <li>Each person appears once. Use their lowercase surname (or the name they are best
  *       known by) with ASCII letters only, and keep the list in alphabetical order.
  *   <li>Precede each entry with a one-line comment: the person's full name, a short
  *       factual summary of their contribution, and a link to a source. Use the past tense for
- *       people who have died, and avoid jokes and unsourced superlatives.
+ *       people who have died, and avoid unsourced superlatives.
  *   <li>Additions that broaden the list's representation of regions, eras, and
  *       fields (especially the life sciences) are encouraged.
  * </ul>
