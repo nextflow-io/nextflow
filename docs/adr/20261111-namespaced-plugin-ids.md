@@ -255,6 +255,8 @@ Nextflow skips the registry call for pinned plugins already in the store. When a
 - Two registries moved `nf-foo` to different namespaces, `org1` and `org2`. The first registry in the list sets the namespace of the plain name: `nf-foo` becomes `org1/nf-foo`. Nextflow logs a warning once. The other plugin is used only when it is requested by its full ID, `org2/nf-foo`. The releases of the two plugins never mix: each registry puts its plain releases under its own `canonicalId`.
 - Two registries have plain `nf-foo` for different plugins, and neither moved it. Nextflow mixes their releases, as before this change. Namespaces are how authors avoid this.
 
+Nextflow trusts every registry in the list equally. Each registry checks namespace ownership only for its own plugins, and cannot stop another registry from serving the same ID. `NXF_PLUGINS_ALLOWED` checks the IDs after Nextflow maps plain names to namespaced IDs. For example, `nf-foo` in the list also allows `myorg/nf-foo` when a registry reports that move. The allow-list does not protect against a malicious registry, so use only trusted registries.
+
 **Core plugins.** The hardcoded IDs change to `nextflow-io/...` in the same Nextflow release as the namespace support. Core zips start writing `Plugin-Namespace` only from that release. See the worked example below.
 
 **Dev mode.** `DevPluginManager` uses `NamespaceDescriptorFinder`, but reads the MANIFEST of a local plugin from its build folders. Local and downloaded plugins get the same ID as in a release.
