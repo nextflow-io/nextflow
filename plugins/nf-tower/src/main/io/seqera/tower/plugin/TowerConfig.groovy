@@ -58,7 +58,10 @@ class TowerConfig implements ConfigScope {
 
         Valid names: `projectName`, `userName`, `runName`, `sessionId`, `resume`,
         `revision`, `commitId`, `repository`, `manifestName`, `runtimeVersion`,
-        `workflowId`, `workspaceId`, `computeEnvId`.
+        `workflowId`, `workspaceId`, `computeEnvId`, `process`, `tag`, `hash`.
+
+        The `process`, `tag` and `hash` labels are resolved per task. They are not applied
+        on Azure Batch, where the labels are attached to the pool rather than the task.
 
         The labels declared with the `resourceLabels` process directive take precedence
         on key collision.

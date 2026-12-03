@@ -82,6 +82,11 @@ Available names and their label keys:
 | `workflowId`     | `seqera.io/platform/workflowId`   |
 | `workspaceId`    | `seqera.io/platform/workspaceId`  |
 | `computeEnvId`   | `seqera.io/platform/computeEnvId` |
+| `process`        | `nextflow.io/process`             |
+| `tag`            | `nextflow.io/tag`                 |
+| `hash`           | `nextflow.io/hash`                |
+
+The `process`, `tag`, and `hash` labels are resolved for each task, from the fully qualified process name, the [tag](./tag) directive, and the task hash. A job array carries only the `process` label, since it groups several tasks. Azure Batch does not apply these labels, since it attaches labels to the pool rather than the task.
 
 Nextflow omits any label whose metadata value is not available. The `seqera.io/platform/*` labels are attached only when workflow monitoring with Seqera Platform is enabled.
 

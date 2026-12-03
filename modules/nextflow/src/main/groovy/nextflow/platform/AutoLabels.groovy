@@ -41,7 +41,22 @@ class AutoLabels {
     static final Set<String> VALID_NAMES = Collections.unmodifiableSet(new LinkedHashSet<>([
         'projectName', 'userName', 'runName', 'sessionId', 'resume',
         'revision', 'commitId', 'repository', 'manifestName',
-        'runtimeVersion', 'workflowId', 'workspaceId', 'computeEnvId'
+        'runtimeVersion', 'workflowId', 'workspaceId', 'computeEnvId',
+        'process', 'tag', 'hash'
+    ]))
+
+    /**
+     * The short names resolved per task rather than per run -- see {@link #taskLabelsFor}
+     */
+    static final Set<String> TASK_NAMES = Collections.unmodifiableSet(new LinkedHashSet<>([
+        'process', 'tag', 'hash'
+    ]))
+
+    /**
+     * The label keys derived from {@link #TASK_NAMES}
+     */
+    static final Set<String> TASK_LABEL_KEYS = Collections.unmodifiableSet(new LinkedHashSet<>([
+        'nextflow.io/process', 'nextflow.io/tag', 'nextflow.io/hash'
     ]))
 
     /**
@@ -116,6 +131,28 @@ class AutoLabels {
         if( include.contains('computeEnvId') && workflow.platform?.computeEnv?.id )
             entries.put('seqera.io/platform/computeEnvId', workflow.platform.computeEnv.id)
         return Collections.unmodifiableMap(entries)
+    }
+
+    /**
+     * Map the task metadata to the corresponding resource labels.
+     *
+     * @param process The fully qualified process name
+     * @param tag The resolved task tag, if any
+     * @param hash The task hash, available only once the task is submitted
+     * @param include The set of short names to be included, as returned by {@link #parse}
+     * @return The labels map, holding only the entries whose value is available
+     */
+    static Map<String,String> taskLabelsFor(String process, String tag, String hash, Set<String> include) {
+        if( !include )
+            return Collections.<String,String>emptyMap()
+        final entries = new LinkedHashMap<String,String>(4)
+        if( include.contains('process') && process )
+            entries.put('nextflow.io/process', process)
+        if( include.contains('tag') && tag )
+            entries.put('nextflow.io/tag', tag)
+        if( include.contains('hash') && hash )
+            entries.put('nextflow.io/hash', hash)
+        return entries
     }
 
 }
