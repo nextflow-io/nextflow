@@ -613,6 +613,9 @@ class NameGenerator {
             // Angelo Moriondo was an Italian inventor usually credited for patenting the earliest known espresso machine. https://en.wikipedia.org/wiki/Angelo_Moriondo
             "moriondo",
 
+            // Erasto B. Mpemba - Tanzanian scientist and game warden who rediscovered the Mpemba effect, in which hot water freezes faster than cold water. https://en.wikipedia.org/wiki/Erasto_B._Mpemba
+            "mpemba",
+
             // John von Neumann (Hungarian: Neumann János Lajos) was a Hungarian-American mathematician, physicist, computer scientist, engineer and polymath. The Von Neumann architecture, his namesake, is still used to this day in computer design. He also designed the policy of "mutually assured destruction" during the Cold War. https://en.wikipedia.org/wiki/John_von_Neumann
             "neumann",
 
