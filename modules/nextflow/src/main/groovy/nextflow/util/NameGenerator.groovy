@@ -20,7 +20,25 @@ import groovy.transform.CompileStatic
 import groovy.transform.PackageScope
 
 /**
- * Generate a random mnemonic name
+ * Generate a random mnemonic run name, e.g. {@code agitated_darwin}.
+ *
+ * <p>Guidelines for adding names to {@link #NAMES}:
+ * <ul>
+ *   <li>The person must be known primarily for creative or intellectual work: science,
+ *       mathematics, engineering, medicine, computing, invention, or the arts. People known
+ *       primarily for business, politics, or activism do not qualify. Well-known fictional
+ *       scientists and inventors are also welcome.
+ *   <li>The person must be publicly notable: their contributions should be documented
+ *       in a reliable public source, such as an English Wikipedia article. Personal tributes
+ *       and community in-jokes do not qualify.
+ *   <li>Each person appears once. Use their lowercase surname (or the name they are best
+ *       known by) with ASCII letters only, and keep the list in alphabetical order.
+ *   <li>Precede each entry with a one-line comment: the person's full name, a short
+ *       factual summary of their contribution, and a link to a source. Use the past tense for
+ *       people who have died, and avoid jokes and unsourced superlatives.
+ *   <li>Additions that broaden the list's representation of regions, eras, and
+ *       fields (especially the life sciences) are encouraged.
+ * </ul>
  *
  * @author Paolo Di Tommaso <paolo.ditommaso@gmail.com>
  */
@@ -282,13 +300,13 @@ class NameGenerator {
             // Pierre Curie was a pioneer in crystallography, magnetism, piezoelectricity and radioactivity. https://en.wikipedia.org/wiki/Pierre_Curie
             "curie",
 
-            // Haskell Brook Curry was an American mathematician and logician. Three programming languages - Haskell, Brook, and Curry - are named after him, as well as the concept of currying in functional programming. https://en.wikipedia.org/wiki/Haskell_Curry
-            "curry",
-
             // This entry reflects a husband and wife team who worked together:
             // Joan Curran was a Welsh scientist who developed radar and invented chaff, a radar countermeasure. https://en.wikipedia.org/wiki/Joan_Curran
             // Samuel Curran was an Irish physicist who worked alongside his wife during WWII and invented the proximity fuse. https://en.wikipedia.org/wiki/Samuel_Curran
             "curran",
+
+            // Haskell Brook Curry was an American mathematician and logician. Three programming languages - Haskell, Brook, and Curry - are named after him, as well as the concept of currying in functional programming. https://en.wikipedia.org/wiki/Haskell_Curry
+            "curry",
 
             // Georges Cuvier - French naturalist and zoologist, was instrumental in establishing the fields of comparative anatomy and paleontology through his work in comparing living animals with fossils. https://en.wikipedia.org/wiki/Georges_Cuvier
             "cuvier",
@@ -595,17 +613,17 @@ class NameGenerator {
             // Rita Levi-Montalcini - Won Nobel Prize in Physiology or Medicine jointly with colleague Stanley Cohen for the discovery of nerve growth factor (https://en.wikipedia.org/wiki/Rita_Levi-Montalcini)
             "montalcini",
 
-            // Samuel Morse - contributed to the invention of a single-wire telegraph system based on European telegraphs and was a co-developer of the Morse code. https://en.wikipedia.org/wiki/Samuel_Morse
-            "morse",
-
-            // Ian Murdock - founder of the Debian project. https://en.wikipedia.org/wiki/Ian_Murdock
-            "murdock",
-
             // Angelo Moriondo was an Italian inventor usually credited for patenting the earliest known espresso machine. https://en.wikipedia.org/wiki/Angelo_Moriondo
             "moriondo",
 
+            // Samuel Morse - contributed to the invention of a single-wire telegraph system based on European telegraphs and was a co-developer of the Morse code. https://en.wikipedia.org/wiki/Samuel_Morse
+            "morse",
+
             // Erasto B. Mpemba - Tanzanian scientist and game warden who rediscovered the Mpemba effect, in which hot water freezes faster than cold water. https://en.wikipedia.org/wiki/Erasto_B._Mpemba
             "mpemba",
+
+            // Ian Murdock - founder of the Debian project. https://en.wikipedia.org/wiki/Ian_Murdock
+            "murdock",
 
             // John von Neumann (Hungarian: Neumann János Lajos) was a Hungarian-American mathematician, physicist, computer scientist, engineer and polymath. The Von Neumann architecture, his namesake, is still used to this day in computer design. He also designed the policy of "mutually assured destruction" during the Cold War. https://en.wikipedia.org/wiki/John_von_Neumann
             "neumann",
