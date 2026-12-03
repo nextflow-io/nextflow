@@ -203,7 +203,7 @@ class WaveConfigTest extends Specification {
         given:
         def config = new WaveConfig([enabled: true])
         expect:
-        config.toString() == 'WaveConfig(build:WaveBuildConfig(repository:null, cacheRepository:null, template:null, conda:WaveBuildCondaConfig(mambaImage:null, baseImage:null, basePackages:null, commands:null), compression:WaveBuildCompressionConfig(mode:null, level:null, force:null), maxDuration:40m), enabled:true, endpoint:https://wave.seqera.io, freeze:false, httpClient:HttpOpts(), mirror:false, retryPolicy:RetryOpts(delay:450ms, maxDelay:15s, maxAttempts:10, jitter:0.25, multiplier:2.0, delayAsDuration:PT0.45S, maxDelayAsDuration:PT15S), scan:WaveScanConfig(allowedLevels:null, mode:null), soci:false, prefetchDepth:0, strategy:[container, dockerfile, conda], bundleProjectResources:null, containerConfigUrl:[], preserveFileTimestamp:null, tokensCacheMaxDuration:30m)'
+        config.toString() == 'WaveConfig(build:WaveBuildConfig(repository:null, cacheRepository:null, template:null, conda:WaveBuildCondaConfig(mambaImage:null, baseImage:null, basePackages:null, commands:null), compression:WaveBuildCompressionConfig(mode:null, level:null, force:null), maxDuration:40m), enabled:true, endpoint:https://wave.seqera.io, freeze:false, httpClient:HttpOpts(), mirror:false, retryPolicy:RetryOpts(delay:450ms, maxDelay:15s, maxAttempts:10, jitter:0.25, multiplier:2.0, delayAsDuration:PT0.45S, maxDelayAsDuration:PT15S), scan:WaveScanConfig(allowedLevels:null, mode:null), soci:false, prefetchDepth:0, strategy:[container, dockerfile, conda], visibility:null, bundleProjectResources:null, containerConfigUrl:[], preserveFileTimestamp:null, tokensCacheMaxDuration:30m)'
     }
 
     def 'should not allow invalid setting' () {
@@ -230,6 +230,18 @@ class WaveConfigTest extends Specification {
         then:
         e = thrown(IllegalArgumentException)
         e.message == "Config setting 'wave.build.cacheRepository' should not include any protocol prefix - offending value: 'http://foo.com'"
+
+        when: 'Wave compares the value as sent, so the wrong case is refused rather than folded'
+        new WaveConfig(visibility: 'PRIVATE')
+        then:
+        e = thrown(IllegalArgumentException)
+        e.message == "Invalid value for 'wave.visibility' configuration attribute - offending value: PRIVATE"
+
+        when:
+        new WaveConfig(visibility: 'secret')
+        then:
+        e = thrown(IllegalArgumentException)
+        e.message == "Invalid value for 'wave.visibility' configuration attribute - offending value: secret"
     }
 
     def 'should set preserve timestamp' () {
@@ -267,6 +279,18 @@ class WaveConfigTest extends Specification {
         !new WaveConfig([:]).sociMode()
         and:
         new WaveConfig([soci:true]).sociMode()
+    }
+
+    @Unroll
+    def 'should validate visibility' () {
+        expect:
+        new WaveConfig(visibility: VALUE).visibility() == EXPECTED
+
+        where:
+        VALUE       | EXPECTED
+        null        | null
+        'public'    | 'public'
+        'private'   | 'private'
     }
 
     @Unroll
