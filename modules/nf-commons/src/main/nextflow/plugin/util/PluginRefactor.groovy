@@ -29,7 +29,7 @@ import nextflow.extension.FilesEx
 class PluginRefactor {
 
     // same rule as the `namespace` setting of the Gradle plugin
-    private static final Pattern NAMESPACE = ~/^[a-z0-9]([a-z0-9-]{1,62}[a-z0-9])?$/
+    private static final Pattern NAMESPACE = ~/^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$/
 
     private static final Pattern PROVIDER_LINE = ~/(?m)^([ \t]*)provider = /
 
@@ -80,7 +80,7 @@ class PluginRefactor {
         final parts = name.split('/', -1)
         if( parts.size() > 1 ) {
             if( parts.size() != 2 || !NAMESPACE.matcher(parts[0]).matches() )
-                throw new AbortOperationException("Invalid plugin name: '$name'. Use <namespace>/<name>, for example 'myorg/nf-foo'. The namespace has lowercase letters, digits and dashes, is 1 or 3 to 64 characters long, and does not start or end with a dash.")
+                throw new AbortOperationException("Invalid plugin name: '$name'. Use <namespace>/<name>, for example 'myorg/nf-foo'. The namespace must have 3 to 64 characters (lowercase letters, digits and dashes) and cannot start or end with a dash.")
             this.namespace = parts[0]
         }
         this.pluginName = normalizeToKebabCase(parts[-1])

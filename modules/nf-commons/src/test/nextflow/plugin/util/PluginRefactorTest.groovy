@@ -94,6 +94,7 @@ class PluginRefactorTest extends Specification {
         refactor.pluginName == 'nf-foo'
         and:
         new PluginRefactor().withPluginName('nf-foo').namespace == null
+        new PluginRefactor().withPluginName('abc/nf-foo').namespace == 'abc'
     }
 
     def "should reject an invalid namespace"() {
@@ -103,7 +104,7 @@ class PluginRefactorTest extends Specification {
         thrown(AbortOperationException)
 
         where:
-        NAME << ['/nf-foo', 'MyOrg/nf-foo', 'my_org/nf-foo', 'ab/nf-foo', '-org/nf-foo', 'myorg/nf/foo']
+        NAME << ['/nf-foo', 'MyOrg/nf-foo', 'my_org/nf-foo', 'a/nf-foo', 'ab/nf-foo', '-org/nf-foo', 'myorg/nf/foo']
     }
 
     def "should write the namespace in build.gradle"() {
