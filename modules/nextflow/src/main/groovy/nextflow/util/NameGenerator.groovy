@@ -20,7 +20,23 @@ import groovy.transform.CompileStatic
 import groovy.transform.PackageScope
 
 /**
- * Generate a random mnemonic name
+ * Generate a random mnemonic run name, e.g. {@code irreverent_einstein}.
+ *
+ * <p>Guidelines for adding names to {@link #NAMES}:
+ * <ul>
+ *   <li>The person must be known primarily for creative or intellectual work: science,
+ *       mathematics, engineering, medicine, computing, invention, or the arts. People known
+ *       primarily for business, politics, or activism do not qualify.
+ *   <li>The person must be publicly notable: their contributions should be documented
+ *       in a reliable public source, such as an English Wikipedia article.
+ *   <li>Each person appears once. Use their lowercase surname (or the name they are best
+ *       known by) with ASCII letters only, and keep the list in alphabetical order.
+ *   <li>Precede each entry with a one-line comment: the person's full name, a short
+ *       factual summary of their contribution, and a link to a source. Use the past tense for
+ *       people who have died, and avoid unsourced superlatives.
+ *   <li>Additions that broaden the list's representation of regions, eras, and
+ *       fields (especially the life sciences) are encouraged.
+ * </ul>
  *
  * @author Paolo Di Tommaso <paolo.ditommaso@gmail.com>
  */
@@ -146,7 +162,7 @@ class NameGenerator {
             // Frances E. Allen, became the first female IBM Fellow in 1989. In 2006, she became the first female recipient of the ACM's Turing Award. https://en.wikipedia.org/wiki/Frances_E._Allen
             "allen",
 
-            // June Almeida - Scottish virologist who took the first pictures of the rubella virus. https://en.wikipedia.org/wiki/June_Almeida
+            // June Almeida - Scottish virologist who took the first images of a human coronavirus and of the rubella virus. https://en.wikipedia.org/wiki/June_Almeida
             "almeida",
 
             // André-Marie Ampère - French physicist and mathematician, one of the founders of the science of classical electromagnetism. https://en.wikipedia.org/wiki/Andr%C3%A9-Marie_Amp%C3%A8re
@@ -161,7 +177,7 @@ class NameGenerator {
             // Aryabhata - Ancient Indian mathematician-astronomer during 476-550 CE. https://en.wikipedia.org/wiki/Aryabhata
             "aryabhata",
 
-            // Wanda Austin - Wanda Austin is the President and CEO of The Aerospace Corporation, a leading architect for the US security space programs. https://en.wikipedia.org/wiki/Wanda_Austin
+            // Wanda Austin - American aerospace engineer and former President and CEO of The Aerospace Corporation, a leading architect for US national security space programs. https://en.wikipedia.org/wiki/Wanda_Austin
             "austin",
 
             // Lorenzo Romano Amedeo Carlo Avogadro was an Italian scientist, most noted for his contribution to molecular theory now known as Avogadro's law. https://en.wikipedia.org/wiki/Amedeo_Avogadro
@@ -182,7 +198,7 @@ class NameGenerator {
             // Jean Jennings Bartik, born Betty Jean Jennings - one of the original programmers of the ENIAC. https://en.wikipedia.org/wiki/ENIAC - https://en.wikipedia.org/wiki/Jean_Bartik
             "bartik",
 
-            // Laura Bassi, the world's first female professor. https://en.wikipedia.org/wiki/Laura_Bassi
+            // Laura Bassi - Italian physicist and the first woman to hold a salaried professorship in a scientific field, at the University of Bologna. https://en.wikipedia.org/wiki/Laura_Bassi
             "bassi",
 
             // Antoine César Becquerel, Alexandre-Edmond Becquerel, Antoine Henri Becquerel and Jean Becquerel... Lineage of French scientists, working on electric and luminescent phenomena, solar spectrum, magnetism, electricity, optics, radioactivity... https://en.wikipedia.org/wiki/Becquerel_(disambiguation)
@@ -203,7 +219,7 @@ class NameGenerator {
             // Elizabeth Blackwell - American doctor and first American woman to receive a medical degree. https://en.wikipedia.org/wiki/Elizabeth_Blackwell
             "blackwell",
 
-            // Niels Bohr is the father of quantum theory. https://en.wikipedia.org/wiki/Niels_Bohr.
+            // Niels Bohr - Danish physicist who developed the Bohr model of the atom and was a founding figure of quantum mechanics. https://en.wikipedia.org/wiki/Niels_Bohr
             "bohr",
 
             // Ludwig Eduard Boltzmann was an Austrian physicist and philosopher, best known for his work on the second law of thermodynamics (i.e. entropy). https://en.wikipedia.org/wiki/Ludwig_Boltzmann
@@ -242,7 +258,7 @@ class NameGenerator {
             // Georg Ferdinand Ludwig Philipp Cantor - German mathematician, invented set theory, which has become a fundamental theory in mathematics. https://en.wikipedia.org/wiki/Georg_Cantor
             "cantor",
 
-            // Michelangelo Merisi da Caravaggio was an Italian painter active. https://en.wikipedia.org/wiki/Caravaggio
+            // Michelangelo Merisi da Caravaggio was an Italian painter active in Rome, Naples, Malta and Sicily from the early 1590s to 1610. https://en.wikipedia.org/wiki/Caravaggio
             "caravaggio",
 
             // Albertina Carlsson - Swedish zoologist, referred to as the first Swedish woman to have performed scientific studies in zoology. https://en.wikipedia.org/wiki/Albertina_Carlsson
@@ -278,17 +294,17 @@ class NameGenerator {
             "crick",
 
             // This entry reflects a husband and wife team who worked together:
-            // Marie Curie discovered radioactivity. https://en.wikipedia.org/wiki/Marie_Curie
+            // Marie Curie pioneered research on radioactivity and discovered polonium and radium. https://en.wikipedia.org/wiki/Marie_Curie
             // Pierre Curie was a pioneer in crystallography, magnetism, piezoelectricity and radioactivity. https://en.wikipedia.org/wiki/Pierre_Curie
             "curie",
-
-            // Haskell Brook Curry was an American mathematician and logician. Three programming languages - Haskell, Brook, and Curry - are named after him, as well as the concept of currying in functional programming. https://en.wikipedia.org/wiki/Haskell_Curry
-            "curry",
 
             // This entry reflects a husband and wife team who worked together:
             // Joan Curran was a Welsh scientist who developed radar and invented chaff, a radar countermeasure. https://en.wikipedia.org/wiki/Joan_Curran
             // Samuel Curran was an Irish physicist who worked alongside his wife during WWII and invented the proximity fuse. https://en.wikipedia.org/wiki/Samuel_Curran
             "curran",
+
+            // Haskell Brook Curry was an American mathematician and logician. Three programming languages - Haskell, Brook, and Curry - are named after him, as well as the concept of currying in functional programming. https://en.wikipedia.org/wiki/Haskell_Curry
+            "curry",
 
             // Georges Cuvier - French naturalist and zoologist, was instrumental in establishing the fields of comparative anatomy and paleontology through his work in comparing living animals with fossils. https://en.wikipedia.org/wiki/Georges_Cuvier
             "cuvier",
@@ -311,16 +327,13 @@ class NameGenerator {
             // Edsger Wybe Dijkstra was a Dutch computer scientist and mathematical scientist. https://en.wikipedia.org/wiki/Edsger_W._Dijkstra.
             "dijkstra",
 
-            // Donna Dubinsky - played an integral role in the development of personal digital assistants (PDAs) serving as CEO of Palm, Inc. and co-founding Handspring. https://en.wikipedia.org/wiki/Donna_Dubinsky
-            "dubinsky",
-
             // Annie Easley - She was a leading member of the team which developed software for the Centaur rocket stage and one of the first African-Americans in her field. https://en.wikipedia.org/wiki/Annie_Easley
             "easley",
 
             // Thomas Alva Edison, prolific inventor. https://en.wikipedia.org/wiki/Thomas_Edison
             "edison",
 
-            // Albert Einstein invented the general theory of relativity. https://en.wikipedia.org/wiki/Albert_Einstein
+            // Albert Einstein developed the special and general theories of relativity. https://en.wikipedia.org/wiki/Albert_Einstein
             "einstein",
 
             // Eva Ekeblad - Swedish countess who was a salon hostess, agronomist, and scientist, discovered a method in 1746 to make alcohol and flour from potatoes. She was the first female member of the Royal Swedish Academy of Sciences. https://en.wikipedia.org/wiki/Eva_Ekeblad
@@ -329,13 +342,13 @@ class NameGenerator {
             // Gertrude Elion - American biochemist, pharmacologist and the 1988 recipient of the Nobel Prize in Medicine. https://en.wikipedia.org/wiki/Gertrude_Elion
             "elion",
 
-            // Douglas Engelbart gave the mother of all demos: https://en.wikipedia.org/wiki/Douglas_Engelbart
+            // Douglas Engelbart invented the computer mouse and gave the "Mother of All Demos". https://en.wikipedia.org/wiki/Douglas_Engelbart
             "engelbart",
 
             // Maurits Cornelis Escher - Dutch graphic artist who made woodcuts, lithographs, and mezzotints, many of which were inspired by mathematics. His work features mathematical objects and operations including impossible objects, explorations of infinity, reflection, symmetry, perspective, truncated and stellated polyhedra, hyperbolic geometry, and tessellations. https://en.wikipedia.org/wiki/M._C._Escher
             "escher",
 
-            // Euclid invented geometry. https://en.wikipedia.org/wiki/Euclid
+            // Euclid systematized geometry in his treatise, the Elements. https://en.wikipedia.org/wiki/Euclid
             "euclid",
 
             // Leonhard Euler invented large parts of modern mathematics. https://de.wikipedia.org/wiki/Leonhard_Euler
@@ -391,9 +404,6 @@ class NameGenerator {
             // Shafi Goldwasser is a computer scientist known for creating theoretical foundations of modern cryptography. Winner of 2012 ACM Turing Award. https://en.wikipedia.org/wiki/Shafi_Goldwasser
             "goldwasser",
 
-            // James Golick, all around gangster.
-            "golick",
-
             // Jane Goodall - British primatologist, ethologist, and anthropologist who is considered to be the world's foremost expert on chimpanzees. https://en.wikipedia.org/wiki/Jane_Goodall
             "goodall",
 
@@ -403,7 +413,7 @@ class NameGenerator {
             // Margaret Hamilton - Director of the Software Engineering Division of the MIT Instrumentation Laboratory, which developed on-board flight software for the Apollo space program. https://en.wikipedia.org/wiki/Margaret_Hamilton_(scientist)
             "hamilton",
 
-            // Stephen Hawking pioneered the field of cosmology by combining general relativity and quantum mechanics. https://en.wikipedia.org/wiki/Stephen_Hawking
+            // Stephen Hawking made fundamental contributions to cosmology and black hole physics, including the prediction of Hawking radiation. https://en.wikipedia.org/wiki/Stephen_Hawking
             "hawking",
 
             // Werner Heisenberg was a founding father of quantum mechanics. https://en.wikipedia.org/wiki/Werner_Heisenberg
@@ -433,11 +443,8 @@ class NameGenerator {
             // Hypatia - Greek Alexandrine Neoplatonist philosopher in Egypt who was one of the earliest mothers of mathematics. https://en.wikipedia.org/wiki/Hypatia
             "hypatia",
 
-            // Yeong-Sil Jang was a Korean scientist and astronomer during the Joseon Dynasty; he invented the first metal printing press and water gauge. https://en.wikipedia.org/wiki/Jang_Yeong-sil
+            // Yeong-Sil Jang was a Korean scientist and inventor during the Joseon Dynasty; he is credited with inventing the rain gauge and an automated water clock. https://en.wikipedia.org/wiki/Jang_Yeong-sil
             "jang",
-
-            // Jean Jennings Bartik, born Betty Jean Jennings - one of the original programmers of the ENIAC. https://en.wikipedia.org/wiki/ENIAC - https://en.wikipedia.org/wiki/Jean_Bartik
-            "jennings",
 
             // Mary Lou Jepsen, was the founder and chief technology officer of One Laptop Per Child (OLPC), and the founder of Pixel Qi. https://en.wikipedia.org/wiki/Mary_Lou_Jepsen
             "jepsen",
@@ -448,7 +455,7 @@ class NameGenerator {
             // Karen Spärck Jones came up with the concept of inverse document frequency, which is used in most search engines today. https://en.wikipedia.org/wiki/Karen_Sp%C3%A4rck_Jones
             "jones",
 
-            // A. P. J. Abdul Kalam - is an Indian scientist aka Missile Man of India for his work on the development of ballistic missile and launch vehicle technology. https://en.wikipedia.org/wiki/A._P._J._Abdul_Kalam
+            // A. P. J. Abdul Kalam - Indian aerospace scientist, known as the Missile Man of India for his work on ballistic missile and launch vehicle technology. He later served as President of India. https://en.wikipedia.org/wiki/A._P._J._Abdul_Kalam
             "kalam",
 
             // Rudolf E. Kálmán, American engineer and mathematician of Hungarian origin. One of the inventors of the smoother/predictor commonly known as "Kalman Filter". https://en.wikipedia.org/wiki/Rudolf_E._K%C3%A1lm%C3%A1n
@@ -466,7 +473,7 @@ class NameGenerator {
             // Har Gobind Khorana - Indian-American biochemist who shared the 1968 Nobel Prize for Physiology. https://en.wikipedia.org/wiki/Har_Gobind_Khorana
             "khorana",
 
-            // Jack Kilby invented silicone integrated circuits and gave Silicon Valley its name. https://en.wikipedia.org/wiki/Jack_Kilby
+            // Jack Kilby built the first integrated circuit, for which he received the 2000 Nobel Prize in Physics. https://en.wikipedia.org/wiki/Jack_Kilby
             "kilby",
 
             // Motoo Kimura - Japanese biologist introduced the neutral theory of molecular evolution. https://en.wikipedia.org/wiki/Motoo_Kimura
@@ -478,7 +485,7 @@ class NameGenerator {
             // Donald Knuth - American computer scientist, author of "The Art of Computer Programming" and creator of the TeX typesetting system. https://en.wikipedia.org/wiki/Donald_Knuth
             "knuth",
 
-            // Robert Kock - German physician, considered the founder of modern bacteriology. https://en.wikipedia.org/wiki/Robert_Koch
+            // Robert Koch - German physician, considered the founder of modern bacteriology. https://en.wikipedia.org/wiki/Robert_Koch
             "koch",
 
             // Sophie Kowalevski - Russian mathematician responsible for important original contributions to analysis, differential equations and mechanics. https://en.wikipedia.org/wiki/Sofia_Kovalevskaya
@@ -532,7 +539,7 @@ class NameGenerator {
             // Konrad Zacharias Lorenz - was an Austrian zoologist, ethologist, and ornithologist founder of the modern ethology, study of animal behavior. https://en.wikipedia.org/wiki/Konrad_Lorenz
             "lorenz",
 
-            // Ada Lovelace invented the first algorithm. https://en.wikipedia.org/wiki/Ada_Lovelace (thanks James Turnbull)
+            // Ada Lovelace published the first algorithm intended to be carried out by a machine, Charles Babbage's Analytical Engine. https://en.wikipedia.org/wiki/Ada_Lovelace (thanks James Turnbull)
             "lovelace",
 
             // Auguste and Louis Lumière - the first filmmakers in history. https://en.wikipedia.org/wiki/Auguste_and_Louis_Lumi%C3%A8re
@@ -565,7 +572,7 @@ class NameGenerator {
             // Barbara McClintock - a distinguished American cytogeneticist, 1983 Nobel Laureate in Physiology or Medicine for discovering transposons. https://en.wikipedia.org/wiki/Barbara_McClintock
             "mcclintock",
 
-            // Malcolm McLean invented the modern shipping container: https://en.wikipedia.org/wiki/Malcom_McLean
+            // Malcolm McLean invented the modern intermodal shipping container. https://en.wikipedia.org/wiki/Malcom_McLean
             "mclean",
 
             // Kay McNulty - one of the original programmers of the ENIAC. https://en.wikipedia.org/wiki/ENIAC - https://en.wikipedia.org/wiki/Kathleen_Antonelli
@@ -604,17 +611,17 @@ class NameGenerator {
             // Rita Levi-Montalcini - Won Nobel Prize in Physiology or Medicine jointly with colleague Stanley Cohen for the discovery of nerve growth factor (https://en.wikipedia.org/wiki/Rita_Levi-Montalcini)
             "montalcini",
 
-            // Samuel Morse - contributed to the invention of a single-wire telegraph system based on European telegraphs and was a co-developer of the Morse code. https://en.wikipedia.org/wiki/Samuel_Morse
-            "morse",
-
-            // Ian Murdock - founder of the Debian project. https://en.wikipedia.org/wiki/Ian_Murdock
-            "murdock",
-
             // Angelo Moriondo was an Italian inventor usually credited for patenting the earliest known espresso machine. https://en.wikipedia.org/wiki/Angelo_Moriondo
             "moriondo",
 
+            // Samuel Morse - contributed to the invention of a single-wire telegraph system based on European telegraphs and was a co-developer of the Morse code. https://en.wikipedia.org/wiki/Samuel_Morse
+            "morse",
+
             // Erasto B. Mpemba - Tanzanian scientist and game warden who rediscovered the Mpemba effect, in which hot water freezes faster than cold water. https://en.wikipedia.org/wiki/Erasto_B._Mpemba
             "mpemba",
+
+            // Ian Murdock - founder of the Debian project. https://en.wikipedia.org/wiki/Ian_Murdock
+            "murdock",
 
             // John von Neumann (Hungarian: Neumann János Lajos) was a Hungarian-American mathematician, physicist, computer scientist, engineer and polymath. The Von Neumann architecture, his namesake, is still used to this day in computer design. He also designed the policy of "mutually assured destruction" during the Cold War. https://en.wikipedia.org/wiki/John_von_Neumann
             "neumann",
@@ -634,16 +641,16 @@ class NameGenerator {
             // Frances 'Poppy' Northcutt. Poppy Northcutt was the first woman to work as part of NASA’s Mission Control. https://en.wikipedia.org/wiki/Frances_Northcutt - http://www.businessinsider.com/poppy-northcutt-helped-apollo-astronauts-2014-12
             "northcutt",
 
-            // Robert Noyce invented silicone integrated circuits and gave Silicon Valley its name. https://en.wikipedia.org/wiki/Robert_Noyce
+            // Robert Noyce invented the monolithic silicon integrated circuit and co-founded Fairchild Semiconductor and Intel. https://en.wikipedia.org/wiki/Robert_Noyce
             "noyce",
 
             // Severo Ochoa was a Spanish physician and biochemist, best known for being the winner of the 1959 Nobel Prize in Physiology or Medicine together with Arthur Kornberg for their discovery of the mechanisms in the biological synthesis of RNA and DNA. https://en.wikipedia.org/wiki/Severo_Ochoa
             "ochoa",
 
-            // Pāṇini - Ancient Indian linguist and grammarian from 4th century CE who worked on the world's first formal system. https://en.wikipedia.org/wiki/P%C4%81%E1%B9%87ini#Comparison_with_modern_formal_systems
+            // Pāṇini - Ancient Indian linguist and grammarian from around the 4th century BCE who worked on the world's first formal system. https://en.wikipedia.org/wiki/P%C4%81%E1%B9%87ini#Comparison_with_modern_formal_systems
             "panini",
 
-            // Ambroise Paré invented modern surgery. https://en.wikipedia.org/wiki/Ambroise_Par%C3%A9
+            // Ambroise Paré was a pioneer of modern surgery and battlefield medicine. https://en.wikipedia.org/wiki/Ambroise_Par%C3%A9
             "pare",
 
             // Vilfredo Pareto - Italian civil engineer, sociologist, and economist, known for the Pareto principle (the 80/20 rule) and the concept of Pareto efficiency. https://en.wikipedia.org/wiki/Vilfredo_Pareto
@@ -670,7 +677,7 @@ class NameGenerator {
             // Rob Pike was a key contributor to Unix, Plan 9, the X graphic system, utf-8, and the Go programming language. https://en.wikipedia.org/wiki/Rob_Pike
             "pike",
 
-            // Max Karl Ernst Ludwig Planck was a German theoretical physicist, best known for the discovery of energy quenta and Planck's constant. https://en.wikipedia.org/wiki/Max_Planck
+            // Max Karl Ernst Ludwig Planck was a German theoretical physicist, best known for the discovery of energy quanta and Planck's constant. https://en.wikipedia.org/wiki/Max_Planck
             "planck",
 
             // Joseph Plateau - Belgian physicist known for being one of the first persons to demonstrate the illusion of moving image. https://en.wikipedia.org/wiki/Joseph_Plateau
@@ -681,9 +688,6 @@ class NameGenerator {
 
             // Siméon Denis Poisson - French mathematician, geometer, and physicist, obtained many important results, was the final leading opponent of the wave theory of light and was proven wrong. https://en.wikipedia.org/wiki/Sim%C3%A9on_Denis_Poisson
             "poisson",
-
-            // Laura Poitras is a director and producer whose work, made possible by open source crypto tools, advances the causes of truth and freedom of information by reporting disclosures by whistleblowers such as Edward Snowden. https://en.wikipedia.org/wiki/Laura_Poitras
-            "poitras",
 
             // Claudius Ptolemy - a Greco-Egyptian writer of Alexandria, known as a mathematician, astronomer, geographer, astrologer, and poet of a single epigram in the Greek Anthology. https://en.wikipedia.org/wiki/Ptolemy
             "ptolemy",
@@ -705,9 +709,6 @@ class NameGenerator {
 
             // Wilhelm Conrad Röntgen - German physicist who was awarded the first Nobel Prize in Physics in 1901 for the discovery of X-rays (Röntgen rays). https://en.wikipedia.org/wiki/Wilhelm_R%C3%B6ntgen
             "roentgen",
-
-            // Rosalind Franklin - English chemist and X-ray crystallographer whose research was critical to the understanding of DNA. https://en.wikipedia.org/wiki/Rosalind_Franklin
-            "rosalind",
 
             // Peter Paul Rubens - Flemish baroque painter. https://en.wikipedia.org/wiki/Peter_Paul_Rubens
             "rubens",
@@ -757,7 +758,7 @@ class NameGenerator {
             // Richard Matthew Stallman - the founder of the Free Software movement, the GNU project, the Free Software Foundation, and the League for Programming Freedom. He also invented the concept of copyleft to protect the ideals of this movement, and enshrined this concept in the widely-used GPL (General Public License) for software. https://en.wikiquote.org/wiki/Richard_Stallman
             "stallman",
 
-            // Arthur Harold Stone is credited with the discovery of the first flexagon. https://en.wikipedia.org/wiki/Arthur_Harold_Stone
+            // Arthur Harold Stone - British mathematician known for his work in general topology, including Stone's theorem on paracompactness, and for discovering the first flexagon. https://en.wikipedia.org/wiki/Arthur_Harold_Stone
             "stone",
 
             // Michael Stonebraker is a database research pioneer and architect of Ingres, Postgres, VoltDB and SciDB. Winner of 2014 ACM Turing Award. https://en.wikipedia.org/wiki/Michael_Stonebraker
@@ -766,13 +767,13 @@ class NameGenerator {
             // Janese Swanson (with others) developed the first of the Carmen Sandiego games. She went on to found Girl Tech. https://en.wikipedia.org/wiki/Janese_Swanson
             "swanson",
 
-            // Aaron Swartz was influential in creating RSS, Markdown, Creative Commons, Reddit, and much of the internet as we know it today. He was devoted to freedom of information on the web. https://en.wikiquote.org/wiki/Aaron_Swartz
+            // Aaron Swartz co-authored the RSS 1.0 specification, helped create Markdown, and contributed to Creative Commons and Reddit. https://en.wikipedia.org/wiki/Aaron_Swartz
             "swartz",
 
             // Bertha Swirles was a theoretical physicist who made a number of contributions to early quantum theory. https://en.wikipedia.org/wiki/Bertha_Swirles
             "swirles",
 
-            // Nikola Tesla invented the AC electric system and every gadget ever used by a James Bond villain. https://en.wikipedia.org/wiki/Nikola_Tesla
+            // Nikola Tesla - Serbian-American inventor and engineer, a pioneer of alternating current (AC) power systems and the induction motor. https://en.wikipedia.org/wiki/Nikola_Tesla
             "tesla",
 
             // Ken Thompson - co-creator of UNIX and the C programming language. https://en.wikipedia.org/wiki/Ken_Thompson
@@ -784,7 +785,7 @@ class NameGenerator {
             // Linus Torvalds invented Linux and Git. https://en.wikipedia.org/wiki/Linus_Torvalds
             "torvalds",
 
-            // Bryant Tuckerman invented the Tuckerman traverse method for revealing all the faces of a flexagon. https://en.wikipedia.org/wiki/Bryant_Tuckerman
+            // Bryant Tuckerman - American mathematician who discovered the 24th Mersenne prime and invented the Tuckerman traverse for revealing all the faces of a flexagon. https://en.wikipedia.org/wiki/Bryant_Tuckerman
             "tuckerman",
 
             // Alan Turing was a founding father of computer science. https://en.wikipedia.org/wiki/Alan_Turing.
@@ -796,7 +797,7 @@ class NameGenerator {
             // Craig Venter - American biotechnologist, biochemist, geneticist, and businessman. Known for being involved with sequencing the second human genome. https://en.wikipedia.org/wiki/Craig_Venter
             "venter",
 
-            // Sir Mokshagundam Visvesvaraya - is a notable Indian engineer.  He is a recipient of the Indian Republic's highest honour, the Bharat Ratna, in 1955. On his birthday, 15 September is celebrated as Engineer's Day in India in his memory. https://en.wikipedia.org/wiki/Visvesvaraya
+            // Sir Mokshagundam Visvesvaraya was a notable Indian engineer. He received the Bharat Ratna, India's highest civilian honour, in 1955, and his birthday, 15 September, is celebrated as Engineer's Day in India. https://en.wikipedia.org/wiki/Visvesvaraya
             "visvesvaraya",
 
             // Christiane Nüsslein-Volhard - German biologist, won Nobel Prize in Physiology or Medicine in 1995 for research on the genetic control of embryonic development. https://en.wikipedia.org/wiki/Christiane_N%C3%BCsslein-Volhard

@@ -57,7 +57,7 @@ When `true`, follows symbolic links when traversing a directory tree, otherwise 
 
 ###### `hidden`
 
-When `true`, matches hidden files when using a glob pattern (default: `false`).
+When `true`, matches hidden files and directories when using a glob pattern, even when the pattern does not name a hidden component (default: `false`).
 
 ###### `maxDepth`
 
@@ -144,7 +144,7 @@ channel.fromPath('data/**/*.fa')
 channel.fromPath('data/file_{1,2}.fq')
 ```
 
-By default, glob patterns do not match hidden files (i.e. files with names that start with `.`). Use a glob pattern that explicitly starts with `.` or set `hidden: true` to match hidden files:
+By default, glob patterns do not match hidden files and directories (i.e. names that start with `.`). Hidden directories are not traversed, unless the pattern names a hidden component explicitly (i.e. a component that starts with `.`), in which case hidden files and directories are matched. Alternatively, set `hidden: true` to match hidden files and directories:
 
 ```nextflow
 // match hidden files in `data`
@@ -153,7 +153,12 @@ channel.fromPath('data/*', hidden: true)
 
 // match hidden files in `data` with `fa` extension
 channel.fromPath('data/.*.fa')
+
+// match `fa` files in any hidden `.cache` directory under `data`
+channel.fromPath('data/**/.cache/*.fa')
 ```
+
+For example, `data/*/*.fa` does not match `data/.cache/file.fa`, because the pattern does not name the hidden `.cache` directory.
 
 By default, glob patterns only match regular files, not directories. Use the `type` option to control whether to match files, directories, or both:
 
@@ -181,7 +186,7 @@ When `true`, interprets the characters `*`, `?`, `[]`, and `{}` as glob wildcard
 
 ###### `hidden`
 
-When `true`, matches hidden files when using a glob pattern (default: `false`).
+When `true`, matches hidden files and directories when using a glob pattern, even when the pattern does not name a hidden component (default: `false`).
 
 ###### `maxDepth`
 
