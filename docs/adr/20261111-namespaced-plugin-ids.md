@@ -147,7 +147,7 @@ Options A3 and B5.
 - Format: `[<namespace>/]<name>`, with at most one `/`.
 - Unscoped IDs are not changed. `nf-foo` and `myorg/nf-foo` are different plugins, unless `nf-foo` moved into `myorg`.
 - The namespace is optional until the registry turns enforcement on.
-- The registry owns the naming rules for a namespaced ID. The namespace follows the registry namespace rule (`^[a-z0-9]([a-z0-9-]{1,62}[a-z0-9])?$`). The name follows the current plugin name rule. Unscoped IDs keep their current rules, so no existing plugin is refused.
+- The registry owns the naming rules for a namespaced ID. The namespace follows the registry namespace rule (`^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$`, 3 to 64 characters). The name follows the current plugin name rule. Unscoped IDs keep their current rules, so no existing plugin is refused.
 - The ID is used as is in config (`plugins { id 'myorg/nf-foo@1.0.0' }`), in `include from 'plugin/myorg/nf-foo'`, in `nextflow plugin myorg/nf-foo:<cmd>` and in `Plugin-Dependencies`.
 - `nf-core` is a protected namespace: nobody can publish `nf-core/...` plugins.
 - `nextflow-io` and `seqera` are not protected. They are already claimed in production. Core and open-source plugins go in `nextflow-io`. Seqera plugins, such as `xpack`, go in `seqera`.
