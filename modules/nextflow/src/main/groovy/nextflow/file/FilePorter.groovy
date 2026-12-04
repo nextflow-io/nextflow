@@ -128,9 +128,14 @@ class FilePorter {
     }
 
     protected void decOrRemove(FileTransfer action) {
-        //assert stagingTransfers.containsKey(key)
-        if( action.refCount.decrementAndGet() == 0 ) {
-            stagingTransfers.remove(action.source)
+        sync.lock()
+        try {
+            if( action.refCount.decrementAndGet() == 0 ) {
+                stagingTransfers.remove(new FileCopy(action.source, action.target))
+            }
+        }
+        finally {
+            sync.unlock()
         }
     }
 

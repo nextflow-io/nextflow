@@ -43,7 +43,7 @@ class XFileSystemConfig {
 
     static final public int DEFAULT_CONNECT_TIMEOUT = 30_000
 
-    static final public int DEFAULT_READ_TIMEOUT = 300_000
+    static final public int DEFAULT_READ_TIMEOUT = 90_000
 
     private int maxAttempts = DEFAULT_MAX_ATTEMPTS
 
