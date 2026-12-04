@@ -73,6 +73,9 @@ class PluginUpdater extends UpdateManager {
 
     private DefaultPlugins defaultPlugins = DefaultPlugins.INSTANCE
 
+    // the last metadata error per plugin id, so the final error can show why the plugin was not found
+    private Map<String,PluginRuntimeException> metadataErrors = new HashMap<>()
+
     protected PluginUpdater(CustomPluginManager pluginManager) {
         super(pluginManager)
         this.pluginManager = pluginManager
@@ -292,6 +295,7 @@ class PluginUpdater extends UpdateManager {
             }
             catch( PluginRuntimeException e ) {
                 log.warn "Failed to fetch metadata for plugin ${id} from ${repo.url} - cause: ${e.message}"
+                metadataErrors.put(id, e)
             }
         }
     }
@@ -499,6 +503,15 @@ class PluginUpdater extends UpdateManager {
         new File(tmp, "nextflow-plugin-${id}-${version}.lock")
     }
 
+    // use the registry error as cause only when no repository knows the plugin
+    private PluginRuntimeException registryError(String id) {
+        return getPluginsMap().containsKey(id) ? null : metadataErrors.get(id)
+    }
+
+    private static String withCause(String msg, Exception cause) {
+        return cause ? "$msg -- cause: ${cause.message}" : msg
+    }
+
     private boolean load0(String id, String requestedVersion) {
         assert id, "Missing plugin Id"
 
@@ -523,7 +536,8 @@ class PluginUpdater extends UpdateManager {
             final msg = requestedVersion
                 ? "Cannot find version of $id plugin matching $requestedVersion"
                 : "Cannot find latest version of $id plugin"
-            throw new IllegalStateException(msg)
+            final cause = registryError(id)
+            throw new IllegalStateException(withCause(msg, cause), cause)
         }
 
         if( version != requestedVersion ) {
@@ -532,7 +546,18 @@ class PluginUpdater extends UpdateManager {
 
         def pluginPath = pluginsStore.resolve("$id-$version")
         if( !FilesEx.exists(pluginPath) ) {
-            pluginPath = safeDownload(id, version)
+            try {
+                pluginPath = safeDownload(id, version)
+            }
+            catch( PluginRuntimeException e ) {
+                final cause = registryError(id)
+                if( !cause )
+                    throw e
+                // '{}' keeps pf4j from formatting the message, which may contain '%'
+                final err = new PluginRuntimeException(cause, '{}', withCause(e.message, cause))
+                err.addSuppressed(e)
+                throw err
+            }
         }
 
         // verify the plugin install path contains the expected manifest path
@@ -595,7 +620,8 @@ class PluginUpdater extends UpdateManager {
         fetchMissingMetadata(id)
         PluginInfo pluginInfo = getPluginsMap().get(id)
         if (pluginInfo == null) {
-            throw new PluginRuntimeException("Plugin $id does not exist in any repository")
+            final cause = metadataErrors.get(id)
+            throw new PluginRuntimeException(cause, '{}', withCause("Plugin $id does not exist in any repository", cause))
         }
 
         if (!pluginManager.deletePlugin(id)) {
@@ -651,8 +677,10 @@ class PluginUpdater extends UpdateManager {
         final versionManager = pluginManager.getVersionManager()
 
         PluginInfo pluginInfo = getPluginsMap().get(id)
-        if( !pluginInfo )
-            throw new IllegalArgumentException("Unknown plugin id: $id")
+        if( !pluginInfo ) {
+            final cause = metadataErrors.get(id)
+            throw new IllegalArgumentException(withCause("Unknown plugin id: $id", cause), cause)
+        }
 
         // note: order releases list by descending version numbers ie. latest version comes first
         def releases = pluginInfo.releases.sort(false) { a,b -> Version.parse(b.version) <=> Version.parse(a.version) }
