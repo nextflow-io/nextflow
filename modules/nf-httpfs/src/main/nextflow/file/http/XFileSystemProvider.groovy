@@ -183,6 +183,10 @@ abstract class XFileSystemProvider extends FileSystemProvider {
     protected URLConnection toConnection0(URL origin, URL url, int attempt) {
         final conn = url.openConnection()
         conn.setRequestProperty("User-Agent", 'Nextflow/httpfs')
+        // the JDK default for both timeouts is zero (wait forever): a server that stops
+        // responding would block the calling thread indefinitely
+        conn.setConnectTimeout(config().connectTimeout())
+        conn.setReadTimeout(config().readTimeout())
         if( conn instanceof HttpURLConnection ) {
             // by default HttpURLConnection does redirect only within the same host
             // disable the built-in to implement custom redirection logic (see below)
@@ -193,6 +197,12 @@ abstract class XFileSystemProvider extends FileSystemProvider {
         }
         else {
             XAuthRegistry.instance.authorize(conn)
+        }
+        if( conn instanceof HttpURLConnection && isTimedOut(conn) && attempt < config().maxAttempts() ) {
+            final delay = (Math.pow(config().backOffBase(), attempt) as long) * config().backOffDelay()
+            log.debug "Timed out connecting to $url - waiting for ${delay}ms (attempt=${attempt+1})"
+            Thread.sleep(delay)
+            return toConnection0(origin, url, attempt+1)
         }
         if ( conn instanceof HttpURLConnection && conn.getResponseCode() in REDIRECT_CODES ) {
             if( attempt >= MAX_REDIRECT_HOPS )
@@ -217,6 +227,23 @@ abstract class XFileSystemProvider extends FileSystemProvider {
             }
         }
         return conn
+    }
+
+    /**
+     * Send the request and check whether it timed out
+     *
+     * @param conn The HTTP connection to check
+     * @return {@code true} when the connection or the response timed out, {@code false} otherwise
+     */
+    static private boolean isTimedOut(HttpURLConnection conn) {
+        try {
+            // sends the request; the response code is cached for the checks that follow
+            conn.getResponseCode()
+            return false
+        }
+        catch( SocketTimeoutException e ) {
+            return true
+        }
     }
 
     protected String absLocation(String location, URL target) {
