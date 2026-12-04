@@ -163,4 +163,10 @@ class SubmitContainerTokenRequest {
      */
     String buildTemplate
 
+    /**
+     * The visibility of the records created by this request, either {@code public} or {@code private}.
+     * A null value is read by Wave as public.
+     */
+    String visibility
+
 }

@@ -19,6 +19,7 @@ package nextflow.module
 import java.nio.file.Files
 import java.nio.file.Path
 
+import io.seqera.npr.client.ModuleChecksum as SharedChecksum
 import spock.lang.Specification
 
 /**
@@ -410,5 +411,43 @@ class ModuleChecksumTest extends Specification {
         then:
         checksum != null
         checksum.length() == 64
+    }
+
+    def 'should compute a pipeline checksum without .git and .module-info'() {
+        given:
+        def dir = tempDir.resolve('pipeline')
+        Files.createDirectories(dir)
+        dir.resolve('main.nf').text = 'one'
+        def c1 = ModuleChecksum.computePipeline(dir)
+        ModuleChecksum.clearPipeline(dir)
+
+        when:
+        ModuleInfo.save(dir, 'kind', ModuleSpec.KIND_PIPELINE)
+        Files.createDirectories(dir.resolve('.git'))
+        dir.resolve('.git/HEAD').text = 'ref'
+        then:
+        ModuleChecksum.computePipeline(dir) == c1
+
+        when:
+        dir.resolve('main.nf').text = 'two'
+        then: 'memoized until cleared'
+        ModuleChecksum.computePipeline(dir) == c1
+
+        when:
+        ModuleChecksum.clearPipeline(dir)
+        then:
+        ModuleChecksum.computePipeline(dir) != c1
+    }
+
+    def 'should keep the shared module checksum format for regular files'() {
+        given:
+        def dir = tempDir.resolve('module')
+        Files.createDirectories(dir.resolve('templates'))
+        dir.resolve('main.nf').text = 'process TEST { }'
+        dir.resolve('templates/run.sh').text = 'echo hi'
+        ModuleChecksum.save(dir, 'x')
+
+        expect:
+        ModuleChecksum.compute(dir) == SharedChecksum.computeDirectory(dir)
     }
 }
