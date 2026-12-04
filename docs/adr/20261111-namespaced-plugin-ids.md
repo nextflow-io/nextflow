@@ -1,7 +1,7 @@
 # Namespaced plugin IDs
 
 - Authors: Jorge Ejarque
-- Status: proposed
+- Status: accepted
 - Deciders: Ben Sherman, Phil Ewels, Paolo Di Tommaso
 - Date: 2026-11-12
 - Tags: plugins, registry
