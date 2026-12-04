@@ -79,7 +79,7 @@ class AwsS3Config implements ConfigScope {
 
     @ConfigOption
     @Description("""
-        The maximum number of retry attempts for failed retryable requests (default: `-1`).
+        The maximum number of retry attempts for failed retryable requests (default: `5`).
     """)
     final Integer maxErrorRetry
 

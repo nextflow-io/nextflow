@@ -17,6 +17,7 @@ package nextflow.cloud.aws.nio.util
 
 import nextflow.cloud.aws.config.AwsConfig
 import software.amazon.awssdk.http.SdkHttpConfigurationOption
+import software.amazon.awssdk.retries.AdaptiveRetryStrategy
 import spock.lang.Specification
 
 class S3ClientConfigurationTest extends Specification{
@@ -30,6 +31,7 @@ class S3ClientConfigurationTest extends Specification{
         def clientConfig = S3SyncClientConfiguration.create(props)
         then:
         def overrideConfig = clientConfig.getClientOverrideConfiguration()
+        overrideConfig.retryStrategy().get() instanceof AdaptiveRetryStrategy
         overrideConfig.retryStrategy().get().maxAttempts() == 4
         def httpClientbuilder = clientConfig.getHttpClientBuilder()
         httpClientbuilder.proxyConfiguration.host() == 'host.com'
