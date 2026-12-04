@@ -79,7 +79,7 @@ class AwsS3Config implements ConfigScope {
 
     @ConfigOption
     @Description("""
-        The maximum number of retry attempts for failed retryable requests (default: `-1`).
+        The maximum number of retry attempts for failed retryable requests (default: `5`, or the value of the `AWS_MAX_ATTEMPTS` environment variable in the Nextflow launch environment). When S3 throttles requests, the S3 client also lowers its request rate for the affected bucket.
     """)
     final Integer maxErrorRetry
 
