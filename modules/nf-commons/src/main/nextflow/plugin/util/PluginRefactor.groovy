@@ -28,6 +28,13 @@ import nextflow.extension.FilesEx
 @CompileStatic
 class PluginRefactor {
 
+    // same rule as the `namespace` setting of the Gradle plugin
+    private static final Pattern NAMESPACE = ~/^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$/
+
+    private static final Pattern PROVIDER_LINE = ~/(?m)^([ \t]*)provider = /
+
+    private String namespace
+
     private String pluginName
 
     private String providerName
@@ -43,6 +50,10 @@ class PluginRefactor {
     private File gradleBuildFile
 
     private Map<String,String> tokenMapping = new HashMap<>()
+
+    String getNamespace() {
+        return namespace
+    }
 
     String getPluginName() {
         return pluginName
@@ -66,8 +77,14 @@ class PluginRefactor {
     }
 
     PluginRefactor withPluginName(String name) {
-        this.pluginName = normalizeToKebabCase(name)
-        this.pluginClassPrefix = normalizeToClassName(name)
+        final parts = name.split('/', -1)
+        if( parts.size() > 1 ) {
+            if( parts.size() != 2 || !NAMESPACE.matcher(parts[0]).matches() )
+                throw new AbortOperationException("Invalid plugin name: '$name'. Use <namespace>/<name>, for example 'myorg/nf-foo'. The namespace must have 3 to 64 characters (lowercase letters, digits and dashes) and cannot start or end with a dash.")
+            this.namespace = parts[0]
+        }
+        this.pluginName = normalizeToKebabCase(parts[-1])
+        this.pluginClassPrefix = normalizeToClassName(parts[-1])
         if( pluginName.toLowerCase()=='plugin' )
             throw new IllegalStateException("Invalid plugin name: '$name'")
         if( !pluginClassPrefix )
@@ -101,6 +118,8 @@ class PluginRefactor {
             throw new AbortOperationException("Plugin provider name is missing")
         if( !packageName )
             throw new AbortOperationException("Plugin package name is missing")
+        if( namespace && !PROVIDER_LINE.matcher(gradleBuildFile.text).find() )
+            throw new AbortOperationException("Cannot set the plugin namespace: no 'provider =' line in $gradleBuildFile")
         // packages to be updates
         tokenMapping.put('acme', packageName)
         tokenMapping.put('provider-name', providerName)
@@ -113,6 +132,16 @@ class PluginRefactor {
         renameDirectory(new File(pluginDir, "src/main/groovy/acme"), new File(pluginDir, "src/main/groovy/${packageName}"))
         renameDirectory(new File(pluginDir, "src/test/groovy/acme"), new File(pluginDir, "src/test/groovy/${packageName}"))
         updateClassNamesAndSymbols(pluginDir)
+        if( namespace )
+            addNamespace()
+    }
+
+    protected void addNamespace() {
+        gradleBuildFile.text = PROVIDER_LINE.matcher(gradleBuildFile.text).replaceFirst('$1namespace = \'' + namespace + '\'\n$1provider = ')
+        // the README shows how to use the plugin, so it needs the full ID
+        final readme = new File(pluginDir, 'README.md')
+        if( readme.exists() )
+            readme.text = readme.text.replaceAll(/(?<![\w-])${Pattern.quote(pluginName)}(?![\w-])/, namespace + '/' + pluginName)
     }
 
     protected void replacePrefixInFiles(File rootDir, String newPrefix) {

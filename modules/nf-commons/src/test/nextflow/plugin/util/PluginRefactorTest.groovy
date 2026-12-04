@@ -16,7 +16,9 @@
 
 package nextflow.plugin.util
 
+import java.nio.file.Files
 
+import nextflow.exception.AbortOperationException
 import spock.lang.Specification
 /**
  *
@@ -82,5 +84,65 @@ class PluginRefactorTest extends Specification {
         "My.App.Service"        || "myappservice"
         "!@#\$%^&*()"           || null
         ""                      || null
+    }
+
+    def "should split the namespace from the plugin name"() {
+        when:
+        def refactor = new PluginRefactor().withPluginName('myorg/nf-foo')
+        then:
+        refactor.namespace == 'myorg'
+        refactor.pluginName == 'nf-foo'
+        and:
+        new PluginRefactor().withPluginName('nf-foo').namespace == null
+        new PluginRefactor().withPluginName('abc/nf-foo').namespace == 'abc'
+    }
+
+    def "should reject an invalid namespace"() {
+        when:
+        new PluginRefactor().withPluginName(NAME)
+        then:
+        thrown(AbortOperationException)
+
+        where:
+        NAME << ['/nf-foo', 'MyOrg/nf-foo', 'my_org/nf-foo', 'a/nf-foo', 'ab/nf-foo', '-org/nf-foo', 'myorg/nf/foo']
+    }
+
+    def "should write the namespace in build.gradle"() {
+        given:
+        def dir = Files.createTempDirectory('test').toFile()
+        new File(dir, 'settings.gradle').text = "rootProject.name = 'nf-plugin-template'\n"
+        new File(dir, 'build.gradle').text = "nextflowPlugin {\n    nextflowVersion = '25.10.0'\n\n    provider = 'provider-name'\n}\n"
+        new File(dir, 'README.md').text = "# nf-plugin-template\n\nplugins { id 'nf-plugin-template@0.1.0' }\ninclude { sayHello } from 'plugin/nf-plugin-template'\n"
+        new File(dir, 'src/main/groovy/acme').mkdirs()
+        new File(dir, 'src/test/groovy/acme').mkdirs()
+        def refactor = new PluginRefactor().withPluginName('myorg/nf-foo').withProviderName('Myorg').withPluginDir(dir)
+
+        when:
+        refactor.apply()
+        then:
+        new File(dir, 'build.gradle').text == "nextflowPlugin {\n    nextflowVersion = '25.10.0'\n\n    namespace = 'myorg'\n    provider = 'Myorg'\n}\n"
+        new File(dir, 'settings.gradle').text == "rootProject.name = 'nf-foo'\n"
+        new File(dir, 'README.md').text == "# myorg/nf-foo\n\nplugins { id 'myorg/nf-foo@0.1.0' }\ninclude { sayHello } from 'plugin/myorg/nf-foo'\n"
+
+        cleanup:
+        dir?.deleteDir()
+    }
+
+    def "should stop before any change when build.gradle has no provider line"() {
+        given:
+        def dir = Files.createTempDirectory('test').toFile()
+        new File(dir, 'settings.gradle').text = "rootProject.name = 'nf-plugin-template'\n"
+        new File(dir, 'build.gradle').text = "nextflowPlugin {\n}\n"
+        new File(dir, 'src/main/groovy/acme').mkdirs()
+        def refactor = new PluginRefactor().withPluginName('myorg/nf-foo').withProviderName('Myorg').withPluginDir(dir)
+
+        when:
+        refactor.apply()
+        then:
+        thrown(AbortOperationException)
+        new File(dir, 'src/main/groovy/acme').exists()
+
+        cleanup:
+        dir?.deleteDir()
     }
 }
