@@ -294,8 +294,7 @@ class PluginUpdater extends UpdateManager {
                 repo.getPlugin(id)
             }
             catch( PluginRuntimeException e ) {
-                // not a warning: the error is reported as the cause when the plugin cannot be found
-                log.debug "Failed to fetch metadata for plugin ${id} from ${repo.url} - cause: ${e.message}"
+                log.warn "Failed to fetch metadata for plugin ${id} from ${repo.url} - cause: ${e.message}"
                 metadataErrors.put(id, e)
             }
         }
@@ -504,12 +503,13 @@ class PluginUpdater extends UpdateManager {
         new File(tmp, "nextflow-plugin-${id}-${version}.lock")
     }
 
-    private IllegalStateException notFound(String id, String msg) {
-        // the registry error explains the failure only when no repository knows the plugin
-        final cause = getPluginsMap().containsKey(id) ? null : metadataErrors.get(id)
-        return cause
-            ? new IllegalStateException("$msg -- cause: ${cause.message}", cause)
-            : new IllegalStateException(msg)
+    // use the registry error as cause only when no repository knows the plugin
+    private PluginRuntimeException registryError(String id) {
+        return getPluginsMap().containsKey(id) ? null : metadataErrors.get(id)
+    }
+
+    private static String withCause(String msg, Exception cause) {
+        return cause ? "$msg -- cause: ${cause.message}" : msg
     }
 
     private boolean load0(String id, String requestedVersion) {
@@ -536,7 +536,8 @@ class PluginUpdater extends UpdateManager {
             final msg = requestedVersion
                 ? "Cannot find version of $id plugin matching $requestedVersion"
                 : "Cannot find latest version of $id plugin"
-            throw notFound(id, msg)
+            final cause = registryError(id)
+            throw new IllegalStateException(withCause(msg, cause), cause)
         }
 
         if( version != requestedVersion ) {
@@ -549,10 +550,13 @@ class PluginUpdater extends UpdateManager {
                 pluginPath = safeDownload(id, version)
             }
             catch( PluginRuntimeException e ) {
-                // only a missing metadata explains a failed download
-                if( !metadataErrors.containsKey(id) || getPluginsMap().containsKey(id) )
+                final cause = registryError(id)
+                if( !cause )
                     throw e
-                throw notFound(id, e.message)
+                // '{}' keeps pf4j from formatting the message, which may contain '%'
+                final err = new PluginRuntimeException(cause, '{}', withCause(e.message, cause))
+                err.addSuppressed(e)
+                throw err
             }
         }
 
@@ -615,10 +619,9 @@ class PluginUpdater extends UpdateManager {
 
         fetchMissingMetadata(id)
         PluginInfo pluginInfo = getPluginsMap().get(id)
-        if (pluginInfo == null && metadataErrors.containsKey(id))
-            throw notFound(id, "Plugin $id does not exist in any repository")
         if (pluginInfo == null) {
-            throw new PluginRuntimeException("Plugin $id does not exist in any repository")
+            final cause = metadataErrors.get(id)
+            throw new PluginRuntimeException(cause, '{}', withCause("Plugin $id does not exist in any repository", cause))
         }
 
         if (!pluginManager.deletePlugin(id)) {
@@ -674,10 +677,10 @@ class PluginUpdater extends UpdateManager {
         final versionManager = pluginManager.getVersionManager()
 
         PluginInfo pluginInfo = getPluginsMap().get(id)
-        if( !pluginInfo && metadataErrors.containsKey(id) )
-            throw notFound(id, "Unknown plugin id: $id")
-        if( !pluginInfo )
-            throw new IllegalArgumentException("Unknown plugin id: $id")
+        if( !pluginInfo ) {
+            final cause = metadataErrors.get(id)
+            throw new IllegalArgumentException(withCause("Unknown plugin id: $id", cause), cause)
+        }
 
         // note: order releases list by descending version numbers ie. latest version comes first
         def releases = pluginInfo.releases.sort(false) { a,b -> Version.parse(b.version) <=> Version.parse(a.version) }
