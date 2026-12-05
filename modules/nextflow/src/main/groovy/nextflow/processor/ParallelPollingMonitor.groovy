@@ -100,11 +100,9 @@ class ParallelPollingMonitor extends TaskPollingMonitor {
                 // missed and that the polling loop will never observe
                 if( !canAcceptSubmissions() ) {
                     log.debug "Skipping task submission -- monitor no longer accepting submissions > $handler"
-                    releaseInFlight()
                     return null
                 }
                 submit0(handler)
-                releaseInFlight()
                 return null
             }
 
@@ -114,17 +112,16 @@ class ParallelPollingMonitor extends TaskPollingMonitor {
             // to submit a new task instance
             @Override
             protected void onFailure(Throwable e) {
-                try {
-                    if( !canAcceptSubmissions() )
-                        return // ignore error when the session has been aborted or cancelled
-                    handleSubmitException(handler, e, true)
-                    notifyTaskComplete(handler)
-                }
-                finally {
-                    releaseInFlight()
-                }
+                if( !canAcceptSubmissions() )
+                    return // ignore error when the session has been aborted or cancelled
+                handleSubmitException(handler, e, true)
+                notifyTaskComplete(handler)
             }
 
+            @Override
+            protected void onDone() {
+                releaseInFlight()
+            }
         }
 
         try {

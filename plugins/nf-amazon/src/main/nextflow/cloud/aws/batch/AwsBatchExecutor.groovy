@@ -17,7 +17,7 @@
 package nextflow.cloud.aws.batch
 
 import java.nio.file.Path
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeoutException
 
 import software.amazon.awssdk.services.batch.BatchClient
@@ -84,7 +84,7 @@ class AwsBatchExecutor extends Executor implements ExtensionPoint, TaskArrayExec
 
     private AwsOptions awsOptions
 
-    private final Set<String> deletedJobs = new HashSet<>()
+    private final Set<String> deletedJobs = ConcurrentHashMap.<String>newKeySet()
 
     AwsOptions getAwsOptions() {  awsOptions  }
 
@@ -262,18 +262,13 @@ class AwsBatchExecutor extends Executor implements ExtensionPoint, TaskArrayExec
     ThrottlingExecutor getReaper() { reaper }
 
     boolean shouldDeleteJob(String jobId) {
-        if( jobId in deletedJobs ) {
-            // if the job is already in the list if has been already deleted
-            log.debug "[AWS BATCH] cleanup = already deleted job $jobId"
+        if( !jobId )
             return false
-        }
-        synchronized (deletedJobs) {
-            // add the job id to the set of deleted jobs, if it's a new id, the `add` method
-            // returns true therefore the job should be deleted
-            final result = deletedJobs.add(jobId)
-            log.debug "[AWS BATCH] cleanup = should delete job $jobId: $result"
-            return result
-        }
+        // add the job id to the set of deleted jobs, if it's a new id, the `add` method
+        // returns true therefore the job should be deleted
+        final result = deletedJobs.add(jobId)
+        log.debug "[AWS BATCH] cleanup = should delete job $jobId: $result"
+        return result
     }
 
     CloudMachineInfo getMachineInfoByQueueAndTaskArn(String queue, String taskArn) {
@@ -307,9 +302,8 @@ class AwsBatchExecutor extends Executor implements ExtensionPoint, TaskArrayExec
 
     @Override
     void shutdown() {
-        def tasks = submitter.shutdownNow()
+        def tasks = submitter.shutdownGracefully(Duration.of('30 sec'), Duration.of('5 min'))
         if( tasks ) log.warn "Execution interrupted -- cleaning up execution pool"
-        submitter.awaitTermination(5, TimeUnit.MINUTES)
         // -- finally delete cleanup executor
         // start shutdown process
         reaper.shutdown()

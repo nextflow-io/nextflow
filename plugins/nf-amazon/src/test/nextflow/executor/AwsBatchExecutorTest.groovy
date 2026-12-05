@@ -17,14 +17,20 @@
 package nextflow.executor
 
 import java.nio.file.Path
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 import nextflow.Session
 import nextflow.SysEnv
 import nextflow.cloud.aws.batch.AwsBatchExecutor
 import nextflow.cloud.aws.batch.AwsOptions
 import nextflow.cloud.aws.util.S3PathFactory
+import nextflow.processor.ParallelPollingMonitor
 import nextflow.processor.TaskHandler
 import nextflow.processor.TaskRun
+import nextflow.util.ThrottlingExecutor
 import spock.lang.Specification
 import spock.lang.Unroll
 /**
@@ -141,6 +147,68 @@ class AwsBatchExecutorTest extends Specification {
         and:
         true    | false       | false   | '/fusion/work/dir'  | 'bash /fusion/work/dir/.command.run'
         false   | true        | false   | '/nfs/work/dir'     | 'bash /nfs/work/dir/.command.run > /nfs/work/dir/.command.log 2>&1'
+    }
+
+    def 'should let in-flight submission deliver terminateJob to reaper before reaper shuts down' () {
+        given:
+        def submitter = ThrottlingExecutor.create(new ThrottlingExecutor.Options().withPoolSize(1).withQueueSize(10).withPoolName('test-submitter'))
+        def reaper = ThrottlingExecutor.create(new ThrottlingExecutor.Options().withPoolSize(1).withQueueSize(10).withPoolName('test-reaper'))
+        def executor = new AwsBatchExecutor()
+        executor.@submitter = submitter
+        executor.@reaper = reaper
+
+        def accepting = new AtomicBoolean(true)
+        def session = Mock(Session) {
+            canSubmitTasks() >> { accepting.get() }
+            disableJobsCancellation >> false
+        }
+        def monitor = new ParallelPollingMonitor(submitter, [session: session, name: 'awsbatch', pollInterval: '1sec'])
+
+        def enteredSubmit = new CountDownLatch(1)
+        def releaseSubmit = new CountDownLatch(1)
+        def reaperKilled = new AtomicBoolean(false)
+        def queuedSubmitted = new AtomicInteger(0)
+
+        def inFlightHandler = Mock(TaskHandler) {
+            getTask() >> new TaskRun()
+            submit() >> {
+                enteredSubmit.countDown()
+                assert releaseSubmit.await(5, TimeUnit.SECONDS)
+            }
+            kill() >> {
+                reaper.submit({ reaperKilled.set(true) } as Runnable)
+            }
+        }
+        def queuedHandler = Mock(TaskHandler) {
+            getTask() >> new TaskRun()
+            submit() >> { queuedSubmitted.incrementAndGet() }
+        }
+
+        when: 'one submission is in flight and another is queued when abort + cleanup + shutdown occur'
+        monitor.submit(inFlightHandler)
+        assert enteredSubmit.await(5, TimeUnit.SECONDS)
+        monitor.submit(queuedHandler)
+
+        accepting.set(false)
+        monitor.cleanup()
+
+        def shutdownThread = Thread.start { executor.shutdown() }
+        // wait until shutdownGracefully() has drained the queued submission before releasing the in-flight RPC
+        def deadline = System.currentTimeMillis() + 5_000
+        while( !submitter.getQueue().isEmpty() && System.currentTimeMillis() < deadline ) {
+            Thread.sleep(10)
+        }
+        releaseSubmit.countDown()
+        shutdownThread.join(5_000)
+
+        then: 'in-flight job was killed via reaper before shutdown returned, and queued job was drained before executing'
+        !shutdownThread.isAlive()
+        reaperKilled.get()
+        queuedSubmitted.get() == 0
+        !monitor.hasInFlightSubmissions()
+        0 * queuedHandler.prepareLauncher()
+        submitter.isTerminated()
+        reaper.isTerminated()
     }
 
 }

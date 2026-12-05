@@ -17,6 +17,7 @@
 package nextflow.util
 
 import java.util.concurrent.Callable
+import java.util.concurrent.Future
 import java.util.concurrent.FutureTask
 import java.util.concurrent.PriorityBlockingQueue
 import java.util.concurrent.RejectedExecutionException
@@ -351,19 +352,35 @@ class ThrottlingExecutor extends ThreadPoolExecutor {
         }
     }
 
+    @Slf4j
     @CompileStatic
     private static class PriorityTask<V> extends FutureTask<V> implements Comparable<PriorityTask> {
 
         private short priority
+        private final Recoverable recoverable
 
-        PriorityTask(Callable<V> callable, short p) {
-            super(callable)
+        PriorityTask(Recoverable recoverable, short p) {
+            super((Callable<V>)recoverable)
+            this.recoverable = recoverable
             this.priority = p
         }
 
-        PriorityTask(Runnable runnable, V result, short p) {
-            super(runnable,result)
+        PriorityTask(Recoverable recoverable, V result, short p) {
+            super((Runnable)recoverable, result)
+            this.recoverable = recoverable
             this.priority = p
+        }
+
+        @Override
+        protected void done() {
+            if( recoverable != null ) {
+                try {
+                    recoverable.onDone()
+                }
+                catch( Throwable e ) {
+                    log.debug "Unexpected error in onDone callback", e
+                }
+            }
         }
 
         @Override
@@ -432,6 +449,13 @@ class ThrottlingExecutor extends ThreadPoolExecutor {
                 log.error("Unable to process client request", t)
             }
         }
+
+        /**
+         * Invoked once when the task reaches any terminal state (normal completion,
+         * failure including unexpected retry-handler errors, or cancellation before
+         * execution).
+         */
+        protected void onDone() {}
 
         private void handleSuccess0(Object result) {
             // invoke the success handler
@@ -680,6 +704,54 @@ class ThrottlingExecutor extends ThreadPoolExecutor {
         final result = submit((Callable)task)
         // get the result waiting if necessary
         return result.get()
+    }
+
+    /**
+     * Gracefully shut down this executor: stop accepting new submissions, discard
+     * queued tasks that have not started yet (cancelling their futures so callers
+     * waiting in {@link Future#get()} are released, and restoring semaphore permits),
+     * wait up to {@code graceTimeout} for in-flight tasks to complete without
+     * interruption, and fall back to {@link #shutdownNow()} if any remain active.
+     *
+     * @param graceTimeout maximum time to wait for in-flight tasks before interrupting
+     * @param forceTimeout maximum time to wait after {@link #shutdownNow()}
+     * @return the queued tasks discarded before execution
+     */
+    List<Runnable> shutdownGracefully(Duration graceTimeout, Duration forceTimeout) {
+        shutdown()
+
+        final List<Runnable> dropped = new ArrayList<>()
+        getQueue().drainTo(dropped)
+        for( Runnable task : dropped ) {
+            if( task instanceof Future ) {
+                ((Future)task).cancel(false)
+            }
+            semaphore?.release()
+        }
+        // Re-signal idle workers that may have entered workQueue.poll(keepAliveTime)
+        // before drainTo() emptied the queue, without interrupting active workers
+        shutdown()
+
+        final active = getActiveCount()
+        if( active > 0 ) {
+            log.info "Waiting up to ${graceTimeout} for ${active} in-flight request(s) in '${opts.poolName}' to complete"
+        }
+
+        try {
+            if( !awaitTermination(graceTimeout.millis, TimeUnit.MILLISECONDS) ) {
+                log.warn "Timed out after ${graceTimeout} waiting for in-flight requests in '${opts.poolName}' -- interrupting remaining workers"
+                shutdownNow()
+                if( !awaitTermination(forceTimeout.millis, TimeUnit.MILLISECONDS) ) {
+                    log.warn "Executor '${opts.poolName}' did not terminate within ${forceTimeout} after forced shutdown"
+                }
+            }
+        }
+        catch( InterruptedException e ) {
+            shutdownNow()
+            Thread.currentThread().interrupt()
+        }
+
+        return dropped
     }
 }
 

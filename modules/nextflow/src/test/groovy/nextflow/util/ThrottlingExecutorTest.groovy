@@ -17,10 +17,14 @@
 package nextflow.util
 
 import java.util.concurrent.Callable
+import java.util.concurrent.CancellationException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Future
 import java.util.concurrent.PriorityBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 import com.google.common.util.concurrent.RateLimiter
 import groovy.util.logging.Slf4j
@@ -286,6 +290,103 @@ class ThrottlingExecutorTest extends Specification {
         q.take() == 10
         q.take() == 20
         q.take() == 30
+    }
+
+    def 'should let in-flight task finish and cancel queued futures on shutdownGracefully' () {
+        given:
+        def exec = ThrottlingExecutor.create(new ThrottlingExecutor.Options().withPoolSize(1).withQueueSize(10).withPoolName('grace-test'))
+        def started = new CountDownLatch(1)
+        def release = new CountDownLatch(1)
+        def inFlightCompleted = new AtomicBoolean(false)
+        def inFlightDone = new AtomicInteger(0)
+        def queuedRan = new AtomicInteger(0)
+        def queuedDone = new AtomicInteger(0)
+        def proxyTarget = new Object() {
+            String ping() { queuedRan.incrementAndGet(); return 'pong' }
+        }
+
+        when: 'one task is in flight while two others are queued (including a synchronous doInvoke1 caller)'
+        exec.submit(new ThrottlingExecutor.Recoverable() {
+            @Override protected Object invoke() {
+                started.countDown()
+                assert release.await(5, TimeUnit.SECONDS)
+                inFlightCompleted.set(true)
+                return null
+            }
+            @Override protected void onDone() { inFlightDone.incrementAndGet() }
+        } as java.util.concurrent.Callable)
+        assert started.await(5, TimeUnit.SECONDS)
+
+        def queuedFuture = exec.submit(new ThrottlingExecutor.Recoverable() {
+            @Override protected Object invoke() { queuedRan.incrementAndGet(); return null }
+            @Override protected void onDone() { queuedDone.incrementAndGet() }
+        } as java.util.concurrent.Callable)
+        def callerError = new AtomicReference<Throwable>()
+        def proxyQueued = new CountDownLatch(1)
+        def syncCaller = Thread.start {
+            proxyQueued.countDown()
+            try {
+                exec.doInvoke1(proxyTarget, 'ping', new Object[0], 0 as byte)
+            }
+            catch( Throwable t ) {
+                callerError.set(t)
+            }
+        }
+        assert proxyQueued.await(5, TimeUnit.SECONDS)
+        // wait until the proxy call is actually enqueued behind the active worker
+        def deadline = System.currentTimeMillis() + 5_000
+        while( exec.getQueue().size() < 2 && System.currentTimeMillis() < deadline ) {
+            Thread.sleep(10)
+        }
+
+        def dropped = null
+        def shutdownThread = Thread.start {
+            dropped = exec.shutdownGracefully(Duration.of('5 sec'), Duration.of('5 sec'))
+        }
+        // let shutdownGracefully drain and cancel queued tasks before releasing the in-flight worker
+        while( !queuedFuture.isCancelled() && System.currentTimeMillis() < deadline ) {
+            Thread.sleep(10)
+        }
+        release.countDown()
+        shutdownThread.join(5_000)
+        syncCaller.join(5_000)
+
+        then:
+        !shutdownThread.isAlive()
+        !syncCaller.isAlive()
+        inFlightCompleted.get()
+        inFlightDone.get() == 1
+        queuedRan.get() == 0
+        dropped.size() == 2
+        queuedFuture.isCancelled()
+        queuedDone.get() == 1
+        callerError.get() instanceof CancellationException
+        exec.isTerminated()
+    }
+
+    def 'should fall back to shutdownNow when grace timeout expires on stuck worker' () {
+        given:
+        def exec = ThrottlingExecutor.create(new ThrottlingExecutor.Options().withPoolSize(1).withQueueSize(5).withPoolName('timeout-test'))
+        def started = new CountDownLatch(1)
+        def interrupted = new AtomicBoolean(false)
+
+        when:
+        exec.submit({
+            started.countDown()
+            try {
+                Thread.sleep(30_000)
+            }
+            catch( InterruptedException e ) {
+                interrupted.set(true)
+            }
+        } as Runnable)
+        assert started.await(5, TimeUnit.SECONDS)
+
+        exec.shutdownGracefully(Duration.of('50 ms'), Duration.of('5 sec'))
+
+        then:
+        interrupted.get()
+        exec.isTerminated()
     }
 
 }
