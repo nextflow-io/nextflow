@@ -50,15 +50,29 @@ The following [hints][process-hints] are supported:
 - `machineRequirement.maxSpotAttempts`
 - `machineRequirement.onDemandCostRatio`
 - `machineRequirement.provisioning`
+- `machineRequirement.snapshotEnabled`
 - `predictionModel`
 
-The `machineRequirement.*` hints override the corresponding field of the `seqera.executor.machineRequirement` config scope on a per-process basis. The `predictionModel` hint overrides the run-level `seqera.executor.predictionModel` for a single process. Set it to `qr/v1` or `qr/v2` to select a model, or to `none` to disable resource prediction for that process even when the run enables a model. When omitted, the process inherits the run-level prediction model. Use keys as-is, or with the `seqera/` prefix to restrict them to this executor.
+The `machineRequirement.*` hints override the corresponding field of the `seqera.executor.machineRequirement` config scope on a per-process basis. The `predictionModel` hint overrides the run-level `seqera.executor.predictionModel` for a single process. Set it to `qr/v1` or `qr/v2` to select a model, or to `none` to disable resource prediction for that process even when the run enables a model. When omitted, the process inherits the run-level prediction model. Use keys as-is, or with the `seqera/` prefix to restrict them to this executor. The `machineRequirement.snapshotEnabled` hint turns [Fusion Snapshots](https://docs.seqera.io/fusion/guide/snapshots) on (`true`) or off (`false`) for a single process, overriding `fusion.snapshots`. A process with snapshots off gets no default spot retry attempts.
 
 For example, to override the provisioning mode for a single process:
 
 ```nextflow
 process hello {
     hints 'seqera/machineRequirement.provisioning': 'spotFirst'
+
+    script:
+    """
+    your_command --here
+    """
+}
+```
+
+To disable Fusion Snapshots for a single process when the run enables them:
+
+```nextflow
+process hello {
+    hints 'seqera/machineRequirement.snapshotEnabled': false
 
     script:
     """

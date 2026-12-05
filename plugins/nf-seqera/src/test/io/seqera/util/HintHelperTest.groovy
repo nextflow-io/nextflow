@@ -19,6 +19,7 @@ package io.seqera.util
 import io.seqera.config.MachineRequirementOpts
 import nextflow.util.MemoryUnit
 import spock.lang.Specification
+import spock.lang.Unroll
 
 /**
  * Tests for {@link HintHelper}
@@ -203,6 +204,38 @@ class HintHelperTest extends Specification {
                 continue
             assert HintHelper.KNOWN_KEYS.contains("machineRequirement.${field.name}".toString())
         }
+    }
+
+    @Unroll
+    def 'should resolve snapshotEnabled hint'() {
+        expect:
+        HintHelper.resolveSnapshotEnabled(HINTS) == EXPECTED
+
+        where:
+        HINTS                                                   | EXPECTED
+        null                                                    | null
+        [:]                                                     | null
+        ['seqera/machineRequirement.snapshotEnabled': false]    | false
+        ['seqera/machineRequirement.snapshotEnabled': true]     | true
+        ['machineRequirement.snapshotEnabled': 'False']         | false
+    }
+
+    def 'should reject a non boolean snapshotEnabled hint'() {
+        when:
+        HintHelper.resolveSnapshotEnabled(['seqera/machineRequirement.snapshotEnabled': 'off'])
+        then:
+        def e = thrown(IllegalArgumentException)
+        e.message.contains('seqera/machineRequirement.snapshotEnabled')
+        e.message.contains('off')
+    }
+
+    def 'should not overlay snapshotEnabled hint onto config opts'() {
+        given:
+        def base = new MachineRequirementOpts([provisioning: 'spot'])
+        when:
+        def result = HintHelper.overlayHints(base, ['seqera/machineRequirement.snapshotEnabled': false])
+        then:
+        result.is(base)
     }
 
     def 'should error on unknown seqera hint'() {
