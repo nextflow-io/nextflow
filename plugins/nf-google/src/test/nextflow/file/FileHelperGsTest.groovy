@@ -260,4 +260,36 @@ class FileHelperGsTest extends Specification {
         'any'   | ['/work/ee/ff/file.txt', '/work/ee/ff/outdir']
     }
 
+    @Unroll
+    def 'should prune and match multi-segment glob #PATTERN (#TYPE) on GCS' () {
+        given:
+        def opts = LocalStorageHelper.getOptions()
+        def storage = opts.getService()
+        def fs = CloudStorageFileSystem.forBucket('fake', CloudStorageConfiguration.DEFAULT, opts)
+        def base = fs.getPath('/work/ee/ff')
+        and:
+        [
+            'work/ee/ff/out-busco/x/run_y/full_table.tsv',
+            'work/ee/ff/out-busco/x/other/skip.tsv',
+            'work/ee/ff/lineages/lin1/hmms/f1.hmm',
+            'work/ee/ff/dir1/a.txt',
+            'work/ee/ff/dir2/b.txt',
+            'work/ee/ff/dir3/c.txt',
+        ].each { String key ->
+            storage.create(BlobInfo.newBuilder(BlobId.of('fake', key)).build(), 'data'.bytes)
+        }
+
+        when:
+        def result = []
+        FileHelper.visitFiles([type: TYPE], base, PATTERN) { Path it -> result.add(it.toString()) }
+        then:
+        result.sort() == EXPECTED
+
+        where:
+        PATTERN                            | TYPE  | EXPECTED
+        'out-busco/*/run_*/full_table.tsv' | 'any' | ['/work/ee/ff/out-busco/x/run_y/full_table.tsv']
+        'out-busco/*/run_*'                | 'dir' | ['/work/ee/ff/out-busco/x/run_y']
+        'dir[12]/*.txt'                    | 'any' | ['/work/ee/ff/dir1/a.txt', '/work/ee/ff/dir2/b.txt']
+    }
+
 }

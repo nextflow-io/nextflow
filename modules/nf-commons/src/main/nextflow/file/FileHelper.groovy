@@ -931,6 +931,9 @@ class FileHelper {
         final relative = options.relative == true
 
         final matcher = getPathMatcherFor("$syntax:${filePattern}", folder.fileSystem)
+        final prefixMatchers = getPrefixMatchers(syntax.toString(), filePattern, folder)
+        // a plain N-segment glob cannot match below depth N, so cap any deeper user maxDepth at N-1
+        final int effectiveMaxDepth = prefixMatchers ? Math.min(maxDepth, prefixMatchers.size()) : maxDepth
         final singleParam = action.getMaximumNumberOfParameters() == 1
 
         Files.walkFileTree(folder, walkOptions, Integer.MAX_VALUE, new SimpleFileVisitor<Path>() {
@@ -950,7 +953,14 @@ class FileHelper {
                     singleParam ? action.call(result) : action.call(result,attrs)
                 }
 
-                return depth > maxDepth ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE
+                if( depth > effectiveMaxDepth )
+                    return FileVisitResult.SKIP_SUBTREE
+
+                // skip directories whose relative path cannot match the pattern prefix at this depth
+                if( prefixMatchers && depth>0 && !prefixMatchers.get(depth-1).matches(path) )
+                    return FileVisitResult.SKIP_SUBTREE
+
+                return FileVisitResult.CONTINUE
             }
 
             @Override
@@ -1033,6 +1043,52 @@ class FileHelper {
         // note: fileName can be null for root path
         def fileName = path.getFileName()
         return fileName ? fileName.toString()?.startsWith('.') : null
+    }
+
+    /**
+     * Build prefix {@link PathMatcher}s for each intermediate directory depth of a plain relative
+     * glob pattern (e.g. {@code out-busco/sub?/run_[0-9]/full_table.tsv} ->
+     * {@code [out-busco, out-busco/sub?, out-busco/sub?/run_[0-9]]}), so {@link #visitFiles}
+     * can prune subdirectories that cannot contain any match.
+     *
+     * <p>Matchers are evaluated against {@link #relativize0(Path, Path)}, the same path value
+     * used by the full pattern matcher, ensuring compatibility with remote file systems whose
+     * directory paths may preserve trailing slashes or rely on fallback glob matching.
+     *
+     * @return One matcher per intermediate directory level ({@code 1..N-1}), or {@code null} when
+     *         the pattern cannot be safely pruned by prefix (non-glob syntax, relative start folder,
+     *         non-Unix separator, single-segment pattern, {@code **}, {@code {}}, escapes, empty
+     *         segments, or {@code .}/{@code ..}).
+     */
+    @PackageScope
+    static List<PathMatcher> getPrefixMatchers(String syntax, String filePattern, Path folder) {
+        if( syntax != 'glob' || !filePattern || !folder.isAbsolute() )
+            return null
+        final fs = folder.fileSystem
+        if( fs.separator != '/' )
+            return null
+        if( filePattern.contains('**') || filePattern.contains('{') || filePattern.contains('}') || filePattern.contains('\\') )
+            return null
+        if( filePattern.startsWith('/') || filePattern.endsWith('/') || filePattern.contains('//') )
+            return null
+
+        final String[] segments = filePattern.split('/', -1)
+        if( segments.length < 2 )
+            return null
+        for( String seg : segments ) {
+            if( seg == '.' || seg == '..' )
+                return null
+        }
+
+        final List<PathMatcher> matchers = new ArrayList<>(segments.length - 1)
+        final StringBuilder prefix = new StringBuilder()
+        for( int i = 0; i < segments.length - 1; i++ ) {
+            if( i > 0 )
+                prefix.append('/')
+            prefix.append(segments[i])
+            matchers.add(getPathMatcherFor("glob:${prefix}", fs))
+        }
+        return matchers
     }
 
     @PackageScope
