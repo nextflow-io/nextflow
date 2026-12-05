@@ -47,6 +47,7 @@ import org.pf4j.PluginState
 import org.pf4j.PluginWrapper
 import org.pf4j.RuntimeMode
 import org.pf4j.update.DefaultUpdateRepository
+import org.pf4j.update.FileDownloader
 import org.pf4j.update.PluginInfo
 import org.pf4j.update.UpdateManager
 import org.pf4j.update.UpdateRepository
@@ -211,7 +212,7 @@ class PluginUpdater extends UpdateManager {
             while( repoId in existingIds )
                 repoId = "registry-${counter++}"
             existingIds.add(repoId)
-            final repo = new HttpPluginRepository(repoId, URI.create(url))
+            final repo = new HttpPluginRepository(repoId, URI.create(url), registryConfig.apiKey)
             log.debug "Adding plugin repository: ${repo.getClass().getSimpleName()} [${repo.id}]; url=${url}"
             addRepository(repo)
         }
@@ -251,6 +252,19 @@ class PluginUpdater extends UpdateManager {
                 result.put(it.key, result.get(it.value))
         }
         return result
+    }
+
+    /**
+     * Download with the registry that serves the release URL: releases are merged across
+     * registries, so the first registry that has the plugin may not be the one with the release.
+     */
+    @Override
+    protected FileDownloader getFileDownloader(String pluginId) {
+        final fallback = super.getFileDownloader(pluginId)
+        return { URL fileUrl ->
+            final repo = this.@repositories.find { it instanceof HttpPluginRepository && it.serves(fileUrl) }
+            (repo ? repo.fileDownloader : fallback).downloadFile(fileUrl)
+        } as FileDownloader
     }
 
     /**

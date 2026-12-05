@@ -169,6 +169,49 @@ class HttpPluginRepositoryTest extends Specification {
 
     // ------------------------------------------------------------------------
 
+    def 'send the registry token when fetching metadata'() {
+        given:
+        unit = new HttpPluginRepository("test-repo", new URI(wiremock.baseUrl()), 'my-token')
+        wiremock.stubFor(get(urlPathEqualTo("/v1/plugins/dependencies"))
+            .withHeader('Authorization', equalTo('Bearer my-token'))
+            .willReturn(aResponse()
+                .withStatus(200)
+                .withBody('{ "plugins": [ { "id": "nf-fake", "releases": [ { "version": "1.0.0", "url": "http://example.com/fake.zip", "date": "2025-03-21T10:40:36Z" } ] } ] }')))
+
+        when:
+        unit.prefetch([new PluginRef("nf-fake")])
+
+        then:
+        unit.getPlugins().keySet() == ['nf-fake'] as Set
+    }
+
+    def 'send the registry token on download only to the registry host'() {
+        given:
+        unit = new HttpPluginRepository("test-repo", new URI(wiremock.baseUrl()), 'my-token')
+        // the registry is on localhost; 127.0.0.1 is another host
+        def other = "http://127.0.0.1:${wiremock.port()}"
+        wiremock.stubFor(get(urlEqualTo("/v1/plugins/nf-fake/1.0.0/download"))
+            .withHeader('Authorization', equalTo('Bearer my-token'))
+            .willReturn(aResponse().withStatus(302).withHeader('Location', "${other}/bucket/nf-fake-1.0.0.zip")))
+        wiremock.stubFor(get(urlEqualTo("/bucket/nf-fake-1.0.0.zip"))
+            .withHeader('Authorization', absent())
+            .willReturn(aResponse().withStatus(200).withBody('zip-content')))
+
+        when:
+        def file = unit.getFileDownloader().downloadFile(new URL("${wiremock.baseUrl()}/v1/plugins/nf-fake/1.0.0/download"))
+
+        then:
+        file.text == 'zip-content'
+
+        when:
+        file = unit.getFileDownloader().downloadFile(new URL("${other}/bucket/nf-fake-1.0.0.zip"))
+
+        then:
+        file.text == 'zip-content'
+    }
+
+    // ------------------------------------------------------------------------
+
     def 'handle prefetch error when metadata service is unavailable'() {
         setup:
         wiremock.stop()
