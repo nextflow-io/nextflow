@@ -282,11 +282,13 @@ class TowerObserverTest extends Specification {
         aroundNow(req1.instant)
 
         when:
+        meta.complete = OffsetDateTime.now()
         def req = observer.makeBeginReq(session)
         then:
         observer.getWorkflowId() >> '12345'
         and:
         req.workflow.id == '12345'
+        !req.workflow.containsKey('complete')
         req.workflow.params == [foo:'Hello', bar:'World']
         req.workflow.outFile == 'out.file'
         req.workflow.logFile == 'log.file'
@@ -409,6 +411,18 @@ class TowerObserverTest extends Specification {
         observer.@sender?.interrupt()
     }
 
+    def 'should not send begin request when the session was aborted' () {
+        given:
+        def towerClient = Mock(TowerClient)
+        def observer = new TowerObserver(Mock(Session) { isAborted() >> true }, towerClient, null, [:])
+
+        when:
+        observer.onFlowBegin()
+        then:
+        0 * towerClient.traceBegin(_, _, _)
+        observer.@sender == null
+    }
+
     def 'should fetch workflow meta' () {
         given:
         def session = Mock(Session)
@@ -472,15 +486,16 @@ class TowerObserverTest extends Specification {
         observer.getNewContainers([trace1, trace2, trace3]) == [c2]
     }
 
-    def 'should not send complete request when onFlowBegin was not invoked' () {
+    def 'should send begin and complete requests when onFlowBegin was not invoked' () {
         given:
-        def session = Mock(Session)
         def towerClient = Mock(TowerClient)
-        def observer = Spy(new TowerObserver(session, towerClient, null, [:]))
+        def observer = Spy(new TowerObserver(Mock(Session), towerClient, null, [:]))
         def reports = Mock(TowerReports)
         observer.@reports = reports
         observer.@workflowId = 'xyz-123'
         observer.@sender = null
+        observer.makeBeginReq(_) >> [begin: true]
+        observer.makeCompleteReq(_) >> [complete: true]
 
         when:
         observer.onFlowComplete()
@@ -488,6 +503,48 @@ class TowerObserverTest extends Specification {
         then:
         1 * reports.publishRuntimeReports()
         1 * reports.flowComplete()
+
+        then:
+        1 * towerClient.traceBegin([begin: true], _, 'xyz-123')
+
+        then:
+        1 * towerClient.traceComplete([complete: true], _, 'xyz-123')
+    }
+
+    def 'should not join the sender thread when it calls onFlowComplete itself' () {
+        given:
+        def towerClient = Mock(TowerClient)
+        def observer = Spy(new TowerObserver(Mock(Session), towerClient, null, [:]))
+        observer.@reports = Mock(TowerReports)
+        observer.@workflowId = 'xyz-123'
+        observer.makeCompleteReq(_) >> [complete: true]
+        def sender = new Thread({ observer.onFlowComplete() })
+        observer.@sender = sender
+
+        when:
+        sender.start()
+        sender.join(5_000)
+
+        then:
+        !sender.isAlive()
+        0 * towerClient.traceBegin(_, _, _)
+        1 * towerClient.traceComplete([complete: true], _, 'xyz-123')
+    }
+
+    def 'should not fail when the begin request fails' () {
+        given:
+        def towerClient = Mock(TowerClient)
+        def observer = Spy(new TowerObserver(Mock(Session), towerClient, null, [:]))
+        observer.@reports = Mock(TowerReports)
+        observer.@workflowId = 'xyz-123'
+        observer.@sender = null
+        observer.makeBeginReq(_) >> [:]
+
+        when:
+        observer.onFlowComplete()
+
+        then:
+        1 * towerClient.traceBegin(_, _, _) >> { throw new AbortRunException('boom') }
         0 * towerClient.traceComplete(_, _, _)
     }
 
