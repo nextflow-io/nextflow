@@ -17,12 +17,19 @@
 package nextflow.cloud.google.batch
 
 import java.nio.file.Path
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 import com.google.cloud.storage.contrib.nio.CloudStorageFileSystem
 import nextflow.Session
 import nextflow.SysEnv
+import nextflow.cloud.google.batch.client.BatchClient
+import nextflow.cloud.google.batch.logging.BatchLogging
+import nextflow.processor.ParallelPollingMonitor
 import nextflow.processor.TaskHandler
 import nextflow.processor.TaskRun
+import nextflow.util.ThrottlingExecutor
 import spock.lang.Specification
 import spock.lang.Unroll
 /**
@@ -155,5 +162,72 @@ class GoogleBatchExecutorTest extends Specification {
         !executor.shouldDeleteJob('job-2')
         !executor.shouldDeleteJob('job-3')
         !executor.shouldDeleteJob('job-3')
+    }
+
+    def 'should let in-flight submission deliver deleteJob to reaper before reaper and client shut down' () {
+        given:
+        def submitter = ThrottlingExecutor.create(new ThrottlingExecutor.Options().withPoolSize(1).withQueueSize(10).withPoolName('gbatch-submitter'))
+        def reaper = ThrottlingExecutor.create(new ThrottlingExecutor.Options().withPoolSize(1).withQueueSize(10).withPoolName('gbatch-reaper'))
+        def client = Mock(BatchClient)
+        def logging = Mock(BatchLogging)
+        def executor = new GoogleBatchExecutor()
+        executor.@submitter = submitter
+        executor.@reaper = reaper
+        executor.@client = client
+        executor.@logging = logging
+
+        def accepting = new AtomicBoolean(true)
+        def session = Mock(Session) {
+            canSubmitTasks() >> { accepting.get() }
+            disableJobsCancellation >> false
+        }
+        def monitor = new ParallelPollingMonitor(submitter, [session: session, name: 'google-batch', pollInterval: '1sec'])
+
+        def enteredSubmit = new CountDownLatch(1)
+        def releaseSubmit = new CountDownLatch(1)
+        def clientClosed = new AtomicBoolean(false)
+        def reaperSawOpenClient = new AtomicBoolean(false)
+        def inFlightHandler = Mock(TaskHandler) {
+            getTask() >> new TaskRun()
+            submit() >> {
+                enteredSubmit.countDown()
+                assert releaseSubmit.await(5, TimeUnit.SECONDS)
+            }
+            kill() >> {
+                reaper.submit({
+                    reaperSawOpenClient.set(!clientClosed.get())
+                    client.deleteJob('job-1')
+                } as Runnable)
+            }
+        }
+        def queuedHandler = Mock(TaskHandler) { getTask() >> new TaskRun() }
+
+        when:
+        monitor.submit(inFlightHandler)
+        assert enteredSubmit.await(5, TimeUnit.SECONDS)
+        monitor.submit(queuedHandler)
+
+        accepting.set(false)
+        monitor.cleanup()
+
+        def shutdownThread = Thread.start { executor.shutdown() }
+        def deadline = System.currentTimeMillis() + 5_000
+        while( !submitter.getQueue().isEmpty() && System.currentTimeMillis() < deadline ) {
+            Thread.sleep(10)
+        }
+        releaseSubmit.countDown()
+        shutdownThread.join(5_000)
+
+        then:
+        !shutdownThread.isAlive()
+        reaperSawOpenClient.get()
+        !monitor.hasInFlightSubmissions()
+        0 * queuedHandler.prepareLauncher()
+        0 * queuedHandler.submit()
+        1 * client.deleteJob('job-1')
+        1 * client.shutdown() >> { clientClosed.set(true) }
+        1 * logging.close()
+        submitter.isTerminated()
+        reaper.isTerminated()
     }
 }
