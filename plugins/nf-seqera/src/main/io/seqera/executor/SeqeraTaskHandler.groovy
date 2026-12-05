@@ -134,12 +134,14 @@ class SeqeraTaskHandler extends TaskHandler implements FusionAwareTask {
             executor.getSeqeraConfig().machineRequirement,
             task.config.getHints()
         )
+        // a `seqera/machineRequirement.snapshotEnabled` hint turns Fusion snapshots on or off for this process
+        final snapshotEnabled = snapshotEnabled(task.config.getHints())
         final machineReq = SchemaMapperUtil.toMachineRequirement(
             baseMachineOpts,
             task.getContainerPlatform(),
             task.config.getDisk(),
-            fusionConfig().snapshotsEnabled(),
-            maxSpotAttempts(baseMachineOpts)
+            snapshotEnabled,
+            maxSpotAttempts(baseMachineOpts, snapshotEnabled)
         )
         // per-task prediction model, in order of precedence:
         // - an explicit `seqera/predictionModel` hint
@@ -217,7 +219,16 @@ class SeqeraTaskHandler extends TaskHandler implements FusionAwareTask {
         return true
     }
 
-    protected int maxSpotAttempts(MachineRequirementOpts opts) {
+    /**
+     * Whether the task runs with Fusion snapshots: the process {@code machineRequirement.snapshotEnabled}
+     * hint when set, else the run-level {@code fusion.snapshots} setting.
+     */
+    protected boolean snapshotEnabled(Map<String,Object> hints) {
+        final hint = HintHelper.resolveSnapshotEnabled(hints)
+        return hint != null ? hint : fusionConfig().snapshotsEnabled()
+    }
+
+    protected int maxSpotAttempts(MachineRequirementOpts opts, boolean snapshotEnabled) {
         final result = opts?.maxSpotAttempts
         if( result != null && result < 0 )
             throw new IllegalArgumentException("Invalid maxSpotAttempts value: ${result} -- the value must be zero or a positive number")
@@ -225,7 +236,7 @@ class SeqeraTaskHandler extends TaskHandler implements FusionAwareTask {
             return result
         // when fusion snapshot is enabled max attempt should be > 0
         // to enable to allow snapshot retry the job execution in a new compute instance
-        return fusionConfig().snapshotsEnabled() ? FusionConfig.DEFAULT_SNAPSHOT_MAX_SPOT_ATTEMPTS : 0
+        return snapshotEnabled ? FusionConfig.DEFAULT_SNAPSHOT_MAX_SPOT_ATTEMPTS : 0
     }
 
     /**

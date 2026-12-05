@@ -1711,7 +1711,7 @@ class SeqeraTaskHandlerTest extends Specification {
         def handler = new SeqeraTaskHandler(task, executor)
 
         expect:
-        handler.maxSpotAttempts(ATTEMPTS != null ? new MachineRequirementOpts([maxSpotAttempts: ATTEMPTS]) : null) == EXPECTED
+        handler.maxSpotAttempts(ATTEMPTS != null ? new MachineRequirementOpts([maxSpotAttempts: ATTEMPTS]) : null, SNAPSHOTS) == EXPECTED
 
         cleanup:
         Global.config = null
@@ -1727,6 +1727,30 @@ class SeqeraTaskHandlerTest extends Specification {
         2           | true      | 2
     }
 
+    @Unroll
+    def 'should resolve snapshots from the hint, else from the fusion config' () {
+        given:
+        Global.config = [fusion: [enabled: true, snapshots: SNAPSHOTS]]
+        def executor = Mock(SeqeraExecutor) { getClient() >> Mock(SchedClient); isFusionEnabled() >> true }
+        def proc = Mock(TaskProcessor) { getExecutor() >> executor }
+        def task = Mock(TaskRun) { getWorkDir() >> Paths.get('/work/ab/cd1234'); getProcessor() >> proc }
+        def handler = new SeqeraTaskHandler(task, executor)
+
+        expect:
+        handler.snapshotEnabled(HINTS) == EXPECTED
+
+        cleanup:
+        Global.config = null
+
+        where:
+        SNAPSHOTS | HINTS                                                   | EXPECTED
+        true      | [:]                                                     | true
+        false     | [:]                                                     | false
+        true      | ['seqera/machineRequirement.snapshotEnabled': false]    | false
+        false     | ['seqera/machineRequirement.snapshotEnabled': true]     | true
+        true      | ['machineRequirement.snapshotEnabled': 'false']         | false
+    }
+
     def 'should reject negative max spot attempts' () {
         given:
         Global.config = [fusion: [enabled: true, snapshots: true]]
@@ -1736,7 +1760,7 @@ class SeqeraTaskHandlerTest extends Specification {
         def handler = new SeqeraTaskHandler(task, executor)
 
         when:
-        handler.maxSpotAttempts(new MachineRequirementOpts([maxSpotAttempts: -1]))
+        handler.maxSpotAttempts(new MachineRequirementOpts([maxSpotAttempts: -1]), true)
 
         then:
         def e = thrown(IllegalArgumentException)
