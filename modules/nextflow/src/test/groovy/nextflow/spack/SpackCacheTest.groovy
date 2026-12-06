@@ -130,6 +130,32 @@ class SpackCacheTest extends Specification {
 
     }
 
+    def 'should delete a non-empty env directory when the creation fails' () {
+        given:
+        def ENV = 'bwa@1.1.1'
+        def folder = Files.createTempDirectory('test')
+        def PREFIX = folder.resolve('env')
+        def cache = Spy(SpackCache)
+
+        when:
+        cache.createLocalSpackEnv0(ENV, PREFIX, null)
+        then:
+        // the command fails after the env has been created, e.g. in the install stage
+        1 * cache.runCommand( "spack env create -d $PREFIX ; spack env activate $PREFIX ; spack add $ENV ; spack env view enable ; spack config add concretizer:unify:true ; spack config add concretizer:reuse:false ; spack concretize -f ; spack install -y ; spack env deactivate" ) >> {
+            Files.createDirectories(PREFIX.resolve('.spack-env'))
+            Files.createFile(PREFIX.resolve('spack.yaml'))
+            throw new IllegalStateException('Failed to create Spack environment')
+        }
+        and:
+        def e = thrown(IllegalStateException)
+        e.message == 'Failed to create Spack environment'
+        and:
+        !Files.exists(PREFIX)
+
+        cleanup:
+        folder?.deleteDir()
+    }
+
     def 'should create spack env with options' () {
         given:
         def ENV = 'bwa@1.1.1'
