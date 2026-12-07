@@ -1157,7 +1157,7 @@ class PluginUpdaterTest extends Specification {
         def e2 = thrown(IllegalArgumentException)
         e2.message.startsWith('Unknown plugin id: nfx -- cause: Invalid response while fetching plugin metadata')
 
-        when: 'no version fails in the latest version lookup'
+        when: 'without a version, it fails in the latest version lookup'
         updater.installPlugin('nfx', null)
         then:
         def e3 = thrown(IllegalStateException)
@@ -1234,6 +1234,34 @@ class PluginUpdaterTest extends Specification {
         def e = thrown(PluginRuntimeException)
         e.message.startsWith("Plugin ${PLUGIN_ID} does not exist in any repository -- cause: ")
         e.message.contains('Plugin id my%2Fplugin is invalid')
+
+        cleanup:
+        folder?.deleteDir()
+    }
+
+    def 'should not reuse the metadata error of an earlier lookup' () {
+        given:
+        def folder = Files.createTempDirectory('test')
+        wiremock.stubFor(get(urlPathEqualTo('/v1/plugins/dependencies')).willReturn(aResponse().withStatus(500).withBody('Server error')))
+        def local = localCache(folder.resolve('plugins'), ['1.0.0'])
+        def manager = new LocalPluginManager(local)
+        manager.loadPluginFromPath(local.resolve("${PLUGIN_ID}-1.0.0"))
+        def updater = new PluginUpdater(manager, local, new URL("http://localhost:${wiremock.port()}/"), false)
+
+        when:
+        updater.updatePlugin(PLUGIN_ID, '2.0.0')
+        then:
+        def e1 = thrown(PluginRuntimeException)
+        e1.message.contains('Server error')
+
+        when: 'the registry answers, but does not have the plugin'
+        wiremock.resetAll()
+        wiremock.stubFor(get(urlPathEqualTo('/v1/plugins/dependencies')).willReturn(aResponse().withStatus(200).withBody('{ "plugins": [] }')))
+        updater.updatePlugin(PLUGIN_ID, '2.0.0')
+        then:
+        def e2 = thrown(PluginRuntimeException)
+        e2.message == "Plugin ${PLUGIN_ID} does not exist in any repository"
+        e2.cause == null
 
         cleanup:
         folder?.deleteDir()

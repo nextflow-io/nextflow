@@ -81,8 +81,8 @@ class PluginUpdater extends UpdateManager {
     @PackageScope
     final Map<String,String> aliases = new ConcurrentHashMap<>()
 
-    // the last metadata error per plugin id, so the final error can show why the plugin was not found
-    private Map<String,PluginRuntimeException> metadataErrors = new HashMap<>()
+    // last metadata error per plugin id, used as the cause when the plugin is not found
+    private final Map<String,PluginRuntimeException> metadataErrors = new ConcurrentHashMap<>()
 
     protected PluginUpdater(CustomPluginManager pluginManager) {
         super(pluginManager)
@@ -378,6 +378,8 @@ class PluginUpdater extends UpdateManager {
      * @param id The plugin Id
      */
     protected void fetchMissingMetadata(String id) {
+        // an error from an earlier fetch must not become the cause of this lookup
+        metadataErrors.remove(id)
         if( offline )
             return
         // use direct field access for the same reason as prefetchMetadata()
@@ -628,6 +630,8 @@ class PluginUpdater extends UpdateManager {
             // the registry may have just told us the plugin moved
             id = canonical(id)
         }
+        else
+            metadataErrors.remove(id)
 
         def version = requestedVersion
         if( !version ) {
@@ -778,7 +782,7 @@ class PluginUpdater extends UpdateManager {
         fetchMissingMetadata(id)
         PluginInfo pluginInfo = getPluginsMap().get(id)
         if (pluginInfo == null) {
-            final cause = metadataErrors.get(id)
+            final cause = registryError(id)
             throw new PluginRuntimeException(cause, '{}', withCause("Plugin $id does not exist in any repository", cause))
         }
 
@@ -837,7 +841,7 @@ class PluginUpdater extends UpdateManager {
 
         PluginInfo pluginInfo = getPluginsMap().get(canonical(id))
         if( !pluginInfo ) {
-            final cause = metadataErrors.get(id)
+            final cause = registryError(id)
             throw new IllegalArgumentException(withCause("Unknown plugin id: $id", cause), cause)
         }
 
