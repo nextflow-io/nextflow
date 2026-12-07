@@ -99,7 +99,7 @@ class PluginUpdater extends UpdateManager {
      * The namespaced ID of a moved plugin, or the given ID
      */
     String canonical(String id) {
-        return id ? aliases.getOrDefault(id, id) : id
+        return id ? aliases.get(id) ?: defaultPlugins.canonical(id) : id
     }
 
     private void readCanonicalIds() {
@@ -132,7 +132,7 @@ class PluginUpdater extends UpdateManager {
     }
 
     private boolean isMoved(String id) {
-        return id.contains('/') && aliases.get(PluginRef.name(id)) == id
+        return id.contains('/') && canonical(PluginRef.name(id)) == id
     }
 
     // load0 needs a real folder, not a link
@@ -404,7 +404,7 @@ class PluginUpdater extends UpdateManager {
         // reuses the cached copy whenever the store directory exists (it only downloads when
         // missing), so its presence is the authoritative signal that no remote metadata is
         // required to start the plugin.
-        return pluginsStore != null && FilesEx.exists(pluginsStore.resolve("${PluginRef.dirName(ref.id)}-${ref.version}"))
+        return pluginsStore != null && FilesEx.exists(pluginsStore.resolve("${PluginRef.dirName(canonical(ref.id))}-${ref.version}"))
     }
 
     /**

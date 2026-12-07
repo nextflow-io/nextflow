@@ -62,6 +62,11 @@ class DefaultPlugins {
         return find(pluginId) != null
     }
 
+    // resolves a plain core plugin name from plugins-info, with no registry call, so it works offline
+    String canonical(String pluginId) {
+        return find(pluginId)?.id ?: pluginId
+    }
+
     // a moved core plugin is known by its plain name and its `nextflow-io` ID
     private PluginRef find(String pluginId) {
         final result = plugins.get(pluginId)

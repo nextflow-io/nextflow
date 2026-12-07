@@ -174,7 +174,7 @@ class CmdAuth extends CmdBase implements UsageAware {
         // setup the plugins system and load the secrets provider
         Plugins.init()
         // load the config
-        Plugins.start('nf-tower')
+        Plugins.start('nextflow-io/nf-tower')
         // get Auth command operations implementation from plugins
         return Plugins.getExtension(AuthCommand)
     }

@@ -565,6 +565,20 @@ class PluginNamespaceTest extends Specification {
         isLink('myorg~nf-foo-1.0.0', 'nf-foo-1.0.0')
     }
 
+    def 'should reuse offline the plain folder of a core plugin' () {
+        given: 'no registry, so only plugins-info knows the core plugin moved'
+        stored('nf-amazon-3.12.0', 'nf-amazon', '3.12.0')
+        def updater = updater(true)
+        updater.@defaultPlugins = new DefaultPlugins(plugins: ['nextflow-io/nf-amazon': new PluginRef('nextflow-io/nf-amazon', '3.13.0')])
+
+        when:
+        updater.prepareAndStart(updater.canonical('nf-amazon'), '3.12.0')
+
+        then:
+        loaded(updater) == ['nextflow-io/nf-amazon']
+        isLink('nextflow-io~nf-amazon-3.12.0', 'nf-amazon-3.12.0')
+    }
+
     def 'should never link to a link or to an incomplete folder' () {
         given:
         def z = zip('nf-foo', '1.0.0', ns: 'org1')
