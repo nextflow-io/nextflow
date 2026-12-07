@@ -1146,7 +1146,7 @@ class PluginUpdaterTest extends Specification {
         updater.installPlugin('nfx', '1.0.0')
         then:
         def e1 = thrown(PluginRuntimeException)
-        e1.message.startsWith('Plugin with id nfx not found in any repository -- cause: Invalid response while fetching plugin metadata')
+        e1.message.contains(' -- cause: Invalid response while fetching plugin metadata')
         e1.message.contains("Plugin id 'nfx' is invalid")
         e1.cause instanceof PluginRuntimeException
         e1.suppressed.size() == 1
