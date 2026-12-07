@@ -43,6 +43,8 @@ class PipelineSource {
     String revision
     String commitId
     String registryUrl
+    /** Checksum of the release bundle; null for a release from Git */
+    String artifactChecksum
 
     static boolean isValidName(String name) {
         return name && NAME_PATTERN.matcher(name).matches()
@@ -76,7 +78,8 @@ class PipelineSource {
             repositoryUrl: pipeline.repositoryUrl,
             revision: release.gitRevision,
             commitId: release.commitId,
-            registryUrl: client.primaryUrl())
+            registryUrl: client.primaryUrl(),
+            artifactChecksum: release.artifact?.checksum)
     }
 
     /**

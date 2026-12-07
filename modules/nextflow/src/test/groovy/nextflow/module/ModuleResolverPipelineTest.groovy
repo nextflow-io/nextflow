@@ -18,9 +18,11 @@ package nextflow.module
 
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardCopyOption
 
 import io.seqera.npr.api.schema.v1.Module
 import io.seqera.npr.api.schema.v1.Pipeline
+import io.seqera.npr.api.schema.v1.PipelineArtifact
 import io.seqera.npr.api.schema.v1.PipelineRelease
 import io.seqera.npr.api.schema.v1.PipelineReleaseStatus
 import io.seqera.npr.client.RegistryClient
@@ -92,6 +94,49 @@ class ModuleResolverPipelineTest extends Specification {
         installed.installedVersion == '3.14.0'
         installed.integrity == ModuleIntegrity.VALID
         Files.list(dir().parent).count() == 1
+    }
+
+    def 'installs a pipeline from its bundle'() {
+        given: 'a bundle release'
+        def src = Files.createDirectories(base.resolve('src'))
+        src.resolve('main.nf').text = 'hello'
+        Files.createDirectories(src.resolve('bin')).resolve('run.sh').text = 'echo'
+        src.resolve('bin/run.sh').toFile().setExecutable(true)
+        def bundle = base.resolve('p.tar.gz')
+        def checksum = PipelineBundle.create(src, bundle)
+        def bundled = release('2.0.0', null).gitRevision(null).artifact(new PipelineArtifact().checksum(checksum))
+
+        when:
+        resolver().installWithDependencies(ref)
+        then:
+        client.getModule(_) >> { throw notFound() }
+        client.getPipeline(_) >> pipeline(bundled).repositoryUrl(null)
+        1 * client.downloadPipelineRelease('nf-core/rnaseq', '2.0.0', _) >> { args -> Files.copy(bundle, args[2] as Path, StandardCopyOption.REPLACE_EXISTING); null }
+        0 * fetcher._
+        and:
+        dir().resolve('main.nf').text == 'hello'
+        Files.isExecutable(dir().resolve('bin/run.sh'))
+        ModuleInfo.load(dir(), 'artifactChecksum') == checksum
+        new ModuleStorage(base).getInstalledModule(ref).integrity == ModuleIntegrity.VALID
+    }
+
+    def 'rejects a bundle that does not match its checksum'() {
+        given:
+        def src = Files.createDirectories(base.resolve('src'))
+        src.resolve('main.nf').text = 'hello'
+        def bundle = base.resolve('p.tar.gz')
+        PipelineBundle.create(src, bundle)
+        def bundled = release('2.0.0', null).artifact(new PipelineArtifact().checksum('sha256:' + '0' * 64))
+
+        when:
+        resolver().installWithDependencies(ref)
+        then:
+        client.getModule(_) >> { throw notFound() }
+        client.getPipeline(_) >> pipeline(bundled)
+        client.downloadPipelineRelease(*_) >> { args -> Files.copy(bundle, args[2] as Path, StandardCopyOption.REPLACE_EXISTING); null }
+        def e = thrown(AbortOperationException)
+        e.message == 'Checksum mismatch for pipeline nf-core/rnaseq@2.0.0'
+        !Files.exists(dir())
     }
 
     def 'records the fetched commit when the release has no commit id'() {

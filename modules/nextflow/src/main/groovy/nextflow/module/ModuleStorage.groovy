@@ -18,6 +18,7 @@ package nextflow.module
 
 import groovy.transform.CompileStatic
 import groovy.util.logging.Slf4j
+import io.seqera.npr.client.RegistryClient
 import nextflow.Const
 import nextflow.exception.AbortOperationException
 import nextflow.file.FileHelper
@@ -270,14 +271,19 @@ class ModuleStorage {
      * @param reference The pipeline reference
      * @param source The pipeline release
      * @param fetcher The Git fetcher
+     * @param client The registry client, to download a bundle release
      * @return The InstalledModule object
      */
-    InstalledModule installPipeline(ModuleReference reference, PipelineSource source, PipelineGitFetcher fetcher) {
+    InstalledModule installPipeline(ModuleReference reference, PipelineSource source, PipelineGitFetcher fetcher, RegistryClient client) {
         final dir = getModuleDir(reference)
         Files.createDirectories(dir.parent)
         final tmp = Files.createTempDirectory(dir.parent, ".tmp-${dir.fileName}-")
         try {
-            final commit = fetcher.fetch(source.repositoryUrl, source.revision, source.commitId, tmp)
+            String commit = null
+            if( source.artifactChecksum )
+                extractBundle(client, source, tmp)
+            else
+                commit = fetcher.fetch(source.repositoryUrl, source.revision, source.commitId, tmp)
             // an include always uses main.nf
             if( !Files.exists(tmp.resolve(Const.DEFAULT_MAIN_FILE_NAME)) ) {
                 final declared = source.workflowPath && source.workflowPath != Const.DEFAULT_MAIN_FILE_NAME ? " (its main script is `${source.workflowPath}`)" : ''
@@ -291,6 +297,7 @@ class ModuleStorage {
                 repositoryUrl: source.repositoryUrl,
                 revision: source.revision,
                 commitId: source.commitId ?: commit,
+                artifactChecksum: source.artifactChecksum,
                 workflowPath: source.workflowPath,
                 registryUrl: source.registryUrl,
                 checksum: checksum
@@ -318,6 +325,20 @@ class ModuleStorage {
         }
         log.debug "Installed pipeline ${reference}@${source.version} to ${dir}"
         return getInstalledModule(reference)
+    }
+
+    /** Download the bundle of a release, check its checksum and extract it */
+    private static void extractBundle(RegistryClient client, PipelineSource source, Path target) {
+        final bundle = Files.createTempFile('nf-pipeline-', '.tar.gz')
+        try {
+            client.downloadPipelineRelease(source.name, source.version, bundle)
+            if( !source.artifactChecksum.replaceFirst(/(?i)^sha256:/, '').equalsIgnoreCase(computeBundleChecksum(bundle)) )
+                throw new AbortOperationException("Checksum mismatch for pipeline ${source.name}@${source.version}")
+            extractTarGz(bundle, target, true)
+        }
+        finally {
+            Files.deleteIfExists(bundle)
+        }
     }
 
     /**
@@ -409,13 +430,14 @@ class ModuleStorage {
      * @param tarGzFile The tar.gz file path
      * @param targetDir The target directory
      */
-    private void extractTarGz(Path tarGzFile, Path targetDir) {
+    private static void extractTarGz(Path tarGzFile, Path targetDir, boolean pipeline = false) {
         Files.newInputStream(tarGzFile).withCloseable { fis ->
             new GzipCompressorInputStream(fis).withCloseable { gzis ->
                 new TarArchiveInputStream(gzis).withCloseable { tis ->
                     TarArchiveEntry entry
                     while ((entry = tis.nextTarEntry) != null) {
-                        if( isExcludedEntry(entry.name) )
+                        // a pipeline ships its own tests/ and modules/
+                        if( !pipeline && isExcludedEntry(entry.name) )
                             continue
                         def targetPath = targetDir.resolve(entry.name)
 
@@ -434,6 +456,8 @@ class ModuleStorage {
 
                             // Write file
                             Files.copy(tis, targetPath)
+                            if( pipeline && (entry.mode & 0100) != 0 )
+                                targetPath.toFile().setExecutable(true, false)
                         }
                     }
                 }
