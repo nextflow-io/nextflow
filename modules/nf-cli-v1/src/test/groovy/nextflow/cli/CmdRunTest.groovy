@@ -21,6 +21,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 import io.seqera.npr.api.schema.v1.Pipeline
+import io.seqera.npr.api.schema.v1.PipelineArtifact
 import io.seqera.npr.api.schema.v1.PipelineRelease
 import io.seqera.npr.client.RegistryClient
 import io.seqera.npr.client.RegistryException
@@ -580,6 +581,30 @@ class CmdRunTest extends Specification {
         then:
         def e = thrown(AbortOperationException)
         e.message.contains('not found in the registry')
+    }
+
+    def 'should refuse to run a bundle release' () {
+        given:
+        def client = Mock(RegistryClient)
+        def release = new PipelineRelease().version('1.0.0').artifact(new PipelineArtifact().checksum('sha256:abc'))
+        client.getPipeline('acme/hello') >> new Pipeline().latest(release)
+
+        when:
+        runCmd(registryClient: client, hubProvider: 'registry.nextflow.io').registryLookup('acme/hello')
+
+        then:
+        def e = thrown(AbortOperationException)
+        e.message == 'Pipeline acme/hello@1.0.0 is a registry bundle, and `run`, `pull` and `clone` don\'t support bundles yet -- install it with `nextflow module install acme/hello`'
+    }
+
+    def 'should run a release with a bundle and a Git commit from Git' () {
+        given:
+        def client = Mock(RegistryClient)
+        def release = new PipelineRelease().version('1.0.0').commitId('abc').artifact(new PipelineArtifact().checksum('sha256:abc'))
+        client.getPipeline('acme/hello') >> new Pipeline().repositoryUrl('https://github.com/acme/hello').latest(release)
+
+        expect:
+        runCmd(registryClient: client, hubProvider: 'registry.nextflow.io').registryLookup('acme/hello')
     }
 
     /** A run command with a launcher, so that it can read the registry config */

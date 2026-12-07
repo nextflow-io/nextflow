@@ -16,8 +16,11 @@
 
 package nextflow.cli.module
 
+import io.seqera.npr.api.schema.v1.CreatePipelineReleaseRequest
+import io.seqera.npr.api.schema.v1.CreatePipelineReleaseResponse
 import io.seqera.npr.api.schema.v1.ModuleRelease
 import io.seqera.npr.client.RegistryClient
+import io.seqera.npr.client.RegistryException
 import nextflow.cli.Launcher
 import nextflow.exception.AbortOperationException
 import nextflow.module.ModuleValidator
@@ -228,5 +231,88 @@ class CmdModulePublishTest extends Specification {
         def e = thrown(AbortOperationException)
         e.message.contains('nf-core/dep@1.2.0')
         e.message.contains('not found in the registry')
+    }
+
+    private Path pipelineDir(String manifest) {
+        final dir = Files.createDirectories(tempDir.resolve('pipe'))
+        dir.resolve('nextflow.config').text = "manifest {\n${manifest}\n}\n"
+        dir.resolve('main.nf').text = 'workflow {}'
+        return dir
+    }
+
+    private CmdModulePublish pipelinePublishCmd(Path dir, RegistryClient client = null) {
+        final launcher = new Launcher()
+        launcher.options = [:]
+        final cmd = new CmdModulePublish(args: [dir.toString()], client: client)
+        cmd.launcher = launcher
+        return cmd
+    }
+
+    def 'should publish a pipeline in two steps, retrying the upload once' () {
+        given:
+        def dir = pipelineDir("name = 'acme/hello'\nversion = '1.0.0'\ndescription = 'Hello'")
+        def client = Mock(RegistryClient)
+
+        when:
+        pipelinePublishCmd(dir, client).run()
+
+        then:
+        1 * client.createPipelineRelease('acme/hello', { CreatePipelineReleaseRequest r ->
+            r.version == '1.0.0' && r.description == 'Hello' && r.checksum ==~ /sha256:[0-9a-f]{64}/ && r.size > 0 && !r.repositoryUrl
+        }) >> new CreatePipelineReleaseResponse().releaseId(7L)
+        1 * client.uploadPipelineRelease(7L, _) >> { throw new RegistryException('Timeout', 504) }
+        1 * client.uploadPipelineRelease(7L, _) >> null
+    }
+
+    def 'should not retry an upload the registry rejects' () {
+        given:
+        def dir = pipelineDir("name = 'acme/hello'\nversion = '1.0.0'")
+        def client = Mock(RegistryClient)
+
+        when:
+        pipelinePublishCmd(dir, client).run()
+
+        then:
+        1 * client.createPipelineRelease(*_) >> new CreatePipelineReleaseResponse().releaseId(7L)
+        1 * client.uploadPipelineRelease(7L, _) >> { throw new RegistryException('Bad bundle', 400) }
+        def e = thrown(AbortOperationException)
+        e.message.startsWith('Upload of pipeline acme/hello@1.0.0 failed: Bad bundle')
+    }
+
+    def 'should validate a pipeline without uploading in dry-run mode' () {
+        given:
+        def dir = pipelineDir("name = 'acme/hello'\nversion = '1.0.0'")
+        def client = Mock(RegistryClient)
+        def cmd = pipelinePublishCmd(dir, client)
+        cmd.dryRun = true
+
+        when:
+        cmd.run()
+
+        then:
+        0 * client._
+    }
+
+    def 'should reject an invalid pipeline' () {
+        given:
+        def dir = pipelineDir(MANIFEST)
+        if( MAIN != null )
+            dir.resolve('main.nf').text = MAIN
+
+        when:
+        pipelinePublishCmd(dir).run()
+
+        then:
+        def e = thrown(AbortOperationException)
+        e.message.startsWith(ERROR)
+
+        where:
+        MANIFEST                                     | MAIN                    | ERROR
+        "version = '1.0.0'"                          | null                    | 'Pipeline name must be set in `manifest.name`'
+        "name = 'hello'\nversion = '1.0.0'"          | null                    | 'Pipeline name must be set in `manifest.name`'
+        "name = 'acme/hello'"                        | null                    | 'Pipeline version must be set in `manifest.version`'
+        "name = 'acme/hello'\nversion = '1.0.0-rc-1'" | null                    | 'Pipeline version must be set in `manifest.version`'
+        "name = 'acme/hello'\nversion = '1.0.0'"      | 'workflow hello {}'     | 'Pipeline `main.nf` is missing'
+        "name = 'acme/hello'\nversion = '1.0.0'"      | 'workflow {'            | 'Pipeline `main.nf` is missing'
     }
 }

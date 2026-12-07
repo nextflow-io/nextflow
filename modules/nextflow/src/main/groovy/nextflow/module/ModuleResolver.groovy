@@ -249,7 +249,7 @@ class ModuleResolver {
             throw PipelineSource.notFound(reference.toString(), moduleError)
         final source = PipelineSource.resolve(registryClient, reference.fullName, version)
         log.info "Installing pipeline ${reference}@${source.version}..."
-        final installed = store.installPipeline(reference, source, fetcher)
+        final installed = store.installPipeline(reference, source, fetcher, registryClient)
         if( source.workflowPath && source.workflowPath != Const.DEFAULT_MAIN_FILE_NAME )
             log.warn "Pipeline ${reference} declares `${source.workflowPath}` as its main script -- an include always uses `${Const.DEFAULT_MAIN_FILE_NAME}`"
         log.info "Pipeline ${reference}@${source.version} installed successfully at ${installed.directory.toAbsolutePath()}"
