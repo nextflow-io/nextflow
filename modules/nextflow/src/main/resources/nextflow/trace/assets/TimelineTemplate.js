@@ -5,7 +5,84 @@ $(function() {
     var endingMillis = window.data.endingMillis;
     var elapsed = window.data.elapsed;
 
+    // same palette used by d3-timeline to colour the task run time
+    var palette = d3.scale.category20c().domain(d3.range(0,20)).range();
+    var COLOR_CACHED = "#9c9c9c";
+    var COLOR_SCHEDULING = "#bdbdbd";
+    var SEGMENTS = ['Pending', 'Running', 'Completing'];
+
     var handler=null;
+
+    function processColor(index) {
+      return palette[index % 16];
+    }
+
+    function processName(task) {
+      if( task.process )
+        return task.process;
+      // fallback for payloads without the process name: strip the task tag
+      return task.label.replace(/\s*\(.*\)\s*$/, '');
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function fmtDuration(millis) {
+      if( millis < 1000 )
+        return millis + 'ms';
+      var secs = millis / 1000;
+      if( secs < 60 )
+        return secs.toFixed(1) + 's';
+      var mins = Math.floor(secs / 60);
+      secs = Math.round(secs % 60);
+      if( mins < 60 )
+        return mins + 'm ' + secs + 's';
+      var hours = Math.floor(mins / 60);
+      return hours + 'h ' + (mins % 60) + 'm';
+    }
+
+    var fmtTime = d3.time.format('%d %b %Y %H:%M:%S');
+
+    function renderSummary() {
+      var processes = [];
+      var seen = {};
+      var cached = 0;
+      $.each(data, function (i, task) {
+        if( task.cached ) cached++;
+        if( !(task.index in seen) ) {
+          seen[task.index] = true;
+          processes.push({ name: processName(task), index: task.index });
+        }
+      });
+      processes.sort(function (a, b) { return a.index - b.index; });
+
+      $('#stat_tasks').text(data.length);
+      $('#stat_processes').text(processes.length);
+      $('#stat_cached').text(cached);
+      $('#stat_elapsed').text(elapsed);
+      $('#label_elapsed').text(elapsed);
+      $('#label_launch').text( d3.time.format('%d %b %Y %H:%M')(new Date(beginningMillis)) );
+
+      var legend = $('#timeline-legend');
+      legend.empty();
+      function addItem(color, text) {
+        $('<span class="legend-item"></span>')
+          .append($('<span class="legend-swatch"></span>').css('background-color', color))
+          .append(document.createTextNode(text))
+          .appendTo(legend);
+      }
+      addItem(COLOR_SCHEDULING, 'Pending / completing');
+      if( cached )
+        addItem(COLOR_CACHED, 'Cached');
+      $.each(processes, function (i, p) {
+        addItem(processColor(p.index), p.name);
+      });
+    }
 
     function getTickFormat() {
       var MIN = 1000 * 60
@@ -57,34 +134,73 @@ $(function() {
       }
     }
 
-    function getLabelMargin(scale) {
-        $('<span class="labelSpan" style="display: none"></span>').appendTo('body');
+    function getLabelMargin() {
+        // measure the task labels with the same font used in the chart
+        var span = $('<span style="visibility: hidden; position: absolute; white-space: nowrap; font-size: 13px"></span>').appendTo('#timeline');
 
         var labelMargin = 0
         $.each(data, function (key, value) {
-          labelMargin = Math.max(labelMargin, $('.labelSpan').html(value.label).width());
+          labelMargin = Math.max(labelMargin, span.text(value.label).width());
         });
 
-        $('.labelSpan').remove();
+        span.remove();
 
-        return (labelMargin * scale);
+        return labelMargin + 12;
+    }
+
+    var tooltip = $('#timeline-tooltip');
+
+    function showTooltip(segment, i, task) {
+      var rows = [
+        ['Process', processName(task)],
+        ['Phase', (SEGMENTS[i] || 'Task') + (task.cached ? ' (cached)' : '')],
+        ['From', fmtTime(new Date(segment.starting_time))],
+        ['To', fmtTime(new Date(segment.ending_time))],
+        ['Duration', fmtDuration(segment.ending_time - segment.starting_time)]
+      ];
+      if( segment.label )
+        rows.push(['Wall time / RSS', segment.label]);
+
+      var html = '<div class="tt-title">' + escapeHtml(task.label) + '</div>';
+      $.each(rows, function (k, row) {
+        html += '<div><span class="tt-key">' + escapeHtml(row[0]) + ':</span> ' + escapeHtml(row[1]) + '</div>';
+      });
+      tooltip.html(html).show();
+      moveTooltip();
+    }
+
+    function moveTooltip() {
+      var e = d3.event;
+      if( !e ) return;
+      var x = e.clientX + 14;
+      var y = e.clientY + 14;
+      var w = tooltip.outerWidth();
+      var h = tooltip.outerHeight();
+      if( x + w > window.innerWidth - 8 ) x = e.clientX - w - 14;
+      if( y + h > window.innerHeight - 8 ) y = e.clientY - h - 14;
+      tooltip.css({ left: x, top: y });
+    }
+
+    function hideTooltip() {
+      tooltip.hide();
     }
 
     function render() {
       handler=null;
       $("#timeline").empty()
-      $('#label_elapsed').text(elapsed)
-      $('#label_launch').text( d3.time.format('%d %b %Y %H:%M')(new Date(beginningMillis)) )
 
-      var width = $(window).width();
+      var width = $('#timeline').width();
       var chart = d3.timeline()
         .stack() // toggles graph stacking
-        .margin({left:getLabelMargin(0.85), right:100, top:0, bottom:0})
+        .margin({left:getLabelMargin(), right:100, top:0, bottom:0})
         .tickFormat( getTickFormat() )
-        .rowSeperators('#f5f5f5')
+        .rowSeperators('#f1f3f5')
         .showTimeAxisTick()
+        .mouseover(showTooltip)
+        .hover(moveTooltip)
+        .mouseout(hideTooltip)
         ;
-      var svg = d3.select("#timeline").append("svg").attr("width", width).datum(data).call(chart);
+      d3.select("#timeline").append("svg").attr("width", width).datum(data).call(chart);
     }
 
     function hrz() {
@@ -92,7 +208,10 @@ $(function() {
       handler = setTimeout(render, 150);
     }
 
-    $(document).ready(render)
+    $(document).ready(function () {
+      renderSummary();
+      render();
+    });
     $(window).resize(hrz); // resize the applet on window resize
 
 });
