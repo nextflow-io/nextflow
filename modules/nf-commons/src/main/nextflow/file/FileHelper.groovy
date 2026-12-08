@@ -115,6 +115,35 @@ class FileHelper {
         return path
     }
 
+    /**
+     * Remove current-directory segments from a relative path or glob pattern,
+     * e.g. {@code ./results/x.vcf} becomes {@code results/x.vcf} and
+     * {@code a/./b} becomes {@code a/b}.
+     *
+     * A task output declared as {@code ./results/x.vcf} must name the same object
+     * whether the task uploads it itself or a filesystem mount (e.g. Fusion) writes it.
+     * A filesystem resolves {@code .} before the file is stored, so the object key never
+     * contains {@code /./}; object stores such as S3 treat {@code a/./b} and {@code a/b}
+     * as different keys.
+     *
+     * Repeated slashes are collapsed first, so {@code .//x} becomes {@code x}, not the
+     * absolute {@code /x}. Absolute paths, {@code ..} segments, and a bare {@code .} or
+     * {@code ./} are left unchanged.
+     *
+     * @param path A relative path or glob pattern
+     * @return The same path without {@code .} segments and repeated slashes
+     */
+    static String stripCurrentDirSegments( String path ) {
+        if( !path || path.startsWith('/') )
+            return path
+        String result = path.replaceAll('/{2,}', '/')
+        while( result.startsWith('./') && result.length() > 2 )
+            result = result.substring(2)
+        while( result.contains('/./') )
+            result = result.replace('/./', '/')
+        return result
+    }
+
 
     /**
      * Creates a random string with the number of character specified
@@ -891,10 +920,14 @@ class FileHelper {
         final type = options.type ?: 'any'
         final walkOptions = options.followLinks == false ? EnumSet.noneOf(FileVisitOption.class) : EnumSet.of(FileVisitOption.FOLLOW_LINKS)
         final int maxDepth = getMaxDepth(options.maxDepth, filePattern)
-        final includeHidden = options.hidden as Boolean ?: filePattern.startsWith('.')
+        final syntax = options.syntax ?: 'glob'
+        // a glob naming a hidden component (e.g. `.foo/*`, `*/.git/*`, `{.foo,bar}/*`) includes
+        // hidden paths, otherwise hidden directories are not traversed, coherently with the bash
+        // dot rule. A regex pattern keeps the legacy check, since there a dot is a meta-character
+        final isGlob = syntax == 'glob'
+        final includeHidden = options.hidden as Boolean ?: (isGlob ? hasHiddenComponent(filePattern) : filePattern.startsWith('.'))
         final includeDir = type in ['dir','any']
         final includeFile = type in ['file','any']
-        final syntax = options.syntax ?: 'glob'
         final relative = options.relative == true
 
         final matcher = getPathMatcherFor("$syntax:${filePattern}", folder.fileSystem)
@@ -907,6 +940,10 @@ class FileHelper {
                 final int depth = fullPath.nameCount - folder.nameCount
                 final path = relativize0(folder, fullPath)
                 log.trace "visitFiles > dir=$path; depth=$depth; includeDir=$includeDir; matches=${matcher.matches(path)}; isDir=${attrs.isDirectory()}"
+
+                // skip hidden directories, but not the start folder that can itself be hidden e.g. /scratch/.tmp/ab/cdef
+                if( depth>0 && isGlob && !includeHidden && isHidden(fullPath) )
+                    return FileVisitResult.SKIP_SUBTREE
 
                 if (depth>0 && includeDir && matcher.matches(path) && attrs.isDirectory() && (includeHidden || !isHidden(fullPath))) {
                     def result = relative ? path : stripTrailingSlash(fullPath)
@@ -975,6 +1012,21 @@ class FileHelper {
         // strip the ending slash
         def len = str.length()
         len>0 ? Paths.get(str.substring(0,str.length()-1)) : Paths.get('')
+    }
+
+    // a dot, optionally escaped, starting a pattern component or a brace alternative,
+    // excluding the `.` and `..` components
+    private static final Pattern HIDDEN_COMPONENT = ~/(?:^|[\/{,])\\?\.(?!\.?(?:\/|$))/
+
+    /**
+     * Check if a glob pattern explicitly names a hidden file or directory
+     *
+     * @param pattern A glob pattern e.g. {@code foo/.bar/*}
+     * @return {@code true} when any component of the pattern starts with a dot
+     */
+    @PackageScope
+    static boolean hasHiddenComponent(String pattern) {
+        return pattern && HIDDEN_COMPONENT.matcher(pattern).find()
     }
 
     private static boolean isHidden(Path path) {
@@ -1111,6 +1163,9 @@ class FileHelper {
      * Delete a directory while walking a file tree, tolerating object stores where a
      * directory is only a key prefix and cannot be deleted on its own.
      *
+     * On S3 and Azure a prefix directory vanishes with its last object, so deleting it
+     * throws {@link NoSuchFileException}.
+     *
      * Google Cloud Storage keeps a zero-byte placeholder object for every directory created
      * through gcsfuse, and the NIO provider refuses to delete it. It reports this either as a
      * {@link NoSuchFileException}, or, when the prefix is not empty, as a
@@ -1128,9 +1183,9 @@ class FileHelper {
             Files.delete(dir)
         }
         catch( NoSuchFileException e ) {
-            if( FilesEx.getScheme(dir) != 'gs' )
+            if( FilesEx.getScheme(dir) !in ['gs', 's3', 'az'] )
                 throw e
-            log.debug "Ignoring missing GCS directory: ${FilesEx.toUriString(dir)}"
+            log.debug "Ignoring missing prefix directory: ${FilesEx.toUriString(dir)}"
         }
         catch( InvalidPathException e ) {
             if( FilesEx.getScheme(dir) != 'gs' || !holdsOnlyPlaceholders(dir) )

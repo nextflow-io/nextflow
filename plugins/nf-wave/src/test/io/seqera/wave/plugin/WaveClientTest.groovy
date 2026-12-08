@@ -285,6 +285,51 @@ class WaveClientTest extends Specification {
         !req.soci
     }
 
+    def 'should create request object with visibility' () {
+        when:
+        def wave = new WaveClient(Mock(Session) { getConfig() >> [wave:[visibility:'private']]})
+        def req = wave.makeRequest(WaveAssets.fromImage('foo:latest'))
+        then:
+        req.containerImage == 'foo:latest'
+        req.visibility == 'private'
+
+        when:
+        wave = new WaveClient(Mock(Session) { getConfig() >> [wave:[visibility:'public']]})
+        req = wave.makeRequest(WaveAssets.fromImage('foo:latest'))
+        then:
+        req.visibility == 'public'
+
+        when:
+        wave = new WaveClient(Mock(Session) { getConfig() >> [:]})
+        req = wave.makeRequest(WaveAssets.fromImage('foo:latest'))
+        then:
+        req.visibility == null
+    }
+
+    @Unroll
+    def 'should warn only when Wave would downgrade a private request' () {
+        given: 'an empty environment, so an exported TOWER_ACCESS_TOKEN cannot decide the result'
+        SysEnv.push([:])
+
+        when: 'the client is created, which is where the check runs once per session'
+        new WaveClient(Mock(Session) { getConfig() >> CONFIG })
+
+        then:
+        capture.toString().contains('Wave records will be public') == WARNS
+
+        cleanup:
+        SysEnv.pop()
+
+        where:
+        WARNS | CONFIG
+        true  | [wave: [visibility: 'private']]
+        true  | [wave: [visibility: 'private', freeze: true, build: [repository: null]], tower: [accessToken: 'tok']]
+        false | [wave: [visibility: 'private'], tower: [accessToken: 'tok']]
+        false | [wave: [visibility: 'private', freeze: true, build: [repository: 'quay.io/foo']], tower: [accessToken: 'tok']]
+        false | [wave: [visibility: 'public']]
+        false | [:]
+    }
+
     def 'should create request object with scan mode and levels' () {
         given:
         def session = Mock(Session) { getConfig() >> [wave:[scan:[mode: 'required', allowedLevels: 'low,medium']]]}
@@ -512,6 +557,63 @@ class WaveClientTest extends Specification {
         !assets.containerConfig
         !assets.packagesSpec
         !assets.projectResources
+    }
+
+    @Unroll
+    def 'should not create asset for singularity image url' () {
+        given:
+        def session = Mock(Session) { getConfig() >> [wave: STRATEGY ? [strategy: STRATEGY] : [:]] }
+        def task = Mock(TaskRun) {
+            getConfig() >> [conda: CONDA]
+            getContainerConfig() >> Mock(nextflow.container.ContainerConfig) { getEngine() >> ENGINE }
+        }
+        and:
+        def client = new WaveClient(session)
+
+        expect:
+        (client.resolveAssets(task, IMAGE, false) == null) == EXPECTED
+
+        where:
+        ENGINE          | IMAGE                                   | CONDA         | STRATEGY          | EXPECTED
+        'singularity'   | 'https://depot.galaxyproject.org/foo'   | null          | null              | true
+        'apptainer'     | 'oras://community.wave.seqera.io/foo'   | null          | null              | true
+        'singularity'   | 'https://depot.galaxyproject.org/foo'   | 'bioconda::foo' | 'container,conda' | true
+        'singularity'   | 'https://depot.galaxyproject.org/foo'   | 'bioconda::foo' | 'conda,container' | false
+        'singularity'   | 'quay.io/foo:latest'                    | null          | null              | false
+    }
+
+    def 'should reject singularity image url when fusion is enabled' () {
+        given:
+        def session = Mock(Session) { getConfig() >> [fusion: [enabled: true]] }
+        def task = Mock(TaskRun) {
+            getConfig() >> [:]
+            getContainerConfig() >> Mock(nextflow.container.ContainerConfig) { getEngine() >> 'singularity' }
+        }
+        and:
+        def client = new WaveClient(session)
+
+        when:
+        client.resolveAssets(task, 'https://depot.galaxyproject.org/foo', false)
+        then:
+        def e = thrown(IllegalArgumentException)
+        e.message.startsWith('Wave container request image cannot start with URL like prefix')
+    }
+
+    def 'should reject image url for docker' () {
+        given:
+        def session = Mock(Session) { getConfig() >> [:]}
+        def task = Mock(TaskRun) {
+            getConfig() >> [:]
+            getContainerConfig() >> Mock(nextflow.container.ContainerConfig) { getEngine() >> 'docker' }
+        }
+        and:
+        def client = new WaveClient(session)
+
+        when:
+        client.resolveAssets(task, 'https://depot.galaxyproject.org/foo', false)
+        then:
+        def e = thrown(IllegalArgumentException)
+        e.message.startsWith('Wave container request image cannot start with URL like prefix')
     }
 
     def 'should create asset with image and bundle' () {
@@ -1428,6 +1530,17 @@ class WaveClientTest extends Specification {
         and:
         0 * wave.checkContainerCompletion(_) >> null
         0 * wave.checkBuildCompletion(handle) >> null
+        and:
+        ready
+
+        // image not handled by wave
+        when:
+        ready = wave.isContainerReady('/cache/image.img')
+        then:
+        cache.get('/cache/image.img') >> null
+        and:
+        0 * wave.checkContainerCompletion(_) >> null
+        0 * wave.checkBuildCompletion(_) >> null
         and:
         ready
     }

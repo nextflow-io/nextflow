@@ -16,7 +16,7 @@
 #
 
 [[ "$NXF_DEBUG" == 'x' ]] && set -x
-NXF_VER=${NXF_VER:-'26.10.3'}
+NXF_VER=${NXF_VER:-'26.11.0-edge'}
 NXF_ORG=${NXF_ORG:-'nextflow-io'}
 NXF_HOME=${NXF_HOME:-$HOME/.nextflow}
 NXF_PROT=${NXF_PROT:-'https'}
@@ -125,7 +125,7 @@ function get_ver() {
     if command -v curl &>/dev/null; then
         curl -fsSL "$1"
     elif command -v wget &>/dev/null; then
-        wget "$1" >/dev/null 2>&1
+        wget -qO- "$1" 2>/dev/null
     else
         echo_red "ERROR: Cannot find 'curl' nor 'wget' utility -- please install one of them"
         exit 1

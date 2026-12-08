@@ -62,6 +62,7 @@ import nextflow.container.inspect.ContainerInspectMode
 import nextflow.container.resolver.ContainerInfo
 import nextflow.container.resolver.ContainerMeta
 import nextflow.exception.ProcessUnrecoverableException
+import nextflow.file.FileHelper
 import nextflow.fusion.FusionConfig
 import nextflow.processor.Architecture
 import nextflow.processor.TaskRun
@@ -147,6 +148,21 @@ class WaveClient {
             .build()
         // create http client
         this.httpClient = newHttpClient()
+        checkVisibility()
+    }
+
+    /**
+     * Wave downgrades a private request it cannot honour to public without an error, and the
+     * response does not say which visibility the record got, so warn once for the two cases
+     * Nextflow can see for itself.
+     */
+    protected void checkVisibility() {
+        if( config.visibility() != WaveConfig.PRIVATE )
+            return
+        if( !tower.accessToken )
+            log.warn "Wave records will be public: 'wave.visibility' is 'private', but no Seqera Platform access token was given - set 'tower.accessToken'"
+        else if( config.freezeMode() && !config.buildRepository() )
+            log.warn "Wave records will be public: 'wave.visibility' is 'private', but a frozen build without 'wave.build.repository' is pushed to the community registry"
     }
 
     /* only for testing */
@@ -282,7 +298,8 @@ class WaveClient {
                 scanMode: config.scanMode(),
                 scanLevels: config.scanAllowedLevels(),
                 buildCompression: config.buildCompression(),
-                buildTemplate: config.buildTemplate()
+                buildTemplate: config.buildTemplate(),
+                visibility: config.visibility()
         )
     }
 
@@ -312,7 +329,8 @@ class WaveClient {
                 scanMode: config.scanMode(),
                 scanLevels: config.scanAllowedLevels(),
                 buildCompression: config.buildCompression(),
-                buildTemplate: config.buildTemplate()
+                buildTemplate: config.buildTemplate(),
+                visibility: config.visibility()
         )
         return sendRequest(request)
     }
@@ -597,6 +615,12 @@ class WaveClient {
         else
             checkConflicts(attrs, task.lazyName())
 
+        // Wave cannot change a Singularity image URL, use it as is
+        // (unless Fusion needs Wave to add its layer)
+        final engine = task.getContainerConfig()?.getEngine()
+        if( engine in ['singularity','apptainer'] && FileHelper.getUrlProtocol(attrs.container) && !fusion.enabled() )
+            return null
+
         //  resolve the wave assets
         return resolveAssets0(attrs, bundle, singularity, dockerArch)
     }
@@ -759,8 +783,11 @@ class WaveClient {
 
     boolean isContainerReady(String key) {
         final handle = responses.get(key)
-        if( !handle )
-            throw new IllegalStateException("Unable to find any container with key: $key")
+        if( !handle ) {
+            // image not handled by Wave (e.g. local or URL Singularity image)
+            log.trace "Container key not handled by Wave, assume ready: $key"
+            return true
+        }
         if( handle.ready )
             return true
         return handle.ready = checkContainerReady(handle)

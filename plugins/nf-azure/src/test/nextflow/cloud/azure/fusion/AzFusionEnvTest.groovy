@@ -214,9 +214,10 @@ class AzFusionEnvTest extends Specification {
 
         then:
         env.AZURE_STORAGE_ACCOUNT == NAME
+        env.FUSION_AZURE_MSI_CLIENT_ID == POOL_MSI_ID
         env.FUSION_AZ_MSI_CLIENT_ID == POOL_MSI_ID
         !env.AZURE_STORAGE_SAS_TOKEN  // SAS token should NOT be present
-        env.size() == 2  // Only account name and managed identity
+        env.size() == 3  // Only account name and managed identity (new and deprecated name)
     }
 
     def 'should use pool identity from batch config when available'() {
@@ -237,9 +238,10 @@ class AzFusionEnvTest extends Specification {
 
         then:
         env.AZURE_STORAGE_ACCOUNT == NAME
+        env.FUSION_AZURE_MSI_CLIENT_ID == POOL_MSI_ID
         env.FUSION_AZ_MSI_CLIENT_ID == POOL_MSI_ID
         !env.AZURE_STORAGE_SAS_TOKEN  // SAS token should NOT be present
-        env.size() == 2  // Only account name and managed identity
+        env.size() == 3  // Only account name and managed identity (new and deprecated name)
     }
 
     def 'should not provide explicit managed identity when pool identity is set to true'() {
@@ -259,9 +261,29 @@ class AzFusionEnvTest extends Specification {
 
         then:
         env.AZURE_STORAGE_ACCOUNT == NAME
+        !env.FUSION_AZURE_MSI_CLIENT_ID
         !env.FUSION_AZ_MSI_CLIENT_ID
         !env.AZURE_STORAGE_SAS_TOKEN  // SAS token should NOT be present
         env.size() == 1  // Only account name
+    }
+
+    def 'should use the node identity instead of a SAS token'() {
+        given:
+        Global.session = Mock(Session) {
+            getConfig() >> [azure: [storage: [accountName: 'myaccount', nodeIdentity: NODE], batch: [poolIdentityClientId: POOL]]]
+        }
+
+        when:
+        def env = new AzFusionEnv().getEnvironment('az', Mock(FusionConfig))
+
+        then:
+        env == EXPECTED
+
+        where:
+        NODE    | POOL      | EXPECTED
+        'auto'  | null      | [AZURE_STORAGE_ACCOUNT: 'myaccount']
+        'cid'   | null      | [AZURE_STORAGE_ACCOUNT: 'myaccount', FUSION_AZURE_MSI_CLIENT_ID: 'cid', FUSION_AZ_MSI_CLIENT_ID: 'cid']
+        'auto'  | 'pool-id' | [AZURE_STORAGE_ACCOUNT: 'myaccount']
     }
 
 }
