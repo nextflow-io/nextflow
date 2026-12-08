@@ -138,10 +138,6 @@ class PluginRefactor {
 
     protected void addNamespace() {
         gradleBuildFile.text = PROVIDER_LINE.matcher(gradleBuildFile.text).replaceFirst('$1namespace = \'' + namespace + '\'\n$1provider = ')
-        // the README shows how to use the plugin, so it needs the full ID
-        final readme = new File(pluginDir, 'README.md')
-        if( readme.exists() )
-            readme.text = readme.text.replaceAll(/(?<![\w-])${Pattern.quote(pluginName)}(?![\w-])/, namespace + '/' + pluginName)
     }
 
     protected void replacePrefixInFiles(File rootDir, String newPrefix) {
@@ -167,9 +163,15 @@ class PluginRefactor {
     }
 
     protected void updateClassNamesAndSymbols(File rootDir) {
+        // the README shows how to use the plugin, so it needs the full ID;
+        // it is replaced last so that no other token rewrites the namespace
+        final readme = new File(pluginDir, 'README.md')
+        final readmeMapping = new LinkedHashMap<String,String>(tokenMapping)
+        readmeMapping.remove('nf-plugin-template')
+        readmeMapping.put('nf-plugin-template', namespace ? "$namespace/$pluginName".toString() : pluginName)
         rootDir.eachFileRecurse { file ->
             if (file.isFile() && FilesEx.getExtension(file) in ['groovy','gradle','md']) {
-                replaceTokensInFile(file, tokenMapping)
+                replaceTokensInFile(file, file == readme ? readmeMapping : tokenMapping)
             }
         }
     }

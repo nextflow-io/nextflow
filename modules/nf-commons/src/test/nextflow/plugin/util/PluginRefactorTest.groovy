@@ -128,6 +128,26 @@ class PluginRefactorTest extends Specification {
         dir?.deleteDir()
     }
 
+    def "should use the full ID only for the template name in the README"() {
+        given:
+        def dir = Files.createTempDirectory('test').toFile()
+        new File(dir, 'settings.gradle').text = "rootProject.name = 'nf-plugin-template'\n"
+        new File(dir, 'build.gradle').text = "nextflowPlugin {\n    provider = 'provider-name'\n}\n"
+        new File(dir, 'README.md').text = "See https://www.nextflow.io/docs\n\nnextflow run hello -plugins nf-plugin-template@0.1.0\n"
+        new File(dir, 'src/main/groovy/acme').mkdirs()
+        new File(dir, 'src/test/groovy/acme').mkdirs()
+        def refactor = new PluginRefactor().withPluginName('acme/hello').withProviderName('Myorg').withPluginDir(dir)
+
+        when:
+        refactor.apply()
+        then:
+        new File(dir, 'build.gradle').text == "nextflowPlugin {\n    namespace = 'acme'\n    provider = 'Myorg'\n}\n"
+        new File(dir, 'README.md').text == "See https://www.nextflow.io/docs\n\nnextflow run hello -plugins acme/hello@0.1.0\n"
+
+        cleanup:
+        dir?.deleteDir()
+    }
+
     def "should stop before any change when build.gradle has no provider line"() {
         given:
         def dir = Files.createTempDirectory('test').toFile()
