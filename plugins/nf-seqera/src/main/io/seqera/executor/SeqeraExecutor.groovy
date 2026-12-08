@@ -45,7 +45,8 @@ import org.pf4j.ExtensionPoint
 /**
  * Nextflow executor that delegates task execution to the Seqera scheduler API.
  *
- * <p>This executor creates a run on the Seqera scheduler, submits tasks in batches
+ * <p>This executor creates a run on the Seqera scheduler, or joins the one its launcher
+ * created when {@link #RUN_ID_ENV} is set, submits tasks in batches
  * via {@link SeqeraBatchSubmitter}, and monitors their lifecycle through the scheduler API.
  * It requires Fusion file system to be enabled and all processes to specify a container image.
  *
@@ -60,6 +61,12 @@ class SeqeraExecutor extends Executor implements ExtensionPoint {
 
     private static final String DEFAULT_FUSION_VERSION = '2.6'
 
+    /**
+     * Id of a scheduler run created by the launcher (e.g. Seqera Platform) for this pipeline.
+     * When set, the executor submits its tasks to that run instead of creating one.
+     */
+    public static final String RUN_ID_ENV = 'NXF_SEQERA_RUN_ID'
+
     private ExecutorOpts seqeraConfig
 
     private SchedClient client
@@ -67,6 +74,11 @@ class SeqeraExecutor extends Executor implements ExtensionPoint {
     private volatile String runId
 
     private volatile String workflowId
+
+    /**
+     * Whether the run was given through {@link #RUN_ID_ENV}: the launcher owns it and ends it
+     */
+    private volatile boolean givenRun
 
     /**
      * The complete set of resource labels attached to the run -- the labels derived from the
@@ -144,6 +156,11 @@ class SeqeraExecutor extends Executor implements ExtensionPoint {
     }
 
     protected void createRun() {
+        final given = SysEnv.get(RUN_ID_ENV)
+        if( given ) {
+            joinRun(given)
+            return
+        }
         final towerConfig = session.config.tower as Map ?: Collections.emptyMap()
         final workflowId = session.workflowMetadata?.platform?.workflowId
         this.workflowId = workflowId
@@ -180,7 +197,26 @@ class SeqeraExecutor extends Executor implements ExtensionPoint {
         // publish the scheduler run id so the Tower observer can propagate it to Platform
         session.workflowMetadata?.platform?.setSchedRunId(runId)
         log.debug "[SEQERA] Run created id: ${runId}; workflowId: '${workflowId}'; workflowUrl: '${workflowUrl}'"
-        // Initialize and start batch submitter with error callback to abort on fatal errors
+        startBatchSubmitter()
+    }
+
+    /**
+     * Submit the tasks to a run the launcher created. The run carries none of the labels this
+     * executor computes, so the run label baseline stays empty and every task sends its full set.
+     *
+     * @param runId the id of the run to join
+     */
+    protected void joinRun(String runId) {
+        this.workflowId = session.workflowMetadata?.platform?.workflowId
+        this.runId = runId
+        this.givenRun = true
+        session.workflowMetadata?.platform?.setSchedRunId(runId)
+        log.debug "[SEQERA] Joining run id: ${runId}; workflowId: '${workflowId}'"
+        startBatchSubmitter()
+    }
+
+    private void startBatchSubmitter() {
+        // abort the session on a fatal submit error
         this.batchSubmitter = new SeqeraBatchSubmitter(
             client,
             runId,
@@ -193,6 +229,11 @@ class SeqeraExecutor extends Executor implements ExtensionPoint {
 
     protected void terminateRun() {
         if (!runId) {
+            return
+        }
+        if( givenRun ) {
+            // the launcher ends a run it created; ending it here would also stop this pipeline's own job
+            log.debug "[SEQERA] Leaving run ${runId} to its launcher"
             return
         }
         final stopReason = truncate(session.fault?.report, 10_000)

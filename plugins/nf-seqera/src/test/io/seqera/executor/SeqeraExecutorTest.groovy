@@ -607,6 +607,74 @@ class SeqeraExecutorTest extends Specification {
     }
 
 
+    def 'createRun joins the run given by the launcher instead of creating one'() {
+        given:
+        SysEnv.push([(SeqeraExecutor.RUN_ID_ENV): 'run-given'])
+        def mockClient = Mock(SchedClient)
+        def platformMeta = Mock(nextflow.script.PlatformMetadata) {
+            getWorkflowId() >> 'wf-1'
+        }
+        def session = Mock(Session) {
+            getConfig() >> [tower: [:], process: [resourceLabels: [team: 'a']]]
+            getWorkflowMetadata() >> Mock(WorkflowMetadata) { getPlatform() >> platformMeta }
+            getAutoResourceLabels() >> ['nextflow.io/projectName': 'my-project']
+        }
+        def executor = new SeqeraExecutor()
+        executor.session = session
+        executor.@seqeraConfig = new ExecutorOpts(endpoint: 'https://sched.example.com', batchFlushInterval: '100ms')
+        executor.@client = mockClient
+
+        when:
+        executor.createRun()
+
+        then:
+        0 * mockClient.createRun(_)
+        1 * platformMeta.setSchedRunId('run-given')
+        and:
+        executor.runId == 'run-given'
+        executor.workflowId == 'wf-1'
+        executor.batchSubmitter != null
+        // the given run carries none of these labels, so every task must send its full set
+        executor.runResourceLabels.isEmpty()
+
+        cleanup:
+        executor.batchSubmitter?.shutdown()
+    }
+
+    def 'terminateRun ends a run it created but not one the launcher gave it'() {
+        given:
+        SysEnv.push(env)
+        def mockClient = Mock(SchedClient) {
+            createRun(_) >> new CreateRunResponse().runId('run-created')
+        }
+        def session = Mock(Session) {
+            getConfig() >> [tower: [:]]
+            getWorkflowMetadata() >> Mock(WorkflowMetadata) { getPlatform() >> null }
+            getWorkDir() >> java.nio.file.Paths.get('/work')
+            getRunName() >> 'test-run'
+        }
+        def executor = new SeqeraExecutor()
+        executor.session = session
+        executor.@seqeraConfig = new ExecutorOpts(endpoint: 'https://sched.example.com', batchFlushInterval: '100ms', provider: 'aws', region: 'eu-west-1')
+        executor.@client = mockClient
+        executor.createRun()
+
+        when:
+        executor.terminateRun()
+
+        then:
+        calls * mockClient.terminateRun(_, _)
+        executor.runId == runId
+
+        cleanup:
+        executor.batchSubmitter?.shutdown()
+
+        where:
+        env                                             | runId         | calls
+        [:]                                             | 'run-created' | 1
+        [(SeqeraExecutor.RUN_ID_ENV): 'run-given']      | 'run-given'   | 0
+    }
+
     /**
      * Builds a SchedClientConfig through the same code {@link SeqeraExecutor#createClient()}
      * uses, so removing a setting from that chain fails these specs rather than passing.
