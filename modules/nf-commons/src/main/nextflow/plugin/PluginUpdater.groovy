@@ -630,8 +630,9 @@ class PluginUpdater extends UpdateManager {
             // the registry may have just told us the plugin moved
             id = canonical(id)
         }
-        else
+        else {
             metadataErrors.remove(id)
+        }
 
         def version = requestedVersion
         if( !version ) {
