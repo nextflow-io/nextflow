@@ -35,7 +35,7 @@ class SingularityBuilder extends ContainerBuilder<SingularityBuilder> {
 
     private boolean homeMount
 
-    private boolean newPidNamespace
+    protected boolean newPidNamespace
 
     private String runCmd0
 
@@ -84,6 +84,9 @@ class SingularityBuilder extends ContainerBuilder<SingularityBuilder> {
 
         if( config.engineOptions )
             this.addEngineOptions(config.engineOptions)
+
+        if( config.newPidNamespace != null )
+            this.newPidNamespace = config.newPidNamespace
 
         this.ociMode = config.ociMode
         this.resourceLimits = config.resourceLimits

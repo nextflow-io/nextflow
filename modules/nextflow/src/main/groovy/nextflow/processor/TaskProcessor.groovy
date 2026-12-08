@@ -1197,12 +1197,13 @@ class TaskProcessor {
             def errorFormatter = new TaskErrorFormatter()
             message << "Error executing process > '${safeTaskName(task)}'".toString()
             switch( error ) {
-                case ProcessException:
-                    errorFormatter.formatTaskError( message, error, task )
-                    break
-
+                // must precede ProcessException since it is a subclass
                 case ProcessEvalException:
                     errorFormatter.formatCommandError( message, (ProcessEvalException) error, task )
+                    break
+
+                case ProcessException:
+                    errorFormatter.formatTaskError( message, error, task )
                     break
 
                 case FailedGuardException:

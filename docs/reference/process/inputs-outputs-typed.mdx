@@ -43,6 +43,8 @@ Returns the value of an environment variable from the task environment.
 
 Returns the standard output of the specified command, which is executed in the task environment after the task script completes.
 
+If the command fails, the task also fails and is handled according to the process [errorStrategy](./directives/error-strategy).
+
 ##### `file( pattern: String, [options] ) -> Path`
 
 Returns a file from the task environment that matches the specified pattern.
@@ -59,7 +61,7 @@ When `true`, the file name is interpreted as a glob pattern (default: `true`).
 
 ###### `hidden: Boolean`
 
-When `true`, hidden files are included in the matching output files (default: `false`).
+When `true`, hidden files and directories are included in the matching output files (default: `false`). By default, hidden files and directories are matched only when the pattern names a hidden component explicitly, e.g. `.foo/*` or `*/.foo/*`, otherwise hidden directories are not traversed.
 
 ###### `includeInputs: Boolean`
 

@@ -177,6 +177,8 @@ class FilePorterTest extends Specification {
         result.size() == 2
         result[0].result.done
         result[1].result.done
+        and:
+        porter.stagingTransfers.isEmpty()
 
         when:
         def missing = new FilePorter.FileCopy(Path.of('/missing/file'), folder.resolve('file'))

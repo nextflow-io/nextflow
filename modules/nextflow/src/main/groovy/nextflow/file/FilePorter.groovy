@@ -128,9 +128,14 @@ class FilePorter {
     }
 
     protected void decOrRemove(FileTransfer action) {
-        //assert stagingTransfers.containsKey(key)
-        if( action.refCount.decrementAndGet() == 0 ) {
-            stagingTransfers.remove(action.source)
+        sync.lock()
+        try {
+            if( action.refCount.decrementAndGet() == 0 ) {
+                stagingTransfers.remove(new FileCopy(action.source, action.target))
+            }
+        }
+        finally {
+            sync.unlock()
         }
     }
 
@@ -386,21 +391,28 @@ class FilePorter {
     }
 
     protected FileCopy getCachePathFor(Path sourcePath, Path stageDir) {
+        // note: hashing the source path and checking the target path may require remote calls
+        // (e.g. an HTTP request for a http/https source), therefore they must run without holding
+        // the lock, otherwise one slow or hung call blocks the staging of every other task
+        final dirPath = stageDir.toUriString() // <-- use a string to avoid changes in the dir to alter the hashing
+        int i=0
+        while( true ) {
+            final uniq = List.of(sourcePath, dirPath, i++)
+            final hash = CacheHelper.hasher(uniq).hash().toString()
+            final targetPath = getCacheDir0(stageDir, hash).resolve(sourcePath.getName())
+            final result = new FileCopy(sourcePath, targetPath)
+            if( isStaging(result) )
+                return result
+            final exist = targetPath.exists()
+            if( !exist || checkPathIntegrity(sourcePath, targetPath) )
+                return result
+        }
+    }
+
+    private boolean isStaging(FileCopy copy) {
         sync.lock()
         try {
-            final dirPath = stageDir.toUriString() // <-- use a string to avoid changes in the dir to alter the hashing
-            int i=0
-            while( true ) {
-                final uniq = List.of(sourcePath, dirPath, i++)
-                final hash = CacheHelper.hasher(uniq).hash().toString()
-                final targetPath = getCacheDir0(stageDir, hash).resolve(sourcePath.getName())
-                final result = new FileCopy(sourcePath, targetPath)
-                if( stagingTransfers.containsKey(result) )
-                    return result
-                final exist = targetPath.exists()
-                if( !exist || checkPathIntegrity(sourcePath, targetPath) )
-                    return result
-            }
+            return stagingTransfers.containsKey(copy)
         }
         finally {
             sync.unlock()
