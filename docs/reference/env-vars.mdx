@@ -204,6 +204,14 @@ Maximum time to wait for a response from the Git hosting service API after the c
 
 Nextflow does not retry requests that time out waiting for a response, because the request reached the server and the server may already have processed it.
 
+##### `NXF_HUB`
+
+The default service hub for remote projects, used by commands such as `run`, `pull`, and `clone` when `-hub` is not given (default: `github`). Can be a Git provider name, such as `gitlab` or `bitbucket`.
+
+<ChangedInVersion version="27.04">
+Can also be the host of a registry, such as `registry.nextflow.io`, to address [registry pipelines][cli-run-registry] by default in the `run`, `pull`, `clone`, `info`, `view`, and `drop` commands.
+</ChangedInVersion>
+
 ##### `NXF_IGNORE_RESUME_HISTORY`
 
 Disables the history file (`.nextflow/history`) used to track previous runs (default: `false`).
@@ -267,6 +275,8 @@ Name of the file where the process PID is saved when Nextflow is launched in bac
 <AddedInVersion version="25.04" />
 
 Comma separated list of plugin IDs that can be used in a workflow executions e.g. `NXF_PLUGINS_ALLOWED=nf-amazon,nf-tower,nf-wave`. Use empty string to disallow all plugins.
+
+If a plugin moved into a namespace, both of its IDs match. For example, `nf-foo` also allows `myorg/nf-foo`. Nextflow learns about the move from the plugin registry, so a registry you do not trust could make an allowed ID point to a different plugin. Use only trusted plugin registries.
 
 ##### `NXF_PLUGINS_DEFAULT`
 
@@ -526,6 +536,7 @@ Forces the terminal width of ANSI-formatted log output. Overrides automatic term
 [agent-page]: ../agent
 [agent-provider]: ../agent#the-api-provider
 [cache-stores]: ../cache-and-resume#cache-stores
+[cli-run-registry]: ./cli/run#registry-pipelines
 [process-conda]: ./process/directives/conda
 [process-publishdir]: ./process/directives/publish-dir
 [process-spack]: ./process/directives/spack
