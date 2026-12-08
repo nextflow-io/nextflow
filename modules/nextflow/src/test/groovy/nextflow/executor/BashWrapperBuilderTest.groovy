@@ -664,6 +664,21 @@ class BashWrapperBuilderTest extends Specification {
         then:
         cmd == 'sync || true'
 
+        when:
+        cmd = newBashWrapperBuilder(workDir: Paths.get('/work/dir'), targetDir: Paths.get('/store/dir')).getSyncCmd()
+        then:
+        cmd == 'sync -f /work/dir /store/dir 2>/dev/null || sync || true'
+
+        when:
+        cmd = newBashWrapperBuilder(workDir: Paths.get('/work/dir'), targetDir: Paths.get('/work/dir')).getSyncCmd()
+        then:
+        cmd == 'sync -f /work/dir 2>/dev/null || sync || true'
+
+        when:
+        cmd = newBashWrapperBuilder(workDir: Paths.get('/work/dir'), targetDir: remoteDir).getSyncCmd()
+        then:
+        cmd == 'sync -f /work/dir 2>/dev/null || sync || true'
+
         cleanup:
         SysEnv.pop()
     }

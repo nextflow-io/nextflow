@@ -152,7 +152,7 @@ Enable to use of AWS SES native API for sending emails in place of legacy SMTP s
 
 When enabled the job script will execute Linux `sync` command on job completion. This may be useful to synchronize the job state over shared file systems (default: `false`)
 
-`sync` flushes only the file system that contains the task work directory, with a global `sync` as the fallback. It may have little effect on FUSE-backed work directories, such as s3fs or gcsfuse.
+`sync` flushes only the file systems that contain the task work directory and `storeDir` (if set), with a global `sync` as the fallback. As with a global `sync`, it may have little effect on FUSE-backed work directories, such as s3fs or gcsfuse.
 
 ##### `NXF_ENABLE_SECRETS`
 
