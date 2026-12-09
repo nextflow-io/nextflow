@@ -18,6 +18,9 @@ package nextflow.module
 
 import java.nio.file.Files
 import java.nio.file.Path
+import java.time.Instant
+import java.time.ZoneOffset
+import java.util.stream.Collectors
 
 import groovy.transform.CompileStatic
 import groovy.util.logging.Slf4j
@@ -25,11 +28,17 @@ import io.seqera.npr.api.schema.v1.PipelineReleaseStatus
 import io.seqera.npr.api.schema.v1.PipelineReleaseSummary
 import io.seqera.npr.client.RegistryClient
 import nextflow.exception.AbortOperationException
+import nextflow.file.FileHelper
 import nextflow.file.FileMutex
 import nextflow.util.VersionNumber
 import org.eclipse.jgit.api.Git
+import org.eclipse.jgit.dircache.DirCache
+import org.eclipse.jgit.dircache.DirCacheEntry
+import org.eclipse.jgit.lib.CommitBuilder
 import org.eclipse.jgit.lib.Constants
+import org.eclipse.jgit.lib.FileMode
 import org.eclipse.jgit.lib.ObjectId
+import org.eclipse.jgit.lib.PersonIdent
 import org.eclipse.jgit.lib.Ref
 import org.eclipse.jgit.lib.Repository
 import org.eclipse.jgit.transport.RefSpec
@@ -77,7 +86,8 @@ class RegistryPipelineRepository {
                 // skip a release that cannot be fetched (e.g. its repo was deleted) so the other one still syncs
                 try {
                     final release = PipelineSource.resolve(client, name, v)
-                    git.tag().setName(release.version).setAnnotated(false).setObjectId(db.parseCommit(fetchCommit(git, release))).call()
+                    final commit = release.artifactChecksum ? commitBundle(git, client, release) : fetchCommit(git, release)
+                    git.tag().setName(release.version).setAnnotated(false).setObjectId(db.parseCommit(commit)).call()
                 }
                 catch( Exception e ) {
                     log.warn "Cannot add release ${name}@${v} -- ${e.message}"
@@ -111,6 +121,38 @@ class RegistryPipelineRepository {
             }
         }
         throw new AbortOperationException("Cannot fetch commit ${release.commitId ?: release.revision} of pipeline ${release.name}@${release.version} from ${release.repositoryUrl}")
+    }
+
+    /** Commit a bundle release with a fixed author and time, so a bundle always gives the same commit */
+    private static ObjectId commitBundle(Git git, RegistryClient client, PipelineSource release) {
+        final db = git.repository
+        final tmp = Files.createTempDirectory(db.directory.toPath().parent, '.bundle-')
+        try( final inserter = db.newObjectInserter() ) {
+            ModuleStorage.extractBundle(client, release, tmp)
+            // built from the files, not with `git add`, so a .gitignore in the bundle cannot exclude files
+            final index = DirCache.newInCore()
+            final builder = index.builder()
+            final files = Files.walk(tmp).withCloseable { it.filter { Path f -> Files.isRegularFile(f) }.collect(Collectors.toList()) }
+            for( Path f : files ) {
+                final entry = new DirCacheEntry(tmp.relativize(f).toString().replace(File.separatorChar, '/' as char))
+                entry.fileMode = Files.isExecutable(f) ? FileMode.EXECUTABLE_FILE : FileMode.REGULAR_FILE
+                entry.setObjectId(Files.newInputStream(f).withCloseable { is -> inserter.insert(Constants.OBJ_BLOB, Files.size(f), is) })
+                builder.add(entry)
+            }
+            builder.finish()
+            final who = new PersonIdent('Nextflow registry', 'registry@nextflow.io', Instant.EPOCH, ZoneOffset.UTC)
+            final commit = new CommitBuilder()
+            commit.treeId = index.writeTree(inserter)
+            commit.author = who
+            commit.committer = who
+            commit.message = "${release.name}@${release.version}".toString()
+            final id = inserter.insert(commit)
+            inserter.flush()
+            return id
+        }
+        finally {
+            FileHelper.deletePath(tmp)
+        }
     }
 
     /** The commit of the highest version */

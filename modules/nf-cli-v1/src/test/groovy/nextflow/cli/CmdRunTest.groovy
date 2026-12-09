@@ -19,6 +19,7 @@ package nextflow.cli
 
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardCopyOption
 
 import io.seqera.npr.api.schema.v1.Pipeline
 import io.seqera.npr.api.schema.v1.PipelineArtifact
@@ -32,6 +33,7 @@ import nextflow.NextflowMeta
 import nextflow.SysEnv
 import nextflow.config.ConfigMap
 import nextflow.exception.AbortOperationException
+import nextflow.module.PipelineBundle
 import nextflow.plugin.Plugins
 import nextflow.scm.AssetManager
 import nextflow.scm.RegistryRepositoryProvider
@@ -667,28 +669,37 @@ class CmdRunTest extends Specification {
         e.message.contains('not found in the registry')
     }
 
-    def 'should refuse to run a bundle release' () {
+    def 'should run a bundle release, offline too' () {
         given:
+        def folder = tempDir.getRoot()
+        AssetManager.root = folder.resolve('assets').toFile()
+        def src = folder.resolve('src')
+        Files.createDirectories(src)
+        src.resolve('main.nf').text = "println 'bundle'"
+        src.resolve('bin').toFile().mkdirs()
+        src.resolve('bin/run.sh').text = 'echo'
+        src.resolve('bin/run.sh').toFile().setExecutable(true)
+        def bundle = folder.resolve('p.tar.gz')
+        def checksum = PipelineBundle.create(src, bundle)
         def client = Mock(RegistryClient)
-        def release = new PipelineRelease().version('1.0.0').artifact(new PipelineArtifact().checksum('sha256:abc'))
+        def release = new PipelineRelease().version('1.0.0').artifact(new PipelineArtifact().checksum(checksum))
         client.getPipeline('acme/hello') >> new Pipeline().latest(release)
+        client.getPipelineRelease('acme/hello', '1.0.0') >> release
+        client.listPipelineReleases('acme/hello') >> new ListPipelineReleasesResponse().releases([new PipelineReleaseSummary().version('1.0.0').status(PipelineReleaseStatus.PUBLISHED)])
+        client.downloadPipelineRelease('acme/hello', '1.0.0', _ as Path) >> { args -> Files.copy(bundle, args[2] as Path, StandardCopyOption.REPLACE_EXISTING); null }
 
         when:
-        runCmd(registryClient: client, hubProvider: 'registry.nextflow.io').registryLookup('acme/hello')
+        def scriptFile = runCmd(registryClient: client, hubProvider: 'registry.nextflow.io').getScriptFile0('acme/hello')
 
         then:
-        def e = thrown(AbortOperationException)
-        e.message == 'Pipeline acme/hello@1.0.0 is a registry bundle, and `run`, `pull` and `clone` don\'t support bundles yet -- install it with `nextflow module install acme/hello`'
-    }
+        scriptFile.main.text == "println 'bundle'"
+        Files.isExecutable(scriptFile.main.parent.resolve('bin/run.sh'))
 
-    def 'should run a release with a bundle and a Git commit from Git' () {
-        given:
-        def client = Mock(RegistryClient)
-        def release = new PipelineRelease().version('1.0.0').commitId('abc').artifact(new PipelineArtifact().checksum('sha256:abc'))
-        client.getPipeline('acme/hello') >> new Pipeline().repositoryUrl('https://github.com/acme/hello').latest(release)
+        when:
+        def offline = runCmd(hubProvider: 'registry.nextflow.io', offline: true, revision: '1.0.0').getScriptFile0('acme/hello')
 
-        expect:
-        runCmd(registryClient: client, hubProvider: 'registry.nextflow.io').registryLookup('acme/hello')
+        then: 'the same bundle gives the same commit'
+        offline.revisionInfo.commitId == scriptFile.revisionInfo.commitId
     }
 
     /** A run command with a launcher, so that it can read the registry config */
