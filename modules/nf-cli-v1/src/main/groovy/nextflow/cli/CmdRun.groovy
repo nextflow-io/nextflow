@@ -43,10 +43,9 @@ import nextflow.config.ConfigValidator
 import nextflow.config.Manifest
 import nextflow.exception.AbortOperationException
 import nextflow.file.FileHelper
-import nextflow.module.PipelineSource
+import nextflow.module.RegistryPipelineRepository
 import nextflow.plugin.Plugins
 import nextflow.scm.AssetManager
-import nextflow.scm.HubOptions
 import nextflow.script.ScriptFile
 import nextflow.script.ScriptRunner
 import nextflow.secret.EmptySecretProvider
@@ -634,24 +633,18 @@ class CmdRun extends CmdBase implements HubAware {
         /*
          * try to look for a pipeline in the repository
          */
-        final release = registryLookup(pipelineName)
-        // a registry release is fetched from its Git repository and cached under its registry name;
-        // offline, it has no repository and the cached copy is used
-        final project = release ? (release.repositoryUrl ?: release.name) : pipelineName
-        final rev = release?.repositoryUrl ? (release.commitId ?: release.revision) : revision
-        final localName = release?.name
-        final main = mainScript ?: release?.workflowPath
-        final hubOpts = release ? new HubOptions(null, hubUser) : toHubOptions()
-        try( final manager = new AssetManager(project, rev, main, hubOpts, localName) ) {
+        final address = registryLookup(pipelineName)
+        // a version is a tag; without one, the branch of the latest version, so `pull -all` moves it forward
+        final project = address ? address.name : pipelineName
+        final rev = address ? (revision ?: RegistryPipelineRepository.BRANCH) : revision
+        final hubOpts = address ? RegistrySupport.hubOptions(address) : toHubOptions()
+        try( final manager = new AssetManager(project, rev, mainScript, hubOpts) ) {
             final repo = manager.getProjectWithRevision()
             final remoteSource = !manager.isLocalScmSource()
 
             boolean checkForUpdate = true
-            if( !manager.isRunnable() || latest ) {
-                if( offline && remoteSource && release && rev )
-                    throw new AbortOperationException("Revision `$rev` of `${release.name}` is not in the local cache -- pull it first, or use the release commit")
-                if( offline && remoteSource && release )
-                    throw RegistrySupport.missingRevision(release.name, manager)
+            // online without a version, fetch the branch of the latest version, which a new release moves
+            if( !manager.isRunnable() || latest || (address && !revision && !offline) ) {
                 if( offline && remoteSource )
                     throw new AbortOperationException("Unknown project `$repo` -- NOTE: automatic download from remote repositories is disabled")
                 log.info "Pulling $repo ..."
@@ -664,7 +657,7 @@ class CmdRun extends CmdBase implements HubAware {
             try {
                 manager.checkout(rev)
                 manager.updateModules()
-                final scriptFile = manager.getScriptFile(main)
+                final scriptFile = manager.getScriptFile(mainScript)
                 if( checkForUpdate && !(offline && remoteSource) )
                     manager.checkRemoteStatus(scriptFile.revisionInfo)
                 // return the script file
@@ -681,12 +674,12 @@ class CmdRun extends CmdBase implements HubAware {
     }
 
     /**
-     * Registry release for a registry address: a registry page URL, or {@code scope/name}
+     * Registry address of a pipeline name: a registry page URL, or {@code scope/name}
      * with a registry host as {@code -hub} (or {@code NXF_HUB}), e.g. {@code -hub registry.nextflow.io}.
      *
-     * @return the release, or {@code null} when the name is not a registry address
+     * @return the address, or {@code null} when the name is not a registry address
      */
-    protected PipelineSource registryLookup(String name) {
+    protected RegistrySupport.RegistryAddress registryLookup(String name) {
         // read only for a registry address; the pipeline config is not fetched yet: read the launch folder config and the `-c` files
         final address = RegistrySupport.registryAddress(name, hubProvider) {
             final configFiles = runConfig?.collect { Path.of(it) } ?: [] as List<Path>
@@ -694,10 +687,12 @@ class CmdRun extends CmdBase implements HubAware {
         }
         if( !address )
             return null
-        // the release can't be resolved offline: use the copy cached under the registry name
+        // offline the release can't be resolved: the local registry repo is used
         if( offline )
-            return new PipelineSource(name: address.name)
-        return RegistrySupport.resolveRelease(address, revision, registryClient)
+            RegistrySupport.registerHub(address, registryClient)
+        else
+            RegistrySupport.resolveRelease(address, revision, registryClient)
+        return address
     }
 
     static protected File tryReadFromStdin() {
