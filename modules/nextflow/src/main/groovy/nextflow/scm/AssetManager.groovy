@@ -61,6 +61,8 @@ class AssetManager implements Closeable {
     @PackageScope
     static File root = DEFAULT_ROOT
 
+    static File getAssetsRoot() { root }
+
     /**
      * The pipeline name. It must be in the form {@code username/repo} where 'username'
      * is a valid user name or organization account, while 'repo' is the repository name

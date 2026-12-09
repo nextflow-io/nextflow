@@ -54,35 +54,37 @@ class CmdView extends CmdBase {
     @Override
     void run() {
         Plugins.init()
-        // a registry pipeline is cached under its registry name; `-r` is a Git revision
-        final name = RegistrySupport.registryAddress(args[0], null) { RegistrySupport.registryConfig(this) }?.name
-        try (final manager = new AssetManager(name ?: args[0], revision, null, null, name)) {
-            if( !manager.isLocal() && name && !revision )
-                throw RegistrySupport.missingRevision(name, manager)
+        // `-r` is a registry version for a registry pipeline
+        final name = RegistrySupport.cachedName(this, args[0])
+        if( name ) {
+            final dir = RegistrySupport.cachedDir(name, revision)
+            if( all )
+                listFiles(dir.toFile())
+            else
+                printScript(RegistrySupport.scriptFile(name, dir, null).main.toFile())
+            return
+        }
+        try (final manager = new AssetManager(args[0], revision)) {
             if( !manager.isLocal() )
                 throw new AbortOperationException("Unknown project `${manager.getProjectWithRevision()}`")
-            if( all ) {
-                if( !quiet )
-                    println "== content of path: ${manager.localPath}"
-
-                manager.localPath.eachFile { File it ->
-                    println it.name
-                }
-            }
-
-            else {
-                /*
-                 * prints the script main file
-                 */
-                final script = manager.getMainScriptFile()
-                if( !script.exists() )
-                    throw new AbortOperationException("Missing script file: '${script}'")
-
-                if( !quiet )
-                    println "== content of file: $script"
-
-                script.readLines().each { println it }
-            }
+            if( all )
+                listFiles(manager.localPath)
+            else
+                printScript(manager.getMainScriptFile())
         }
+    }
+
+    private void listFiles(File dir) {
+        if( !quiet )
+            println "== content of path: ${dir}"
+        dir.eachFile { File it -> println it.name }
+    }
+
+    private void printScript(File script) {
+        if( !script.exists() )
+            throw new AbortOperationException("Missing script file: '${script}'")
+        if( !quiet )
+            println "== content of file: $script"
+        script.readLines().each { println it }
     }
 }

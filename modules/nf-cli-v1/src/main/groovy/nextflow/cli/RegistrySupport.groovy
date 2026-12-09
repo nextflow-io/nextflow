@@ -26,9 +26,13 @@ import nextflow.SysEnv
 import nextflow.config.ConfigCmdAdapter
 import nextflow.config.RegistryConfig
 import nextflow.exception.AbortOperationException
+import nextflow.module.ModuleInfo
 import nextflow.module.PipelineSource
 import nextflow.module.RegistryClientFactory
+import nextflow.module.RegistryRunCache
+import nextflow.script.ScriptFile
 import nextflow.scm.AssetManager
+import nextflow.scm.MultiRevisionRepository
 import nextflow.scm.ProviderConfig
 
 /**
@@ -123,28 +127,71 @@ class RegistrySupport {
      * @param revision The registry version, or {@code null} for the latest release
      */
     static PipelineSource resolveRelease(RegistryAddress address, String revision, RegistryClient client = null) {
-        final release = PipelineSource.resolve(client ?: RegistryClientFactory.forUrls([address.url], address.apiKey), address.name, revision)
-        // the run cache only fetches from Git
-        if( release.artifactChecksum && !(release.repositoryUrl && (release.revision || release.commitId)) )
-            throw new AbortOperationException("Pipeline ${address.name}@${release.version} is a registry bundle, and `run`, `pull` and `clone` don't support bundles yet -- install it with `nextflow module install ${address.name}`")
+        final release = PipelineSource.resolve(client ?: clientOf(address), address.name, revision)
         log.info "Using registry release ${address.name}@${release.version}" + (release.commitId ? " (commit ${release.commitId.take(10)})" : '')
         return release
     }
 
+    private static RegistryClient clientOf(RegistryAddress address) {
+        return RegistryClientFactory.forUrls([address.url], address.apiKey)
+    }
+
+    static RegistryRunCache runCache() {
+        return new RegistryRunCache(AssetManager.assetsRoot.toPath())
+    }
+
     /**
-     * Error for a registry pipeline used without a revision: only release commits are downloaded,
-     * not the default branch, so a downloaded revision must be given with {@code -r}
+     * The installed copy of a registry pipeline. Online, the resolved release, installed when missing;
+     * offline, the given version or else the highest installed one.
      */
-    static AbortOperationException missingRevision(String name, AssetManager manager) {
-        List<String> revisions = []
-        try {
-            revisions = manager.getBranchesAndTags(false).pulled as List<String>
+    static Path installRelease(RegistryAddress address, String version, boolean offline, RegistryClient client = null) {
+        final cache = runCache()
+        if( offline ) {
+            final installed = version ?: cache.versions(address.name)[0]
+            if( !installed || !cache.has(address.name, installed) )
+                throw new AbortOperationException("Unknown project `${address.name}${version ? '@' + version : ''}` -- NOTE: automatic download from remote repositories is disabled")
+            return cache.dir(address.name, installed)
         }
-        catch( Exception e ) {
-            log.debug "Cannot list the downloaded revisions of ${name}: ${e.message}"
-        }
-        final hint = revisions ? ", e.g. ${revisions.join(', ')}" : ''
-        return new AbortOperationException("No default revision of `${name}` is downloaded -- use `-r` to give a downloaded revision${hint}")
+        client = client ?: clientOf(address)
+        final release = resolveRelease(address, version, client)
+        if( !cache.has(release.name, release.version) )
+            log.info "Downloading ${release.name}@${release.version} ..."
+        return cache.install(release, client)
+    }
+
+    /**
+     * Registry name of a pipeline in the run cache: from a registry address, or a plain
+     * {@code scope/name} that is in the registry run cache and not in the Git one
+     */
+    static String cachedName(CmdBase cmd, String arg) {
+        final name = registryAddress(arg, null) { registryConfig(cmd) }?.name
+        if( name )
+            return name
+        final git = new File(AssetManager.assetsRoot, "${MultiRevisionRepository.REPOS_SUBDIR}/${arg}")
+        return PipelineSource.isValidName(arg) && runCache().versions(arg) && !git.exists() ? arg : null
+    }
+
+    /** The installed version folder of a cached registry pipeline: the given version, or the highest one */
+    static Path cachedDir(String name, String version) {
+        final cache = runCache()
+        final installed = version ?: cache.versions(name)[0]
+        if( !installed || !cache.has(name, installed) )
+            throw new AbortOperationException("Unknown project `${name}${version ? '@' + version : ''}`")
+        return cache.dir(name, installed)
+    }
+
+    /** The script of an installed registry pipeline: {@code -main-script}, then the registry main script, then the manifest */
+    static ScriptFile scriptFile(String name, Path dir, String mainScript) {
+        final info = ModuleInfo.load(dir)
+        final main = mainScript ?: info.workflowPath
+        final file = main ? dir.resolve(main).toFile() : new AssetManager().setLocalPath(dir.toFile()).getMainScriptFile()
+        if( !file.exists() )
+            throw new AbortOperationException("Missing script file: '${file}'")
+        final result = new ScriptFile(file)
+        result.projectName = name
+        result.repository = info.repositoryUrl
+        result.revisionInfo = new AssetManager.RevisionInfo(info.commitId, info.version, AssetManager.RevisionInfo.Type.TAG)
+        return result
     }
 
     /** Base URL of the registry web pages: the API URL without {@code /api} */
