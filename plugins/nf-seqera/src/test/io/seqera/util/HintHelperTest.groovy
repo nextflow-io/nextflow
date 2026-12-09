@@ -87,46 +87,6 @@ class HintHelperTest extends Specification {
         result.machineTypes == ['m5', 'm5a', 'm6i']
     }
 
-    def 'should overlay diskType hint'() {
-        given:
-        def base = new MachineRequirementOpts([:])
-
-        when:
-        def result = HintHelper.overlayHints(base, ['seqera/machineRequirement.diskType': 'ebs/gp3'])
-        then:
-        result.diskType == 'ebs/gp3'
-    }
-
-    def 'should overlay diskThroughputMiBps hint'() {
-        given:
-        def base = new MachineRequirementOpts([:])
-
-        when:
-        def result = HintHelper.overlayHints(base, ['seqera/machineRequirement.diskThroughputMiBps': 500])
-        then:
-        result.diskThroughputMiBps == 500
-    }
-
-    def 'should overlay diskIops hint'() {
-        given:
-        def base = new MachineRequirementOpts([:])
-
-        when:
-        def result = HintHelper.overlayHints(base, ['seqera/machineRequirement.diskIops': 10000])
-        then:
-        result.diskIops == 10000
-    }
-
-    def 'should overlay diskEncrypted hint as boolean'() {
-        given:
-        def base = new MachineRequirementOpts([:])
-
-        when:
-        def result = HintHelper.overlayHints(base, ['seqera/machineRequirement.diskEncrypted': true])
-        then:
-        result.diskEncrypted == true
-    }
-
     def 'should overlay diskAllocation hint'() {
         given:
         def base = new MachineRequirementOpts([:])
@@ -157,16 +117,6 @@ class HintHelperTest extends Specification {
         result.diskSize == MemoryUnit.of('100.GB')
     }
 
-    def 'should overlay capacityMode hint'() {
-        given:
-        def base = new MachineRequirementOpts([:])
-
-        when:
-        def result = HintHelper.overlayHints(base, ['seqera/machineRequirement.capacityMode': 'asg'])
-        then:
-        result.capacityMode == 'asg'
-    }
-
     def 'should overlay multiple hints at once'() {
         given:
         def base = new MachineRequirementOpts([provisioning: 'ondemand'])
@@ -175,23 +125,23 @@ class HintHelperTest extends Specification {
         def result = HintHelper.overlayHints(base, [
             'seqera/machineRequirement.provisioning': 'spotFirst',
             'seqera/machineRequirement.maxSpotAttempts': 3,
-            'seqera/machineRequirement.diskType': 'ebs/gp3'
+            'seqera/machineRequirement.diskMountPath': '/data'
         ])
         then:
         result.provisioning == 'spotFirst'
         result.maxSpotAttempts == 3
-        result.diskType == 'ebs/gp3'
+        result.diskMountPath == '/data'
     }
 
     def 'should preserve base values not overridden by hints'() {
         given:
-        def base = new MachineRequirementOpts([provisioning: 'spot', diskType: 'ebs/gp3', diskMountPath: '/data'])
+        def base = new MachineRequirementOpts([provisioning: 'spot', diskAllocation: 'nvme', diskMountPath: '/data'])
 
         when:
-        def result = HintHelper.overlayHints(base, ['seqera/machineRequirement.diskType': 'ebs/io1'])
+        def result = HintHelper.overlayHints(base, ['seqera/machineRequirement.diskAllocation': 'node'])
         then:
         result.provisioning == 'spot'
-        result.diskType == 'ebs/io1'
+        result.diskAllocation == 'node'
         result.diskMountPath == '/data'
     }
 
@@ -237,11 +187,11 @@ class HintHelperTest extends Specification {
         when:
         def result = HintHelper.extractSeqeraHints([
             'machineRequirement.provisioning': 'spot',
-            'machineRequirement.diskType': 'ebs/gp3',
+            'machineRequirement.diskMountPath': '/data',
         ])
         then:
         result['machineRequirement.provisioning'] == 'spot'
-        result['machineRequirement.diskType'] == 'ebs/gp3'
+        result['machineRequirement.diskMountPath'] == '/data'
     }
 
     def 'should give prefixed form precedence over unprefixed'() {

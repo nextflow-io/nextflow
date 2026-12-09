@@ -24,9 +24,9 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
-import io.seqera.sched.api.schema.v1a1.CreateTasksResponse
-import io.seqera.sched.api.schema.v1a1.InputFilesMetrics
-import io.seqera.sched.api.schema.v1a1.Task
+import io.seqera.sched.api.schema.v1b1.CreateTasksResponseV1b1
+import io.seqera.sched.api.schema.v1b1.InputFilesV1b1
+import io.seqera.sched.api.schema.v1b1.TaskSubmissionV1b1
 import io.seqera.sched.client.SchedClient
 import nextflow.file.FileHolder
 import nextflow.processor.TaskRun
@@ -53,16 +53,16 @@ class SeqeraBatchSubmitterTest extends Specification {
         def taskIds = ['task-1', 'task-2', 'task-3']
         def capturedTasks = [].asSynchronized()
         def client = Stub(SchedClient) {
-            createTasks(_, _) >> { String runId, List<Task> tasks ->
+            createTasks(_, _) >> { String runId, List<TaskSubmissionV1b1> tasks ->
                 capturedTasks.addAll(tasks)
-                Stub(CreateTasksResponse) {
-                    getTaskIds() >> taskIds.take(tasks.size())
+                Stub(CreateTasksResponseV1b1) {
+                    getIds() >> taskIds.take(tasks.size())
                 }
             }
         }
         def submitter = new SeqeraBatchSubmitter(client, TEST_RUN, Duration.of('200ms'))
         def handlers = (1..3).collect { createMockHandler() }
-        def tasks = (1..3).collect { new Task().image("image-$it") }
+        def tasks = (1..3).collect { new TaskSubmissionV1b1().image("image-$it") }
 
         when: 'start submitter and enqueue tasks quickly'
         submitter.start()
@@ -88,12 +88,12 @@ class SeqeraBatchSubmitterTest extends Specification {
         def batchCount = new AtomicInteger()
         def batches = [].asSynchronized()  // thread-safe list to capture batches
         def client = Stub(SchedClient) {
-            createTasks(_, _) >> { String runId, List<Task> tasks ->
+            createTasks(_, _) >> { String runId, List<TaskSubmissionV1b1> tasks ->
                 def batchNum = batchCount.incrementAndGet()
                 def tasksInBatch = tasks.collect { it.image }
                 batches << [batch: batchNum, tasks: tasksInBatch]
-                Stub(CreateTasksResponse) {
-                    getTaskIds() >> tasks.collect { "task-${it.image}" }
+                Stub(CreateTasksResponseV1b1) {
+                    getIds() >> tasks.collect { "task-${it.image}" }
                 }
             }
         }
@@ -102,12 +102,12 @@ class SeqeraBatchSubmitterTest extends Specification {
         when: 'enqueue first batch, wait for flush, then enqueue second batch'
         submitter.start()
         // First batch - tasks s1 and s2
-        submitter.submit(createMockHandler(), new Task().image('s1'))
-        submitter.submit(createMockHandler(), new Task().image('s2'))
+        submitter.submit(createMockHandler(), new TaskSubmissionV1b1().image('s1'))
+        submitter.submit(createMockHandler(), new TaskSubmissionV1b1().image('s2'))
         // Wait for first batch to flush
         conditions.eventually { assert batches.size() == 1 }
         // Second batch - task s3
-        submitter.submit(createMockHandler(), new Task().image('s3'))
+        submitter.submit(createMockHandler(), new TaskSubmissionV1b1().image('s3'))
         // Wait for second batch to flush
         conditions.eventually { assert batches.size() == 2 }
         submitter.shutdown()
@@ -126,10 +126,10 @@ class SeqeraBatchSubmitterTest extends Specification {
         given:
         def batchSizes = [].asSynchronized()
         def client = Stub(SchedClient) {
-            createTasks(_, _) >> { String runId, List<Task> tasks ->
+            createTasks(_, _) >> { String runId, List<TaskSubmissionV1b1> tasks ->
                 batchSizes << tasks.size()
-                Stub(CreateTasksResponse) {
-                    getTaskIds() >> tasks.collect { "task-${System.nanoTime()}" }
+                Stub(CreateTasksResponseV1b1) {
+                    getIds() >> tasks.collect { "task-${System.nanoTime()}" }
                 }
             }
         }
@@ -138,7 +138,7 @@ class SeqeraBatchSubmitterTest extends Specification {
         when: 'enqueue exactly TASKS_PER_REQUEST tasks'
         submitter.start()
         (1..SeqeraBatchSubmitter.TASKS_PER_REQUEST).each {
-            submitter.submit(createMockHandler(), new Task().image("img$it"))
+            submitter.submit(createMockHandler(), new TaskSubmissionV1b1().image("img$it"))
         }
         // Wait for the full batch to be flushed, well before the interval
         conditions.eventually { assert batchSizes.size() >= 1 }
@@ -154,10 +154,10 @@ class SeqeraBatchSubmitterTest extends Specification {
         def totalTasks = SeqeraBatchSubmitter.TASKS_PER_REQUEST + 20  // 120 tasks
         def batchSizes = [].asSynchronized()
         def client = Stub(SchedClient) {
-            createTasks(_, _) >> { String runId, List<Task> tasks ->
+            createTasks(_, _) >> { String runId, List<TaskSubmissionV1b1> tasks ->
                 batchSizes << tasks.size()
-                Stub(CreateTasksResponse) {
-                    getTaskIds() >> tasks.collect { "task-${System.nanoTime()}" }
+                Stub(CreateTasksResponseV1b1) {
+                    getIds() >> tasks.collect { "task-${System.nanoTime()}" }
                 }
             }
         }
@@ -166,7 +166,7 @@ class SeqeraBatchSubmitterTest extends Specification {
         when: 'enqueue more than TASKS_PER_REQUEST tasks'
         submitter.start()
         (1..totalTasks).each {
-            submitter.submit(createMockHandler(), new Task().image("img$it"))
+            submitter.submit(createMockHandler(), new TaskSubmissionV1b1().image("img$it"))
         }
         // Wait for the first batch to be flushed and the rest to be taken from the queue
         conditions.eventually { assert batchSizes.size() == 1 && submitter.@pendingQueue.isEmpty() }
@@ -182,10 +182,10 @@ class SeqeraBatchSubmitterTest extends Specification {
         given:
         def capturedTasks = [].asSynchronized()
         def client = Stub(SchedClient) {
-            createTasks(_, _) >> { String runId, List<Task> tasks ->
+            createTasks(_, _) >> { String runId, List<TaskSubmissionV1b1> tasks ->
                 capturedTasks.addAll(tasks)
-                Stub(CreateTasksResponse) {
-                    getTaskIds() >> tasks.collect { "task-${System.nanoTime()}" }
+                Stub(CreateTasksResponseV1b1) {
+                    getIds() >> tasks.collect { "task-${System.nanoTime()}" }
                 }
             }
         }
@@ -193,8 +193,8 @@ class SeqeraBatchSubmitterTest extends Specification {
 
         when: 'enqueue tasks and immediately shutdown'
         submitter.start()
-        submitter.submit(createMockHandler(), new Task().image('img1'))
-        submitter.submit(createMockHandler(), new Task().image('img2'))
+        submitter.submit(createMockHandler(), new TaskSubmissionV1b1().image('img1'))
+        submitter.submit(createMockHandler(), new TaskSubmissionV1b1().image('img2'))
         // Shutdown without waiting for interval
         submitter.shutdown()
 
@@ -223,7 +223,7 @@ class SeqeraBatchSubmitterTest extends Specification {
         when:
         submitter.start()
         submitter.shutdown()
-        submitter.submit(createMockHandler(), new Task().image('img1'))
+        submitter.submit(createMockHandler(), new TaskSubmissionV1b1().image('img1'))
 
         then:
         thrown(IllegalStateException)
@@ -242,8 +242,8 @@ class SeqeraBatchSubmitterTest extends Specification {
 
         when:
         submitter.start()
-        submitter.submit(handler1, new Task().image('img1'))
-        submitter.submit(handler2, new Task().image('img2'))
+        submitter.submit(handler1, new TaskSubmissionV1b1().image('img1'))
+        submitter.submit(handler2, new TaskSubmissionV1b1().image('img2'))
         conditions.eventually { assert calls.get() >= 1 }
         submitter.shutdown()
 
@@ -256,11 +256,11 @@ class SeqeraBatchSubmitterTest extends Specification {
         given:
         def calls = new AtomicInteger()
         def client = Stub(SchedClient) {
-            createTasks(_, _) >> { String runId, List<Task> tasks ->
+            createTasks(_, _) >> { String runId, List<TaskSubmissionV1b1> tasks ->
                 calls.incrementAndGet()
-                Stub(CreateTasksResponse) {
+                Stub(CreateTasksResponseV1b1) {
                     // Return fewer IDs than tasks submitted
-                    getTaskIds() >> ['task-1']
+                    getIds() >> ['task-1']
                 }
             }
         }
@@ -271,9 +271,9 @@ class SeqeraBatchSubmitterTest extends Specification {
 
         when:
         submitter.start()
-        submitter.submit(handler1, new Task().image('img1'))
-        submitter.submit(handler2, new Task().image('img2'))
-        submitter.submit(handler3, new Task().image('img3'))
+        submitter.submit(handler1, new TaskSubmissionV1b1().image('img1'))
+        submitter.submit(handler2, new TaskSubmissionV1b1().image('img2'))
+        submitter.submit(handler3, new TaskSubmissionV1b1().image('img3'))
         conditions.eventually { assert calls.get() >= 1 }
         submitter.shutdown()
 
@@ -287,10 +287,10 @@ class SeqeraBatchSubmitterTest extends Specification {
         given:
         def submitTimes = [].asSynchronized()
         def client = Stub(SchedClient) {
-            createTasks(_, _) >> { String runId, List<Task> tasks ->
+            createTasks(_, _) >> { String runId, List<TaskSubmissionV1b1> tasks ->
                 submitTimes << System.currentTimeMillis()
-                Stub(CreateTasksResponse) {
-                    getTaskIds() >> tasks.collect { "task-${System.nanoTime()}" }
+                Stub(CreateTasksResponseV1b1) {
+                    getIds() >> tasks.collect { "task-${System.nanoTime()}" }
                 }
             }
         }
@@ -301,8 +301,8 @@ class SeqeraBatchSubmitterTest extends Specification {
         // Wait longer than the batch interval before enqueueing
         sleep(300)
         def enqueueTime = System.currentTimeMillis()
-        submitter.submit(createMockHandler(), new Task().image('img1'))
-        submitter.submit(createMockHandler(), new Task().image('img2'))
+        submitter.submit(createMockHandler(), new TaskSubmissionV1b1().image('img1'))
+        submitter.submit(createMockHandler(), new TaskSubmissionV1b1().image('img2'))
         // Wait for batch to flush
         conditions.eventually { assert submitTimes.size() == 1 }
         submitter.shutdown()
@@ -331,10 +331,10 @@ class SeqeraBatchSubmitterTest extends Specification {
         given:
         def submissions = [].asSynchronized()
         def client = Stub(SchedClient) {
-            createTasks(_, _) >> { String runId, List<Task> tasks ->
+            createTasks(_, _) >> { String runId, List<TaskSubmissionV1b1> tasks ->
                 submissions << [runId: runId, taskCount: tasks.size()]
-                Stub(CreateTasksResponse) {
-                    getTaskIds() >> tasks.collect { "task-${System.nanoTime()}" }
+                Stub(CreateTasksResponseV1b1) {
+                    getIds() >> tasks.collect { "task-${System.nanoTime()}" }
                 }
             }
         }
@@ -356,10 +356,10 @@ class SeqeraBatchSubmitterTest extends Specification {
         given:
         def submissions = [].asSynchronized()
         def client = Stub(SchedClient) {
-            createTasks(_, _) >> { String runId, List<Task> tasks ->
+            createTasks(_, _) >> { String runId, List<TaskSubmissionV1b1> tasks ->
                 submissions << [runId: runId, taskCount: tasks.size()]
-                Stub(CreateTasksResponse) {
-                    getTaskIds() >> tasks.collect { "task-${System.nanoTime()}" }
+                Stub(CreateTasksResponseV1b1) {
+                    getIds() >> tasks.collect { "task-${System.nanoTime()}" }
                 }
             }
         }
@@ -370,7 +370,7 @@ class SeqeraBatchSubmitterTest extends Specification {
         submitter.start()
         // Enqueue tasks at intervals shorter than keep-alive
         5.times { i ->
-            submitter.submit(createMockHandler(), new Task().image("img$i"))
+            submitter.submit(createMockHandler(), new TaskSubmissionV1b1().image("img$i"))
             sleep(80)
         }
         // Wait for final batch to flush
@@ -389,7 +389,7 @@ class SeqeraBatchSubmitterTest extends Specification {
         def errorReceived = new AtomicReference<Throwable>()
         def onError = { Throwable t -> errorReceived.set(t) }
         def client = Stub(SchedClient) {
-            createTasks(_, _) >> { String runId, List<Task> tasks ->
+            createTasks(_, _) >> { String runId, List<TaskSubmissionV1b1> tasks ->
                 // Throw a fatal Error that will escape flushBatch
                 throw fatalError
             }
@@ -399,7 +399,7 @@ class SeqeraBatchSubmitterTest extends Specification {
 
         when:
         submitter.start()
-        submitter.submit(handler, new Task().image('img1'))
+        submitter.submit(handler, new TaskSubmissionV1b1().image('img1'))
         conditions.eventually { assert errorReceived.get() != null }
         submitter.shutdown()
 
@@ -416,7 +416,7 @@ class SeqeraBatchSubmitterTest extends Specification {
         def onError = { Throwable t -> /* no-op */ }
         def calls = new AtomicInteger()
         def client = Stub(SchedClient) {
-            createTasks(_, _) >> { String runId, List<Task> tasks ->
+            createTasks(_, _) >> { String runId, List<TaskSubmissionV1b1> tasks ->
                 calls.incrementAndGet()
                 // Always throw to simulate fatal error
                 throw fatalError
@@ -435,7 +435,7 @@ class SeqeraBatchSubmitterTest extends Specification {
         when:
         submitter.start()
         handlers.each { h ->
-            submitter.submit(h, new Task().image('img'))
+            submitter.submit(h, new TaskSubmissionV1b1().image('img'))
         }
         conditions.eventually { assert calls.get() >= 1 }
         submitter.shutdown()
@@ -451,7 +451,7 @@ class SeqeraBatchSubmitterTest extends Specification {
         def keepAliveFailCount = new AtomicInteger()
         def taskSubmissions = [].asSynchronized()
         def client = Stub(SchedClient) {
-            createTasks(_, _) >> { String runId, List<Task> tasks ->
+            createTasks(_, _) >> { String runId, List<TaskSubmissionV1b1> tasks ->
                 if (tasks.isEmpty()) {
                     // Keep-alive call - fail it
                     keepAliveFailCount.incrementAndGet()
@@ -459,8 +459,8 @@ class SeqeraBatchSubmitterTest extends Specification {
                 }
                 // Normal task submission
                 taskSubmissions << tasks.size()
-                Stub(CreateTasksResponse) {
-                    getTaskIds() >> tasks.collect { "task-${System.nanoTime()}" }
+                Stub(CreateTasksResponseV1b1) {
+                    getIds() >> tasks.collect { "task-${System.nanoTime()}" }
                 }
             }
         }
@@ -472,7 +472,7 @@ class SeqeraBatchSubmitterTest extends Specification {
         // Wait for a keep-alive failure
         conditions.eventually { assert keepAliveFailCount.get() >= 1 }
         // Now submit a task
-        submitter.submit(createMockHandler(), new Task().image('img1'))
+        submitter.submit(createMockHandler(), new TaskSubmissionV1b1().image('img1'))
         // Wait for task to be submitted
         conditions.eventually { assert taskSubmissions.size() >= 1 }
         submitter.shutdown()
@@ -487,10 +487,10 @@ class SeqeraBatchSubmitterTest extends Specification {
         given:
         def taskSubmissions = [].asSynchronized()
         def client = Stub(SchedClient) {
-            createTasks(_, _) >> { String runId, List<Task> tasks ->
+            createTasks(_, _) >> { String runId, List<TaskSubmissionV1b1> tasks ->
                 taskSubmissions << tasks.size()
-                Stub(CreateTasksResponse) {
-                    getTaskIds() >> tasks.collect { "task-${System.nanoTime()}" }
+                Stub(CreateTasksResponseV1b1) {
+                    getIds() >> tasks.collect { "task-${System.nanoTime()}" }
                 }
             }
         }
@@ -499,7 +499,7 @@ class SeqeraBatchSubmitterTest extends Specification {
 
         when:
         submitter.start()
-        submitter.submit(createMockHandler(), new Task().image('img1'))
+        submitter.submit(createMockHandler(), new TaskSubmissionV1b1().image('img1'))
         conditions.eventually { assert taskSubmissions.size() >= 1 }
         submitter.shutdown()
 
@@ -520,10 +520,10 @@ class SeqeraBatchSubmitterTest extends Specification {
         Files.write(file2, new byte[3000])
         def capturedTasks = [].asSynchronized()
         def client = Stub(SchedClient) {
-            createTasks(_, _) >> { String runId, List<Task> tasks ->
+            createTasks(_, _) >> { String runId, List<TaskSubmissionV1b1> tasks ->
                 capturedTasks.addAll(tasks)
-                Stub(CreateTasksResponse) {
-                    getTaskIds() >> tasks.collect { "task-${System.nanoTime()}" }
+                Stub(CreateTasksResponseV1b1) {
+                    getIds() >> tasks.collect { "task-${System.nanoTime()}" }
                 }
             }
         }
@@ -537,7 +537,7 @@ class SeqeraBatchSubmitterTest extends Specification {
 
         when:
         submitter.start()
-        submitter.submit(handler, new Task().image('img1'))
+        submitter.submit(handler, new TaskSubmissionV1b1().image('img1'))
         conditions.eventually { assert capturedTasks.size() == 1 }
         submitter.shutdown()
 
@@ -555,10 +555,10 @@ class SeqeraBatchSubmitterTest extends Specification {
         given:
         def capturedTasks = [].asSynchronized()
         def client = Stub(SchedClient) {
-            createTasks(_, _) >> { String runId, List<Task> tasks ->
+            createTasks(_, _) >> { String runId, List<TaskSubmissionV1b1> tasks ->
                 capturedTasks.addAll(tasks)
-                Stub(CreateTasksResponse) {
-                    getTaskIds() >> tasks.collect { "task-${System.nanoTime()}" }
+                Stub(CreateTasksResponseV1b1) {
+                    getIds() >> tasks.collect { "task-${System.nanoTime()}" }
                 }
             }
         }
@@ -572,7 +572,7 @@ class SeqeraBatchSubmitterTest extends Specification {
 
         when:
         submitter.start()
-        submitter.submit(handler, new Task().image('img1'))
+        submitter.submit(handler, new TaskSubmissionV1b1().image('img1'))
         conditions.eventually { assert capturedTasks.size() == 1 }
         submitter.shutdown()
 
@@ -585,10 +585,10 @@ class SeqeraBatchSubmitterTest extends Specification {
         given:
         def capturedTasks = [].asSynchronized()
         def client = Stub(SchedClient) {
-            createTasks(_, _) >> { String runId, List<Task> tasks ->
+            createTasks(_, _) >> { String runId, List<TaskSubmissionV1b1> tasks ->
                 capturedTasks.addAll(tasks)
-                Stub(CreateTasksResponse) {
-                    getTaskIds() >> tasks.collect { "task-${System.nanoTime()}" }
+                Stub(CreateTasksResponseV1b1) {
+                    getIds() >> tasks.collect { "task-${System.nanoTime()}" }
                 }
             }
         }
@@ -602,7 +602,7 @@ class SeqeraBatchSubmitterTest extends Specification {
 
         when:
         submitter.start()
-        submitter.submit(handler, new Task().image('img1'))
+        submitter.submit(handler, new TaskSubmissionV1b1().image('img1'))
         conditions.eventually { assert capturedTasks.size() == 1 }
         submitter.shutdown()
 
@@ -633,18 +633,18 @@ class SeqeraBatchSubmitterTest extends Specification {
         def capturedTasks = [].asSynchronized()
         def submittedAt = 0L
         def client = Stub(SchedClient) {
-            createTasks(_, _) >> { String runId, List<Task> tasks ->
+            createTasks(_, _) >> { String runId, List<TaskSubmissionV1b1> tasks ->
                 submittedAt = System.currentTimeMillis()
                 capturedTasks.addAll(tasks)
-                Stub(CreateTasksResponse) {
-                    getTaskIds() >> tasks.collect { "task-${System.nanoTime()}" }
+                Stub(CreateTasksResponseV1b1) {
+                    getIds() >> tasks.collect { "task-${System.nanoTime()}" }
                 }
             }
         }
         def submitter = new SeqeraBatchSubmitter(client, TEST_RUN, Duration.of('100ms')) {
             @Override
-            protected CompletableFuture<InputFilesMetrics> computeMetrics(TaskRun task) {
-                return new CompletableFuture<InputFilesMetrics>()
+            protected CompletableFuture<InputFilesV1b1> computeMetrics(TaskRun task) {
+                return new CompletableFuture<InputFilesV1b1>()
             }
         }
         submitter.metricsTimeout = Duration.of('300ms')
@@ -652,7 +652,7 @@ class SeqeraBatchSubmitterTest extends Specification {
         when: 'five tasks whose metrics never complete are submitted'
         submitter.start()
         def start = System.currentTimeMillis()
-        5.times { submitter.submit(createNamedHandler("t$it"), new Task().image("img$it")) }
+        5.times { submitter.submit(createNamedHandler("t$it"), new TaskSubmissionV1b1().image("img$it")) }
         conditions.eventually { assert capturedTasks.size() == 5 }
         submitter.shutdown()
 
@@ -666,28 +666,28 @@ class SeqeraBatchSubmitterTest extends Specification {
         given:
         def capturedTasks = [].asSynchronized()
         def client = Stub(SchedClient) {
-            createTasks(_, _) >> { String runId, List<Task> tasks ->
+            createTasks(_, _) >> { String runId, List<TaskSubmissionV1b1> tasks ->
                 capturedTasks.addAll(tasks)
-                Stub(CreateTasksResponse) {
-                    getTaskIds() >> tasks.collect { "task-${System.nanoTime()}" }
+                Stub(CreateTasksResponseV1b1) {
+                    getIds() >> tasks.collect { "task-${System.nanoTime()}" }
                 }
             }
         }
         def submitter = new SeqeraBatchSubmitter(client, TEST_RUN, Duration.of('100ms')) {
             @Override
-            protected CompletableFuture<InputFilesMetrics> computeMetrics(TaskRun task) {
+            protected CompletableFuture<InputFilesV1b1> computeMetrics(TaskRun task) {
                 return task.name == 'slow'
-                    ? new CompletableFuture<InputFilesMetrics>()
-                    : CompletableFuture.completedFuture(new InputFilesMetrics().count(1))
+                    ? new CompletableFuture<InputFilesV1b1>()
+                    : CompletableFuture.completedFuture(new InputFilesV1b1().count(1))
             }
         }
         submitter.metricsTimeout = Duration.of('300ms')
 
         when: 'a slow task is queued ahead of fast ones in the same batch'
         submitter.start()
-        submitter.submit(createNamedHandler('slow'), new Task().image('slow'))
-        submitter.submit(createNamedHandler('fast1'), new Task().image('fast1'))
-        submitter.submit(createNamedHandler('fast2'), new Task().image('fast2'))
+        submitter.submit(createNamedHandler('slow'), new TaskSubmissionV1b1().image('slow'))
+        submitter.submit(createNamedHandler('fast1'), new TaskSubmissionV1b1().image('fast1'))
+        submitter.submit(createNamedHandler('fast2'), new TaskSubmissionV1b1().image('fast2'))
         conditions.eventually { assert capturedTasks.size() == 3 }
         submitter.shutdown()
 

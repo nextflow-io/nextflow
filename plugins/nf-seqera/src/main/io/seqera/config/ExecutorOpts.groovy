@@ -51,17 +51,14 @@ class ExecutorOpts implements ConfigScope {
 
     @ConfigOption
     @Description("""
-        The compute backend provider type (e.g. `aws`, `local`).
+        The compute backend provider: `aws`, `gcp`, `azure` or `local`.
         When specified, used together with region to select the matching compute environment.
     """)
     final String provider
 
     @ConfigOption
     @Description("""
-        Execution strategy within the chosen provider.
-        Narrows compute-environment selection when a provider offers multiple strategies
-        (e.g. AWS supports `ecs` and `vm`). When omitted, the provider's canonical default
-        strategy is used (AWS → `ecs`).
+        Deprecated: ignored. The scheduler runs tasks on VMs only; the backend is selected by `provider`.
     """)
     final String strategy
 
@@ -123,7 +120,7 @@ class ExecutorOpts implements ConfigScope {
     @ConfigOption
     @Description("""
         The resource prediction model to use for estimating task resource requirements
-        based on historical execution metrics. Supported values: `qr/v1`, `qr/v2` (quantile regression).
+        based on historical execution metrics. Supported values: `qr/v3` (quantile regression), `none`.
         When not set, no resource estimation is applied.
     """)
     final String predictionModel

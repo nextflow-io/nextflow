@@ -61,36 +61,9 @@ class MachineRequirementOpts implements ConfigScope {
 
     @ConfigOption
     @Description("""
-        The EBS volume type for task scratch disk (e.g., `ebs/gp3`, `ebs/io1`).
-        Default: `ebs/gp3`.
-    """)
-    final String diskType
-
-    @ConfigOption
-    @Description("""
-        The throughput in MiB/s for gp3 volumes (125-1000).
-        Default: 325 (Fusion recommended).
-    """)
-    final Integer diskThroughputMiBps
-
-    @ConfigOption
-    @Description("""
-        The IOPS for io1/io2/gp3 volumes. Required for io1/io2.
-    """)
-    final Integer diskIops
-
-    @ConfigOption
-    @Description("""
-        Enable KMS encryption for the EBS volume.
-        Default: false.
-    """)
-    final Boolean diskEncrypted
-
-    @ConfigOption
-    @Description("""
-        The disk allocation strategy: `task` or `node`.
-        - `task`: Per-task EBS volume created at task launch (default)
-        - `node`: Per-node instance storage attached at cluster level
+        The disk allocation strategy: `node` or `nvme`.
+        - `node`: Per-node disk attached when the instance is launched and shared by its tasks (default)
+        - `nvme`: The instance local NVMe SSD; requires instance types with local storage, and its size is fixed by the instance type
     """)
     final String diskAllocation
 
@@ -107,14 +80,6 @@ class MachineRequirementOpts implements ConfigScope {
     """)
     final MemoryUnit diskSize
 
-    @ConfigOption
-    @Description("""
-        The ECS capacity provider mode: `managed` (default) or `asg`.
-        - `managed`: ECS Managed Instances
-        - `asg`: Auto Scaling Group-backed capacity provider
-    """)
-    final String capacityMode
-
     /* required by config scope -- do not remove */
     MachineRequirementOpts() {}
 
@@ -123,16 +88,11 @@ class MachineRequirementOpts implements ConfigScope {
         this.maxSpotAttempts = opts.maxSpotAttempts as Integer
         this.onDemandCostRatio = opts.onDemandCostRatio as Double
         this.machineTypes = (opts.machineTypes ?: opts.machineFamilies) as List<String>
-        this.diskType = opts.diskType as String
-        this.diskThroughputMiBps = opts.diskThroughputMiBps as Integer
-        this.diskIops = opts.diskIops as Integer
-        this.diskEncrypted = opts.diskEncrypted as Boolean
         this.diskAllocation = opts.diskAllocation as String
         this.diskMountPath = opts.diskMountPath as String
         this.diskSize = opts.diskSize instanceof MemoryUnit
             ? opts.diskSize as MemoryUnit
             : (opts.diskSize ? MemoryUnit.of(opts.diskSize as String) : null)
-        this.capacityMode = opts.capacityMode as String
     }
 
     String getProvisioning() {
@@ -151,22 +111,6 @@ class MachineRequirementOpts implements ConfigScope {
         return machineTypes
     }
 
-    String getDiskType() {
-        return diskType
-    }
-
-    Integer getDiskThroughputMiBps() {
-        return diskThroughputMiBps
-    }
-
-    Integer getDiskIops() {
-        return diskIops
-    }
-
-    Boolean getDiskEncrypted() {
-        return diskEncrypted
-    }
-
     String getDiskAllocation() {
         return diskAllocation
     }
@@ -177,9 +121,5 @@ class MachineRequirementOpts implements ConfigScope {
 
     MemoryUnit getDiskSize() {
         return diskSize
-    }
-
-    String getCapacityMode() {
-        return capacityMode
     }
 }

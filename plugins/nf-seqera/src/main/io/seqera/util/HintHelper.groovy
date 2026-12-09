@@ -136,7 +136,7 @@ class HintHelper {
 
     /**
      * Resolve the task-level {@code predictionModel} hint, if specified. Returns the
-     * raw value (e.g. {@code "qr/v1"}, {@code "qr/v2"}, {@code "none"}) or {@code null}
+     * raw value (e.g. {@code "qr/v3"}, {@code "none"}) or {@code null}
      * when no such hint is present, in which case the task inherits the run-level
      * prediction model.
      *

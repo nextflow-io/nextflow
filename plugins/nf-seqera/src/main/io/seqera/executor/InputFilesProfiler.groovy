@@ -29,7 +29,7 @@ import com.google.common.cache.Cache
 import com.google.common.cache.CacheBuilder
 import groovy.transform.CompileStatic
 import groovy.util.logging.Slf4j
-import io.seqera.sched.api.schema.v1a1.InputFilesMetrics
+import io.seqera.sched.api.schema.v1b1.InputFilesV1b1
 import nextflow.file.FileHolder
 import nextflow.processor.TaskRun
 
@@ -84,9 +84,9 @@ class InputFilesProfiler {
      * Compute input files metrics for a task.
      *
      * @param task The task to compute metrics for
-     * @return InputFilesMetrics or null if no input files
+     * @return InputFilesV1b1 or null if no input files
      */
-    InputFilesMetrics compute(TaskRun task) {
+    InputFilesV1b1 compute(TaskRun task) {
         return compute(task?.inputFiles)
     }
 
@@ -94,9 +94,9 @@ class InputFilesProfiler {
      * Compute input files metrics from a list of file holders.
      *
      * @param files List of FileHolder objects
-     * @return InputFilesMetrics or null if list is empty
+     * @return InputFilesV1b1 or null if list is empty
      */
-    InputFilesMetrics compute(List<FileHolder> files) {
+    InputFilesV1b1 compute(List<FileHolder> files) {
         return computeAsync(files).join()
     }
 
@@ -104,9 +104,9 @@ class InputFilesProfiler {
      * Compute input files metrics asynchronously, statting each file on the executor.
      *
      * @param files List of FileHolder objects
-     * @return A future completing with the InputFilesMetrics, or with null if the list is empty
+     * @return A future completing with the InputFilesV1b1, or with null if the list is empty
      */
-    CompletableFuture<InputFilesMetrics> computeAsync(List<FileHolder> files) {
+    CompletableFuture<InputFilesV1b1> computeAsync(List<FileHolder> files) {
         if( !files )
             return CompletableFuture.completedFuture(null)
 
@@ -118,7 +118,7 @@ class InputFilesProfiler {
             .thenApply { aggregate(stats.collect { it.join() }) }
     }
 
-    private static InputFilesMetrics aggregate(List<long[]> stats) {
+    private static InputFilesV1b1 aggregate(List<long[]> stats) {
         int totalCount = 0
         long totalBytes = 0
         long maxFileBytes = Long.MIN_VALUE
@@ -135,7 +135,7 @@ class InputFilesProfiler {
                 minFileBytes = size
         }
 
-        return new InputFilesMetrics()
+        return new InputFilesV1b1()
             .count(totalCount)
             .totalBytes(totalBytes)
             .maxFileBytes(maxFileBytes)

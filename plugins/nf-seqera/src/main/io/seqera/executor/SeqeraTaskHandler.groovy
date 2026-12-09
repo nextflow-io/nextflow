@@ -23,23 +23,23 @@ import groovy.transform.PackageScope
 import groovy.util.logging.Slf4j
 import io.seqera.config.MachineRequirementOpts
 import io.seqera.executor.Labels
-import io.seqera.sched.api.schema.v1a1.AcceleratorType
-import io.seqera.sched.api.schema.v1a1.DescribeTaskResponse
-import io.seqera.sched.api.schema.v1a1.GetTaskLogsResponse
-import io.seqera.sched.api.schema.v1a1.NextflowTask
-import io.seqera.sched.api.schema.v1a1.PredictionModel
-import io.seqera.sched.api.schema.v1a1.ResourceLimit
-import io.seqera.sched.api.schema.v1a1.ResourceRequirement
-import io.seqera.sched.api.schema.v1a1.Task
-import io.seqera.sched.api.schema.v1a1.TaskState as SchedTaskState
-import io.seqera.sched.api.schema.v1a1.TaskStatus as SchedTaskStatus
+import io.seqera.sched.api.schema.v1b1.AcceleratorTypeV1b1
+import io.seqera.sched.api.schema.v1b1.AcceleratorV1b1
+import io.seqera.sched.api.schema.v1b1.FusionV1b1
+import io.seqera.sched.api.schema.v1b1.GetTaskLogsResponseV1b1
+import io.seqera.sched.api.schema.v1b1.NextflowV1b1
+import io.seqera.sched.api.schema.v1b1.PredictionModelV1b1
+import io.seqera.sched.api.schema.v1b1.ResourceLimitsV1b1
+import io.seqera.sched.api.schema.v1b1.ResourcesV1b1
+import io.seqera.sched.api.schema.v1b1.TaskStatusV1b1 as SchedTaskStatus
+import io.seqera.sched.api.schema.v1b1.TaskSubmissionV1b1
+import io.seqera.sched.api.schema.v1b1.TaskV1b1
 import io.seqera.sched.client.SchedClient
 import io.seqera.util.HintHelper
 import io.seqera.util.SchemaMapperUtil
 import nextflow.cloud.types.CloudMachineInfo
 import nextflow.exception.ProcessException
 import nextflow.exception.ProcessUnrecoverableException
-import nextflow.util.Duration
 import nextflow.util.MemoryUnit
 import nextflow.fusion.FusionAwareTask
 import nextflow.fusion.FusionConfig
@@ -73,14 +73,9 @@ class SeqeraTaskHandler extends TaskHandler implements FusionAwareTask {
     private volatile String taskId
 
     /**
-     * Cached task state from last describeTask call, used for trace record metadata
+     * Cached task from the last getTask call, used for the retry verdict and trace record metadata
      */
-    private volatile SchedTaskState cachedTaskState
-
-    /**
-     * Cached task response from last describeTask call, carrying the scheduler's retry verdict
-     */
-    private volatile DescribeTaskResponse cachedTaskResponse
+    private volatile TaskV1b1 cachedTask
 
     /**
      * Cached machine info extracted from task attempts
@@ -110,62 +105,46 @@ class SeqeraTaskHandler extends TaskHandler implements FusionAwareTask {
         // cpus needs no unspecified handling: TaskConfig.getCpus() already guarantees at least 1
         // and throws on a negative, so there is never an absent or non-positive value to forward.
         // memory has no such guarantee — see memoryMiB().
-        final resourceReq = new ResourceRequirement()
-            .cpuShares(task.config.getCpus() * 1024)
+        final resources = new ResourcesV1b1()
+            .cpus(task.config.getCpus() as Double)
             .memoryMiB(memoryMiB())
-        // add accelerator settings if defined
-        final accelerator = task.config.getAccelerator()
-        if( accelerator ) {
-            // number of accelerators requested, fallback to limit if request is not specified
-            resourceReq.acceleratorCount(accelerator.request ?: accelerator.limit)
-            // accelerator type is GPU by default (most common in scientific computing)
-            resourceReq.acceleratorType(AcceleratorType.GPU)
-            // specific accelerator model name e.g. "nvidia-tesla-v100", "nvidia-a10g"
-            if( accelerator.type )
-                resourceReq.acceleratorName(accelerator.type)
-            // CUDA release the task image was built with e.g. "12.2"; the scheduler only picks
-            // GPU models and drivers supporting it
-            if( accelerator.cuda )
-                resourceReq.acceleratorCuda(accelerator.cuda)
-        }
-        // build machine requirement merging config settings with task arch, disk, and snapshot settings
+            .accelerator(toAccelerator())
+            // resource upper bounds for OOM retry scaling, from the process resourceLimits directive
+            .limits(toResourceLimits())
+        // build machine and scheduling settings merging config settings with task arch, disk, and snapshot settings
         // overlay any seqera/machineRequirement.* hints on top of config-scope values (hints win)
         final baseMachineOpts = HintHelper.overlayHints(
             executor.getSeqeraConfig().machineRequirement,
             task.config.getHints()
         )
-        final machineReq = SchemaMapperUtil.toMachineRequirement(
+        final snapshotEnabled = fusionConfig().snapshotsEnabled()
+        final machine = SchemaMapperUtil.toMachine(
             baseMachineOpts,
             task.getContainerPlatform(),
-            task.config.getDisk(),
-            fusionConfig().snapshotsEnabled(),
-            maxSpotAttempts(baseMachineOpts)
+            task.config.getDisk()
         )
         // per-task prediction model, in order of precedence:
         // - an explicit `seqera/predictionModel` hint
         // - the automatic `task.memory` check, disabling the prediction
         // - null, so the task inherits the run-level model
         final predictionModelHint = HintHelper.resolvePredictionModel(task.config.getHints())
-        final predictionModel = predictionModelHint
-            ? PredictionModel.fromValue(predictionModelHint)
-            : (shouldDisablePrediction() ? PredictionModel.NONE : null)
-        // build resource limit from process resourceLimits directive (upper bound for OOM retry scaling)
-        final resourceLim = toResourceLimit()
+        final predictionModel = predictionModelHint ?: (shouldDisablePrediction() ? PredictionModelV1b1.NONE.getValue() : null)
+        final scheduling = SchemaMapperUtil.toScheduling(baseMachineOpts, maxSpotAttempts(baseMachineOpts), predictionModel)
         // validate container - Seqera executor requires all processes to specify a container image
         final container = task.getContainer()
         if( !container )
             throw new ProcessUnrecoverableException("Process `${task.lazyName()}` failed because the container image was not specified -- the Seqera executor requires all processes define a container image")
         // build the scheduler task with all required attributes
-        final schedTask = new Task()
+        final schedTask = new TaskSubmissionV1b1()
             .name(task.lazyName())       // process name for identification
             .image(container)             // container image to run
             .command(fusionSubmitCli())   // fusion-based command launcher
             .environment(getTaskEnvironment())  // fusion + user-configured environment variables
-            .resourceRequirement(resourceReq)  // cpu, memory, accelerators
-            .resourceLimit(resourceLim)         // resource upper bounds for OOM retry
-            .machineRequirement(machineReq)    // machine type and disk requirements
-            .predictionModel(predictionModel)  // optional per-task prediction model override
-            .nextflow(new NextflowTask()
+            .resources(resources)               // cpus, memory, accelerators and limits
+            .machine(machine)                   // machine type and disk requirements
+            .scheduling(scheduling)             // provisioning, spot attempts and prediction model
+            .fusion(snapshotEnabled ? new FusionV1b1().snapshot(true) : null)
+            .nextflow(new NextflowV1b1()
                 .taskId(task.id?.intValue())
                 .hash(task.hash?.toString())
                 .workDir(task.getWorkDirStr()))
@@ -203,7 +182,7 @@ class SeqeraTaskHandler extends TaskHandler implements FusionAwareTask {
         // also keeps the warning quiet for the runs where the resources are never adjusted,
         // which would otherwise report a problem that cannot happen
         final runModel = executor.getSeqeraConfig()?.predictionModel
-        if( !runModel || runModel == PredictionModel.NONE.getValue() )
+        if( !runModel || runModel == PredictionModelV1b1.NONE.getValue() )
             return false
         // Note only `memory` is checked. The scheduler can adjust the cpus as well, but a
         // stale `task.cpus` costs an over-subscribed thread pool whereas a stale
@@ -323,26 +302,45 @@ class SeqeraTaskHandler extends TaskHandler implements FusionAwareTask {
     }
 
     /**
-     * Build a {@link ResourceLimit} from the process {@code resourceLimits} directive.
+     * Build the accelerator from the process {@code accelerator} directive.
+     * Returns {@code null} if no accelerator is defined.
+     */
+    protected AcceleratorV1b1 toAccelerator() {
+        final accelerator = task.config.getAccelerator()
+        if( !accelerator )
+            return null
+        return new AcceleratorV1b1()
+            // number of accelerators requested, fallback to limit if request is not specified
+            .count(accelerator.request ?: accelerator.limit)
+            // accelerator type is GPU by default (most common in scientific computing)
+            .type(AcceleratorTypeV1b1.GPU)
+            // specific accelerator model name e.g. "nvidia-t4", "nvidia-a10g"
+            .name(accelerator.type ?: null)
+            // CUDA release the task image was built with e.g. "12.2"; the scheduler only picks
+            // GPU models and drivers supporting it
+            .cuda(accelerator.cuda ?: null)
+    }
+
+    /**
+     * Build the resource limits from the process {@code resourceLimits} directive.
      * Returns {@code null} if no resource limits are defined.
      */
-    protected ResourceLimit toResourceLimit() {
+    protected ResourceLimitsV1b1 toResourceLimits() {
         final memoryLimit = task.config.getResourceLimit('memory') as MemoryUnit
         final cpusLimit = task.config.getResourceLimit('cpus') as Integer
         if( !memoryLimit && !cpusLimit )
             return null
-        final result = new ResourceLimit()
+        final result = new ResourceLimitsV1b1()
         if( memoryLimit )
             result.memoryMiB((int)(memoryLimit.toBytes() / (1024 * 1024)))
         if( cpusLimit )
-            result.cpuShares(cpusLimit * 1024)
+            result.cpus(cpusLimit as Double)
         return result
     }
 
     protected SchedTaskStatus schedTaskStatus() {
-        cachedTaskResponse = client.describeTask(taskId)
-        cachedTaskState = cachedTaskResponse.getTaskState()
-        return cachedTaskState.getStatus()
+        cachedTask = client.getTask(taskId).getTask()
+        return cachedTask.getStatus()
     }
 
     @Override
@@ -376,21 +374,21 @@ class SeqeraTaskHandler extends TaskHandler implements FusionAwareTask {
             // timeout) the container may terminate before the wrapper's on_exit trap can write
             // the file, so the scheduler exit code is the more reliable source — consistent with
             // the K8s, AWS Batch and Azure Batch executors.
-            final apiExitCode = cachedTaskState?.getExitCode()
+            final apiExitCode = cachedTask?.getExitCode()
             task.exitStatus = apiExitCode != null ? apiExitCode : readExitFile()
             if (isFailed(schedStatus)) {
                 // the scheduler reports an infrastructure failure (e.g. a failed Fusion snapshot restore):
                 // rerun the task in a new work dir, at most `maxRetries` times as any other failure.
                 // note: unlike K8s, `task.aborted` is not set since `makeCopy` would carry it over to the rerun
-                if (cachedTaskResponse?.getRetryable() && task.failCount < task.config.getMaxRetries()) {
-                    final errorMessage = cachedTaskState?.getErrorMessage()
-                    final msg = "Task failed with a retryable error (reason: ${cachedTaskResponse.getRetryReason()}; exit: ${task.exitStatus})" + (errorMessage ? " -- ${errorMessage}" : '')
+                if (cachedTask?.getRetryable() && task.failCount < task.config.getMaxRetries()) {
+                    final errorMessage = cachedTask?.getErrorMessage()
+                    final msg = "Task failed with a retryable error (reason: ${cachedTask.getRetryReason()}; exit: ${task.exitStatus})" + (errorMessage ? " -- ${errorMessage}" : '')
                     log.info "[SEQERA] Process `${task.lazyName()}` - ${msg} -- taskId=${taskId}; work-dir=${task.getWorkDirStr()}"
                     task.error = new SeqeraRetryableException(msg)
                 }
                 // When no exit code available, get the error message from task state
                 else if (task.exitStatus == Integer.MAX_VALUE) {
-                    final errorMessage = cachedTaskState?.getErrorMessage() ?: "Task failed for unknown reason"
+                    final errorMessage = cachedTask?.getErrorMessage() ?: "Task failed for unknown reason"
                     task.error = new ProcessException(errorMessage)
                 }
                 final logs = getTaskLogs(taskId)
@@ -419,7 +417,7 @@ class SeqeraTaskHandler extends TaskHandler implements FusionAwareTask {
         return status == SchedTaskStatus.FAILED
     }
 
-    protected GetTaskLogsResponse getTaskLogs(String taskId) {
+    protected GetTaskLogsResponseV1b1 getTaskLogs(String taskId) {
         return client.getTaskLogs(taskId)
     }
 
@@ -461,16 +459,16 @@ class SeqeraTaskHandler extends TaskHandler implements FusionAwareTask {
     protected CloudMachineInfo getMachineInfo() {
         if (machineInfo)
             return machineInfo
-        if (!cachedTaskState)
+        if (!cachedTask)
             return null
 
         try {
-            final attempts = cachedTaskState.getAttempts()
+            final attempts = cachedTask.getAttempts()
             if (!attempts || attempts.isEmpty())
                 return null
 
             final lastAttempt = attempts.get(attempts.size() - 1)
-            final lastInfo = lastAttempt.getMachineInfo()
+            final lastInfo = lastAttempt.getMachine()
             if (!lastInfo)
                 return null
 
@@ -498,9 +496,9 @@ class SeqeraTaskHandler extends TaskHandler implements FusionAwareTask {
     protected Integer getNumSpotInterruptions() {
         if (!taskId || !isCompleted())
             return null
-        if (!cachedTaskState)
+        if (!cachedTask)
             return null
-        return cachedTaskState.getNumSpotInterruptions()
+        return cachedTask.getSpotInterruptions()
     }
 
     /**
@@ -509,16 +507,16 @@ class SeqeraTaskHandler extends TaskHandler implements FusionAwareTask {
      * @return the log stream ID, or null if not available
      */
     protected String getLogStreamId() {
-        return cachedTaskState?.getLogStreamId()
+        return cachedTask?.getLogStreamId()
     }
 
     /**
-     * Get the native backend ID for this task (ECS task ARN or Docker container ID).
+     * Get the native ID of this task, i.e. the scheduler task ID.
      *
-     * @return the native ID from the last task attempt, or null if not available
+     * @return the scheduler task ID, or null if not available
      */
     protected String getNativeId() {
-        return cachedTaskState?.getId()
+        return cachedTask?.getId()
     }
 
     /**
@@ -528,41 +526,43 @@ class SeqeraTaskHandler extends TaskHandler implements FusionAwareTask {
      * @return a map of allocated resource fields, or null if not available
      */
     protected Map<String,Object> getResourceAllocation() {
-        if (!cachedTaskState)
+        if (!cachedTask)
             return null
 
-        def resources = null
-        final attempts = cachedTaskState.getAttempts()
+        ResourcesV1b1 resources = null
+        final attempts = cachedTask.getAttempts()
         if (attempts && !attempts.isEmpty()) {
             resources = attempts.get(attempts.size() - 1).getResources()
         }
         if (!resources) {
-            resources = cachedTaskState.getResourceAllocation()
+            resources = cachedTask.getAllocation()
         }
         if (!resources)
             return null
 
+        // the keys are the ones Platform reads, unchanged since cpus were reported as cpu shares
         final result = new LinkedHashMap<String,Object>()
-        if (resources.getCpuShares() != null)
-            result.put('cpuShares', resources.getCpuShares())
+        if (resources.getCpus() != null)
+            result.put('cpuShares', (int) Math.round(resources.getCpus() * 1024))
         if (resources.getMemoryMiB() != null)
             result.put('memoryMiB', resources.getMemoryMiB())
-        if (resources.getAcceleratorCount() != null)
-            result.put('acceleratorCount', resources.getAcceleratorCount())
-        if (resources.getAcceleratorType() != null)
-            result.put('acceleratorType', resources.getAcceleratorType().toString())
-        if (resources.getAcceleratorName() != null)
-            result.put('acceleratorName', resources.getAcceleratorName())
-        if (resources.getAcceleratorCuda() != null)
-            result.put('acceleratorCuda', resources.getAcceleratorCuda())
-        if (resources.getTime() != null)
-            result.put('time', resources.getTime())
+        final accelerator = resources.getAccelerator()
+        if (accelerator?.getCount() != null)
+            result.put('acceleratorCount', accelerator.getCount())
+        if (accelerator?.getType() != null)
+            result.put('acceleratorType', accelerator.getType().toString())
+        if (accelerator?.getName() != null)
+            result.put('acceleratorName', accelerator.getName())
+        if (accelerator?.getCuda() != null)
+            result.put('acceleratorCuda', accelerator.getCuda())
+        if (resources.getMaxDurationSecs() != null)
+            result.put('time', "${resources.getMaxDurationSecs()}s".toString())
         return result.isEmpty() ? null : result
     }
 
     protected Long getGrantedTime() {
-        final String time = cachedTaskState?.getResourceAllocation()?.getTime()
-        return time != null ? Duration.of(time).toMillis() : task.config.getTime()?.toMillis()
+        final Integer secs = cachedTask?.getAllocation()?.getMaxDurationSecs()
+        return secs != null ? secs * 1000L : task.config.getTime()?.toMillis()
     }
 
     /**
@@ -575,7 +575,7 @@ class SeqeraTaskHandler extends TaskHandler implements FusionAwareTask {
      * @param record the trace record to update in place
      */
     protected void applyAttemptTiming(TraceRecord record) {
-        final attempts = cachedTaskState?.getAttempts()
+        final attempts = cachedTask?.getAttempts()
         if( !attempts )
             return
         record.numAttempts = attempts.size()

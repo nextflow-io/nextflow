@@ -22,12 +22,13 @@ import groovy.util.logging.Slf4j
 import io.seqera.config.SeqeraConfig
 import io.seqera.config.ExecutorOpts
 import io.seqera.util.SchemaMapperUtil
-import io.seqera.sched.api.schema.v1a1.CreateRunRequest
-import io.seqera.sched.api.schema.v1a1.FusionMode
-import io.seqera.sched.api.schema.v1a1.PipelineSpec
-import io.seqera.sched.api.schema.v1a1.PredictionModel
+import io.seqera.sched.api.schema.v1b1.AccessV1b1
+import io.seqera.sched.api.schema.v1b1.BackendV1b1
+import io.seqera.sched.api.schema.v1b1.CreateRunRequestV1b1
+import io.seqera.sched.api.schema.v1b1.FusionV1b1
+import io.seqera.sched.api.schema.v1b1.PipelineV1b1
+import io.seqera.sched.api.schema.v1b1.TerminateRunRequestV1b1
 import io.seqera.sched.client.SchedClient
-import io.seqera.sched.api.schema.v1a1.TerminateRunRequest
 import io.seqera.sched.client.SchedClientConfig
 import nextflow.exception.AbortOperationException
 import nextflow.executor.Executor
@@ -152,31 +153,30 @@ class SeqeraExecutor extends Executor implements ExtensionPoint {
         final computeEnvId = PlatformHelper.getComputeEnvId(towerConfig, SysEnv.get()) ?: seqeraConfig.computeEnvId
 
         computeRunResourceLabels()
-        final predictionModel = seqeraConfig.predictionModel ? PredictionModel.fromValue(seqeraConfig.predictionModel) : null
-        final fusionMode = seqeraConfig.fusionMode ? FusionMode.fromValue(seqeraConfig.fusionMode) : null
-        final pipeline = new PipelineSpec()
+        final pipeline = new PipelineV1b1()
                 .workflowId(workflowId)
                 .workflowUrl(workflowUrl)
                 .workDir(session.workDir?.toUriString())
-        final request = new CreateRunRequest()
-                .provider(seqeraConfig.provider)
-                .strategy(seqeraConfig.strategy)
+        final backend = new BackendV1b1()
+                .type(SchemaMapperUtil.toBackendType(seqeraConfig.provider))
+                .computeEnvId(computeEnvId)
                 .region(seqeraConfig.region)
                 .additionalRegions(SchemaMapperUtil.toAdditionalRegions(seqeraConfig.additionalRegions))
-                .providerConfig(seqeraConfig.providerConfig)
+                .config(seqeraConfig.providerConfig)
+        final fusionMode = SchemaMapperUtil.toFusionMode(seqeraConfig.fusionMode)
+        final request = new CreateRunRequestV1b1()
                 .name(session.runName)
-                .machineRequirement(SchemaMapperUtil.toMachineRequirement(seqeraConfig.machineRequirement))
-                .labels(runResourceLabels)
                 .workspaceId(workspaceId)
+                .labels(runResourceLabels)
                 .pipeline(pipeline)
-                .predictionModel(predictionModel)
-                .schedulingRequirement(SchemaMapperUtil.toSchedulingRequirement(seqeraConfig.schedulingRequirement))
-                .computeEnvId(computeEnvId)
-                .shellEnabled(seqeraConfig.shellEnabled)
-                .fusionMode(fusionMode)
+                .backend(backend)
+                .machine(SchemaMapperUtil.toMachine(seqeraConfig.machineRequirement))
+                .scheduling(SchemaMapperUtil.toScheduling(seqeraConfig.machineRequirement, seqeraConfig.schedulingRequirement, seqeraConfig.predictionModel))
+                .fusion(fusionMode ? new FusionV1b1().mode(fusionMode) : null)
+                .access(seqeraConfig.shellEnabled ? new AccessV1b1().shell(true) : null)
         log.debug "[SEQERA] Creating run: ${request}"
         final response = client.createRun(request)
-        this.runId = response.getRunId()
+        this.runId = response.getId()
         // publish the scheduler run id so the Tower observer can propagate it to Platform
         session.workflowMetadata?.platform?.setSchedRunId(runId)
         log.debug "[SEQERA] Run created id: ${runId}; workflowId: '${workflowId}'; workflowUrl: '${workflowUrl}'"
@@ -197,7 +197,7 @@ class SeqeraExecutor extends Executor implements ExtensionPoint {
         }
         final stopReason = truncate(session.fault?.report, 10_000)
         log.debug "[SEQERA] Terminating run: ${runId}; stopReason: ${stopReason}"
-        client.terminateRun(runId, new TerminateRunRequest().stopReason(stopReason))
+        client.terminateRun(runId, new TerminateRunRequestV1b1().stopReason(stopReason))
         log.debug "[SEQERA] Run terminated"
     }
 
