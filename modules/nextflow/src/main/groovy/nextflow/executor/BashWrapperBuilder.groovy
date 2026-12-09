@@ -761,10 +761,16 @@ class BashWrapperBuilder {
     }
 
     String getSyncCmd() {
-        if ( SysEnv.get( 'NXF_ENABLE_FS_SYNC' ) == "true" ) {
+        if ( SysEnv.get( 'NXF_ENABLE_FS_SYNC' ) != "true" )
+            return null
+        // flush the dirs receiving the task outputs, not $PWD (may be the scratch dir)
+        final List<Path> dirs = [workDir]
+        if( shouldUnstageOutputs() )
+            dirs.add(targetDir)
+        final local = dirs.findAll { Path it -> it?.fileSystem == FileSystems.default }
+        if( !local )
             return 'sync || true'
-        }
-        return null
+        return "sync -f ${local.collect { Path it -> Escape.path(it) }.join(' ')} 2>/dev/null || sync || true"
     }
 
     @PackageScope
