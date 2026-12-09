@@ -54,7 +54,7 @@ class CmdView extends CmdBase {
     @Override
     void run() {
         Plugins.init()
-        // `-r` is a registry version for a registry pipeline
+        // for a registry pipeline `-r` is a registry version, not a Git revision
         final name = RegistrySupport.cachedName(this, args[0])
         if( name ) {
             final dir = RegistrySupport.cachedDir(name, revision)

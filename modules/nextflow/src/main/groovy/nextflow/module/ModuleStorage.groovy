@@ -275,12 +275,12 @@ class ModuleStorage {
      * @return The InstalledModule object
      */
     InstalledModule installPipeline(ModuleReference reference, PipelineSource source, PipelineGitFetcher fetcher, RegistryClient client) {
-        installPipeline(getModuleDir(reference), source, fetcher, client, Const.DEFAULT_MAIN_FILE_NAME)
+        installPipeline(getModuleDir(reference), source, fetcher, client, true)
         return getInstalledModule(reference)
     }
 
-    /** Install a pipeline release into {@code dir}; {@code main}, when given, must be in the release */
-    static void installPipeline(Path dir, PipelineSource source, PipelineGitFetcher fetcher, RegistryClient client, String main) {
+    /** Install a release into {@code dir}, replacing it */
+    static void installPipeline(Path dir, PipelineSource source, PipelineGitFetcher fetcher, RegistryClient client, boolean requireMain) {
         final reference = source.name
         Files.createDirectories(dir.parent)
         final tmp = Files.createTempDirectory(dir.parent, ".tmp-${dir.fileName}-")
@@ -291,7 +291,7 @@ class ModuleStorage {
             else
                 commit = fetcher.fetch(source.repositoryUrl, source.revision, source.commitId, tmp)
             // an include always uses main.nf
-            if( main && !Files.exists(tmp.resolve(main)) ) {
+            if( requireMain && !Files.exists(tmp.resolve(Const.DEFAULT_MAIN_FILE_NAME)) ) {
                 final declared = source.workflowPath && source.workflowPath != Const.DEFAULT_MAIN_FILE_NAME ? " (its main script is `${source.workflowPath}`)" : ''
                 throw new AbortOperationException("Pipeline ${reference}@${source.version} has no `${Const.DEFAULT_MAIN_FILE_NAME}`${declared} and cannot be installed")
             }

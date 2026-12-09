@@ -21,13 +21,12 @@ import java.nio.file.Path
 
 import groovy.transform.CompileStatic
 import io.seqera.npr.client.RegistryClient
+import nextflow.exception.AbortOperationException
 import nextflow.file.FileHelper
+import nextflow.file.FileMutex
 import nextflow.util.VersionNumber
 
-/**
- * Run cache of registry pipelines: one installed copy per version, at
- * {@code <assets>/.registry/<scope>/<name>/<version>}. A published version never changes, so a copy is never updated.
- */
+/** Run cache of registry pipelines: one copy per version, never updated since a published version never changes */
 @CompileStatic
 class RegistryRunCache {
 
@@ -40,6 +39,9 @@ class RegistryRunCache {
     }
 
     Path dir(String name, String version) {
+        // the version comes from `-r` and must not escape the cache
+        if( !version || version.startsWith('.') || version.contains('/') || version.contains('\\') )
+            throw new AbortOperationException("Not a valid pipeline version: ${version}")
         return root.resolve(name).resolve(version)
     }
 
@@ -73,11 +75,24 @@ class RegistryRunCache {
         return result.sort()
     }
 
-    /** The installed copy of a release, installed first when missing */
-    Path install(PipelineSource source, RegistryClient client, PipelineGitFetcher fetcher = new PipelineGitFetcher()) {
+    /** Return the installed release, installing it first if missing */
+    Path install(PipelineSource source, RegistryClient client) {
         final target = dir(source.name, source.version)
-        if( !Files.isDirectory(target) )
-            ModuleStorage.installPipeline(target, source, fetcher, client, null)
+        if( Files.isDirectory(target) )
+            return target
+        // the lock stops a second run from replacing a copy that a first run is using
+        Files.createDirectories(target.parent)
+        final lock = target.resolveSibling(".${target.fileName}.lock").toFile()
+        final mutex = new FileMutex(target: lock, timeout: '10min', waitMessage: "Another Nextflow instance is installing ${source.name}@${source.version} -- please wait")
+        try {
+            mutex.lock {
+                if( !Files.isDirectory(target) )
+                    ModuleStorage.installPipeline(target, source, new PipelineGitFetcher(), client, false)
+            }
+        }
+        finally {
+            lock.delete()
+        }
         return target
     }
 

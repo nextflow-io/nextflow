@@ -161,6 +161,21 @@ class RegistryPipelineCmdTest extends Specification {
         !root.resolve('.registry/acme/hello/1.0.0').exists()
     }
 
+    def 'should refuse a version that escapes the cache' () {
+        given:
+        pullRelease()
+        def cmd = new CmdDrop(args: [PAGE_URL], revision: '../..')
+        cmd.launcher = launcher()
+
+        when:
+        cmd.run()
+
+        then:
+        def e = thrown(AbortOperationException)
+        e.message == 'Not a valid pipeline version: ../..'
+        root.resolve('.registry/acme/hello/1.0.0').exists()
+    }
+
     def 'should fail clearly for an uncached registry pipeline when NXF_HUB is a registry host' () {
         given:
         SysEnv.push(NXF_HUB: 'registry.nextflow.io')

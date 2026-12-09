@@ -140,18 +140,11 @@ class RegistrySupport {
         return new RegistryRunCache(AssetManager.assetsRoot.toPath())
     }
 
-    /**
-     * The installed copy of a registry pipeline. Online, the resolved release, installed when missing;
-     * offline, the given version or else the highest installed one.
-     */
+    /** Return the installed pipeline; offline, the given or the highest installed version */
     static Path installRelease(RegistryAddress address, String version, boolean offline, RegistryClient client = null) {
+        if( offline )
+            return cachedDir(address.name, version, ' -- NOTE: automatic download from remote repositories is disabled')
         final cache = runCache()
-        if( offline ) {
-            final installed = version ?: cache.versions(address.name)[0]
-            if( !installed || !cache.has(address.name, installed) )
-                throw new AbortOperationException("Unknown project `${address.name}${version ? '@' + version : ''}` -- NOTE: automatic download from remote repositories is disabled")
-            return cache.dir(address.name, installed)
-        }
         client = client ?: clientOf(address)
         final release = resolveRelease(address, version, client)
         if( !cache.has(release.name, release.version) )
@@ -159,10 +152,7 @@ class RegistrySupport {
         return cache.install(release, client)
     }
 
-    /**
-     * Registry name of a pipeline in the run cache: from a registry address, or a plain
-     * {@code scope/name} that is in the registry run cache and not in the Git one
-     */
+    /** Registry name from a registry address, or a plain {@code scope/name} found only in the registry cache, not the Git one */
     static String cachedName(CmdBase cmd, String arg) {
         final name = registryAddress(arg, null) { registryConfig(cmd) }?.name
         if( name )
@@ -172,11 +162,11 @@ class RegistrySupport {
     }
 
     /** The installed version folder of a cached registry pipeline: the given version, or the highest one */
-    static Path cachedDir(String name, String version) {
+    static Path cachedDir(String name, String version, String hint = '') {
         final cache = runCache()
         final installed = version ?: cache.versions(name)[0]
         if( !installed || !cache.has(name, installed) )
-            throw new AbortOperationException("Unknown project `${name}${version ? '@' + version : ''}`")
+            throw new AbortOperationException("Unknown project `${name}${version ? '@' + version : ''}`${hint}")
         return cache.dir(name, installed)
     }
 
