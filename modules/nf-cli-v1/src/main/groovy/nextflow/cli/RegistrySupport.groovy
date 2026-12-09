@@ -151,7 +151,7 @@ class RegistrySupport {
         return cache.install(release, client)
     }
 
-    /** Registry name of a registry address; a plain name is always a Git pipeline */
+    /** Registry pipeline name, or null for a plain (Git) name */
     static String registryName(CmdBase cmd, String arg, String hub) {
         return registryAddress(arg, hub) { registryConfig(cmd) }?.name
     }
@@ -174,16 +174,21 @@ class RegistrySupport {
             throw new AbortOperationException("Missing script file: '${file}'")
         final result = new ScriptFile(file)
         result.projectName = name
-        // the same identity for Git and bundle releases
-        result.repository = info.registryUrl ? "${pageUrl(info.registryUrl)}/pipelines/${name}".toString() : name
-        // a bundle has no commit: its checksum identifies it, and a commit id makes project files hash by content
-        result.revisionInfo = new AssetManager.RevisionInfo(info.commitId ?: info.artifactChecksum, info.version, AssetManager.RevisionInfo.Type.TAG)
+        // the registry page is the repository for Git and bundle releases
+        result.repository = info.registryUrl ? pipelineUrl(info.registryUrl, name) : null
+        // a bundle has no commit, so its checksum stands in, and project files hash by content
+        result.revisionInfo = new AssetManager.RevisionInfo(info.commitId ?: info.artifactChecksum?.replaceFirst(/^sha256:/, ''), info.version, AssetManager.RevisionInfo.Type.TAG)
         return result
     }
 
     /** Base URL of the registry web pages: the API URL without {@code /api} */
     static String pageUrl(String apiUrl) {
         return apiUrl.replaceFirst(/\/api\/?$/, '')
+    }
+
+    /** Registry web page of a pipeline */
+    static String pipelineUrl(String apiUrl, String name) {
+        return "${pageUrl(apiUrl)}/pipelines/${name}".toString()
     }
 
     private static String registryOfHost(String host, Collection<String> registryUrls) {

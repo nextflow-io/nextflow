@@ -188,7 +188,7 @@ class CmdModuleView extends CmdBase {
         if( !pipeline || !release )
             throw new AbortOperationException("No release information available for ${reference}")
 
-        final url = "${RegistrySupport.pageUrl(registryConfig.url)}/pipelines/${name}".toString()
+        final url = RegistrySupport.pipelineUrl(registryConfig.url, name)
         final params = schemaParams(release.schema)
         final include = "include { workflow as ${reference.name.toUpperCase().replaceAll(/[^A-Z0-9]/, '_')} } from '${name}'".toString()
         final usage = "nextflow run ${url} -r ${release.version}".toString()

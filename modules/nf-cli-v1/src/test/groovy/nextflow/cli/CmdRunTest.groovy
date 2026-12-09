@@ -580,8 +580,8 @@ class CmdRunTest extends Specification {
         then:
         scriptFile.main.text == "println 'bundle'"
         scriptFile.revisionInfo.name == '1.0.0'
-        and: 'the checksum is its commit id, and the registry page its repository'
-        scriptFile.commitId == checksum
+        and: 'the checksum is the commit id and the registry page is the repository'
+        scriptFile.commitId == checksum.substring('sha256:'.length())
         scriptFile.repository == 'https://registry.nextflow.io/pipelines/acme/hello'
     }
 
