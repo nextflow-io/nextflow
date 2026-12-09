@@ -91,16 +91,15 @@ class CmdPull extends CmdBase implements HubAware {
                 pullProject(proj, revision)
             }
         }
-        for( String name : registry )
-            pullRegistryRelease(cachedAddress(name), null)
-    }
-
-    /** The registry a cached pipeline was installed from, with the API key when it is the primary registry */
-    private RegistrySupport.RegistryAddress cachedAddress(String name) {
-        final cache = RegistrySupport.runCache()
-        final url = ModuleInfo.load(cache.dir(name, cache.versions(name)[0])).registryUrl
-        final config = RegistrySupport.registryConfig(this)
-        return new RegistrySupport.RegistryAddress(url, name, url == config.url ? config.apiKey : null)
+        final config = registry ? RegistrySupport.registryConfig(this) : null
+        for( String name : registry ) {
+            // the registry it was installed from; the API key belongs only to the primary registry
+            final url = ModuleInfo.load(RegistrySupport.cachedDir(name, null)).registryUrl
+            if( url )
+                pullRegistryRelease(new RegistrySupport.RegistryAddress(url, name, url == config.url ? config.apiKey : null), null)
+            else
+                log.warn "Cannot update ${name} -- its registry is unknown"
+        }
     }
 
     private void pullProject(String project, String revision) {
