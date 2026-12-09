@@ -18,7 +18,7 @@ package io.seqera.executor
 
 import com.google.common.hash.HashCode
 import io.seqera.config.ExecutorOpts
-import io.seqera.config.MachineRequirementOpts
+import io.seqera.config.SchedulingOpts
 import io.seqera.sched.api.schema.v1b1.AcceleratorTypeV1b1
 import io.seqera.sched.api.schema.v1b1.AcceleratorV1b1
 import io.seqera.sched.api.schema.v1b1.AttemptMachineV1b1
@@ -704,7 +704,7 @@ class SeqeraTaskHandlerTest extends Specification {
             submit(_, _) >> { handler, task -> capturedTask = task }
         }
         def seqeraConfig = Mock(ExecutorOpts) {
-            getMachineRequirement() >> null
+            getMachine() >> null
         }
         def executor = Mock(SeqeraExecutor) {
             getClient() >> Mock(SchedClient)
@@ -755,7 +755,7 @@ class SeqeraTaskHandlerTest extends Specification {
             submit(_, _) >> { handler, task -> capturedTask = task }
         }
         def seqeraConfig = Mock(ExecutorOpts) {
-            getMachineRequirement() >> null
+            getMachine() >> null
         }
         def executor = Mock(SeqeraExecutor) {
             getClient() >> Mock(SchedClient)
@@ -1027,7 +1027,7 @@ class SeqeraTaskHandlerTest extends Specification {
         def executor = Mock(SeqeraExecutor) {
             getClient() >> Mock(SchedClient)
             getBatchSubmitter() >> batchSubmitter
-            getSeqeraConfig() >> Mock(ExecutorOpts) { getMachineRequirement() >> null }
+            getSeqeraConfig() >> Mock(ExecutorOpts) { getMachine() >> null }
             getRunResourceLabels() >> [:]
         }
         def taskConfig = Mock(TaskConfig) {
@@ -1070,7 +1070,7 @@ class SeqeraTaskHandlerTest extends Specification {
         def executor = Mock(SeqeraExecutor) {
             getClient() >> Mock(SchedClient)
             getBatchSubmitter() >> batchSubmitter
-            getSeqeraConfig() >> Mock(ExecutorOpts) { getMachineRequirement() >> null }
+            getSeqeraConfig() >> Mock(ExecutorOpts) { getMachine() >> null }
             getRunResourceLabels() >> [:]
         }
         def taskConfig = Mock(TaskConfig) {
@@ -1177,7 +1177,7 @@ class SeqeraTaskHandlerTest extends Specification {
             submit(_, _) >> { handler, task -> capturedTask = task }
         }
         def seqeraConfig = Mock(ExecutorOpts) {
-            getMachineRequirement() >> null
+            getMachine() >> null
         }
         def executor = Mock(SeqeraExecutor) {
             getClient() >> Mock(SchedClient)
@@ -1250,7 +1250,7 @@ class SeqeraTaskHandlerTest extends Specification {
             getClient() >> Mock(SchedClient)
             getBatchSubmitter() >> batchSubmitter
             getSeqeraConfig() >> Mock(ExecutorOpts) {
-                getMachineRequirement() >> null
+                getMachine() >> null
                 getTaskEnvironment() >> [:]
             }
             getRunResourceLabels() >> [team: 'a']
@@ -1302,7 +1302,7 @@ class SeqeraTaskHandlerTest extends Specification {
             getClient() >> Mock(SchedClient)
             getBatchSubmitter() >> batchSubmitter
             getSeqeraConfig() >> Mock(ExecutorOpts) {
-                getMachineRequirement() >> null
+                getMachine() >> null
                 getTaskEnvironment() >> [:]
             }
             getRunResourceLabels() >> [:]
@@ -1355,7 +1355,7 @@ class SeqeraTaskHandlerTest extends Specification {
             getClient() >> Mock(SchedClient)
             getBatchSubmitter() >> batchSubmitter
             getSeqeraConfig() >> Mock(ExecutorOpts) {
-                getMachineRequirement() >> null
+                getMachine() >> null
                 getTaskEnvironment() >> [:]
             }
             getRunResourceLabels() >> [:]
@@ -1378,12 +1378,12 @@ class SeqeraTaskHandlerTest extends Specification {
         captured.getSecrets() == null
     }
 
-    def 'submit overlays seqera hints onto config-scope machine requirement'() {
+    def 'submit overlays seqera hints onto config-scope scheduling'() {
         given:
         TaskSubmissionV1b1 captured = null
         def handler = createSubmitHandler(
             hints: hints,
-            baseMachineReq: new MachineRequirementOpts([provisioning: 'ondemand']),
+            scheduling: new SchedulingOpts([provisioning: 'ondemand']),
             onSubmit: { captured = it },
         )
 
@@ -1394,23 +1394,23 @@ class SeqeraTaskHandlerTest extends Specification {
 
         where:
         hints                                                   | expected
-        ['seqera/machineRequirement.provisioning': 'spotFirst'] | ProvisioningV1b1.SPOT_FIRST
-        ['machineRequirement.provisioning': 'spotFirst']        | ProvisioningV1b1.SPOT_FIRST
+        ['seqera/scheduling.provisioning': 'spotFirst']         | ProvisioningV1b1.SPOT_FIRST
+        ['scheduling.provisioning': 'spotFirst']                | ProvisioningV1b1.SPOT_FIRST
         ['awsbatch/consumableResources': 'license-a=1']         | ProvisioningV1b1.ON_DEMAND
     }
 
     def 'submit fails on unknown seqera/-prefixed hint'() {
         given:
-        def handler = createSubmitHandler(hints: ['seqera/machineRequirement.bogus': 'x'])
+        def handler = createSubmitHandler(hints: ['seqera/scheduling.bogus': 'x'])
 
         when:
         handler.submit()
         then:
         def e = thrown(IllegalArgumentException)
-        e.message.contains('seqera/machineRequirement.bogus')
+        e.message.contains('seqera/scheduling.bogus')
     }
 
-    def 'submit sets scheduling.predictionModel from the predictionModel hint'() {
+    def 'submit sets scheduling.predictionModel from the scheduling.predictionModel hint'() {
         given:
         TaskSubmissionV1b1 captured = null
         def handler = createSubmitHandler(
@@ -1425,10 +1425,10 @@ class SeqeraTaskHandlerTest extends Specification {
 
         where:
         hints                                | expected
-        ['seqera/predictionModel': 'none']   | PredictionModelV1b1.NONE
-        ['seqera/predictionModel': 'qr/v3']  | PredictionModelV1b1.QR_V3
-        ['predictionModel': 'qr/v3']         | PredictionModelV1b1.QR_V3
-        [:]                                  | null
+        ['seqera/scheduling.predictionModel': 'none']   | PredictionModelV1b1.NONE
+        ['seqera/scheduling.predictionModel': 'qr/v3']  | PredictionModelV1b1.QR_V3
+        ['scheduling.predictionModel': 'qr/v3']         | PredictionModelV1b1.QR_V3
+        [:]                                             | null
     }
 
     def 'submit disables the prediction model when the process references task.memory'() {
@@ -1480,13 +1480,13 @@ class SeqeraTaskHandlerTest extends Specification {
         runModel << [null, '', 'none']
     }
 
-    def 'submit lets an explicit predictionModel hint win over the task.memory check'() {
+    def 'submit lets an explicit scheduling.predictionModel hint win over the task.memory check'() {
         given:
         TaskSubmissionV1b1 captured = null
         def handler = createSubmitHandler(
             predictionModel: 'qr/v3',
             memoryReferenced: true,
-            hints: ['seqera/predictionModel': 'qr/v3'],
+            hints: ['seqera/scheduling.predictionModel': 'qr/v3'],
             onSubmit: { captured = it },
         )
 
@@ -1498,10 +1498,9 @@ class SeqeraTaskHandlerTest extends Specification {
 
     private SeqeraTaskHandler createSubmitHandler(Map args) {
         final hints = args.hints as Map<String,Object> ?: [:]
-        final baseMachineReq = args.baseMachineReq as MachineRequirementOpts
+        final baseScheduling = args.scheduling as SchedulingOpts ?: new SchedulingOpts([predictionModel: args.predictionModel as String])
         final Closure onSubmit = args.onSubmit as Closure ?: {}
         final memoryReferenced = args.memoryReferenced as boolean
-        final runPredictionModel = args.predictionModel as String
 
         def taskConfig = Mock(TaskConfig) {
             getCpus() >> 1
@@ -1525,8 +1524,7 @@ class SeqeraTaskHandlerTest extends Specification {
                 submit(_, _) >> { a -> onSubmit.call(a[1] as TaskSubmissionV1b1) }
             }
             getSeqeraConfig() >> Mock(ExecutorOpts) {
-                getMachineRequirement() >> baseMachineReq
-                getPredictionModel() >> runPredictionModel
+                getScheduling() >> baseScheduling
             }
             getRunResourceLabels() >> [:]
         }
@@ -1567,7 +1565,7 @@ class SeqeraTaskHandlerTest extends Specification {
             getClient() >> Mock(SchedClient)
             getBatchSubmitter() >> batchSubmitter
             getSeqeraConfig() >> Mock(ExecutorOpts) {
-                getMachineRequirement() >> null
+                getMachine() >> null
                 getTaskEnvironment() >> [:]
             }
             // the run baseline holds the very same auto labels -- see
@@ -1614,7 +1612,7 @@ class SeqeraTaskHandlerTest extends Specification {
             getClient() >> Mock(SchedClient)
             getBatchSubmitter() >> batchSubmitter
             getSeqeraConfig() >> Mock(ExecutorOpts) {
-                getMachineRequirement() >> null
+                getMachine() >> null
                 getTaskEnvironment() >> [:]
             }
             // the run baseline only holds part of the labels carried by the task
@@ -1666,7 +1664,7 @@ class SeqeraTaskHandlerTest extends Specification {
             getClient() >> Mock(SchedClient)
             getBatchSubmitter() >> batchSubmitter
             getSeqeraConfig() >> Mock(ExecutorOpts) {
-                getMachineRequirement() >> null
+                getMachine() >> null
                 getTaskEnvironment() >> [:]
             }
             getRunResourceLabels() >> [team: 'a']
@@ -1713,7 +1711,7 @@ class SeqeraTaskHandlerTest extends Specification {
         def handler = new SeqeraTaskHandler(task, executor)
 
         expect:
-        handler.maxSpotAttempts(ATTEMPTS != null ? new MachineRequirementOpts([maxSpotAttempts: ATTEMPTS]) : null) == EXPECTED
+        handler.maxSpotAttempts(ATTEMPTS != null ? new SchedulingOpts([maxSpotAttempts: ATTEMPTS]) : null) == EXPECTED
 
         cleanup:
         Global.config = null
@@ -1738,7 +1736,7 @@ class SeqeraTaskHandlerTest extends Specification {
         def handler = new SeqeraTaskHandler(task, executor)
 
         when:
-        handler.maxSpotAttempts(new MachineRequirementOpts([maxSpotAttempts: -1]))
+        handler.maxSpotAttempts(new SchedulingOpts([maxSpotAttempts: -1]))
 
         then:
         def e = thrown(IllegalArgumentException)
@@ -1772,7 +1770,7 @@ class SeqeraTaskHandlerTest extends Specification {
         def executor = Mock(SeqeraExecutor) {
             getClient() >> Mock(SchedClient)
             getName() >> 'seqera'
-            getSeqeraConfig() >> new ExecutorOpts(endpoint: 'https://sched.example.com', provider: provider)
+            getSeqeraConfig() >> new ExecutorOpts(endpoint: 'https://sched.example.com', backend: [type: provider])
             getRunResourceLabels() >> [:]
         }
         def processor = Mock(TaskProcessor) {

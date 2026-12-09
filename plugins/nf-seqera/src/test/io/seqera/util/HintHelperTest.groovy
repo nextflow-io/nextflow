@@ -16,7 +16,9 @@
 
 package io.seqera.util
 
-import io.seqera.config.MachineRequirementOpts
+import io.seqera.config.LegacyOptions
+import io.seqera.config.MachineOpts
+import io.seqera.config.SchedulingOpts
 import nextflow.util.MemoryUnit
 import spock.lang.Specification
 
@@ -27,141 +29,89 @@ import spock.lang.Specification
  */
 class HintHelperTest extends Specification {
 
-    def 'should return base opts when no hints'() {
-        given:
-        def base = new MachineRequirementOpts([provisioning: 'spot'])
-
-        when:
-        def result = HintHelper.overlayHints(base, [:])
-        then:
-        result.provisioning == 'spot'
-    }
-
     def 'should return base opts when no seqera hints'() {
         given:
-        def base = new MachineRequirementOpts([provisioning: 'spot'])
+        def machine = new MachineOpts([types: ['m5']])
+        def scheduling = new SchedulingOpts([provisioning: 'spot'])
 
-        when:
-        def result = HintHelper.overlayHints(base, [consumableResources: 'my-license'])
-        then:
-        result.provisioning == 'spot'
+        expect:
+        HintHelper.overlayScheduling(scheduling, HINTS).is(scheduling)
+        HintHelper.overlayMachine(machine, HINTS).is(machine)
+
+        where:
+        HINTS << [[:], [consumableResources: 'my-license']]
     }
 
-    def 'should overlay provisioning hint'() {
+    def 'should overlay scheduling hints'() {
         given:
-        def base = new MachineRequirementOpts([provisioning: 'ondemand'])
+        def base = new SchedulingOpts([provisioning: 'ondemand', maxCpusPerUser: 8])
 
         when:
-        def result = HintHelper.overlayHints(base, ['seqera/machineRequirement.provisioning': 'spotFirst'])
-        then:
-        result.provisioning == 'spotFirst'
-    }
-
-    def 'should overlay maxSpotAttempts hint'() {
-        given:
-        def base = new MachineRequirementOpts([:])
-
-        when:
-        def result = HintHelper.overlayHints(base, ['seqera/machineRequirement.maxSpotAttempts': 3])
-        then:
-        result.maxSpotAttempts == 3
-    }
-
-    def 'should overlay onDemandCostRatio hint over the config value, zero included'() {
-        given:
-        def base = new MachineRequirementOpts([onDemandCostRatio: 3.25])
-
-        when:
-        def result = HintHelper.overlayHints(base, ['seqera/machineRequirement.onDemandCostRatio': 0])
-        then: 'a task 0 (no limit) is a real value, not "unset"'
-        result.onDemandCostRatio == 0d
-    }
-
-    def 'should overlay machineTypes as list'() {
-        given:
-        def base = new MachineRequirementOpts([:])
-
-        when:
-        def result = HintHelper.overlayHints(base, ['seqera/machineRequirement.machineTypes': ['m5', 'm5a', 'm6i']])
-        then:
-        result.machineTypes == ['m5', 'm5a', 'm6i']
-    }
-
-    def 'should overlay diskAllocation hint'() {
-        given:
-        def base = new MachineRequirementOpts([:])
-
-        when:
-        def result = HintHelper.overlayHints(base, ['seqera/machineRequirement.diskAllocation': 'node'])
-        then:
-        result.diskAllocation == 'node'
-    }
-
-    def 'should overlay diskMountPath hint'() {
-        given:
-        def base = new MachineRequirementOpts([:])
-
-        when:
-        def result = HintHelper.overlayHints(base, ['seqera/machineRequirement.diskMountPath': '/data'])
-        then:
-        result.diskMountPath == '/data'
-    }
-
-    def 'should overlay diskSize hint'() {
-        given:
-        def base = new MachineRequirementOpts([:])
-
-        when:
-        def result = HintHelper.overlayHints(base, ['seqera/machineRequirement.diskSize': '100.GB'])
-        then:
-        result.diskSize == MemoryUnit.of('100.GB')
-    }
-
-    def 'should overlay multiple hints at once'() {
-        given:
-        def base = new MachineRequirementOpts([provisioning: 'ondemand'])
-
-        when:
-        def result = HintHelper.overlayHints(base, [
-            'seqera/machineRequirement.provisioning': 'spotFirst',
-            'seqera/machineRequirement.maxSpotAttempts': 3,
-            'seqera/machineRequirement.diskMountPath': '/data'
+        def result = HintHelper.overlayScheduling(base, [
+            'seqera/scheduling.provisioning': 'spotFirst',
+            'seqera/scheduling.maxSpotAttempts': 3,
+            'seqera/scheduling.predictionModel': 'qr/v3'
         ])
         then:
         result.provisioning == 'spotFirst'
         result.maxSpotAttempts == 3
-        result.diskMountPath == '/data'
+        result.predictionModel == 'qr/v3'
+        and: 'the base values not overridden are preserved'
+        result.maxCpusPerUser == 8
     }
 
-    def 'should preserve base values not overridden by hints'() {
+    def 'should overlay onDemandCostRatio hint over the config value, zero included'() {
         given:
-        def base = new MachineRequirementOpts([provisioning: 'spot', diskAllocation: 'ssd', diskMountPath: '/data'])
+        def base = new SchedulingOpts([onDemandCostRatio: 3.25])
 
         when:
-        def result = HintHelper.overlayHints(base, ['seqera/machineRequirement.diskAllocation': 'node'])
-        then:
-        result.provisioning == 'spot'
-        result.diskAllocation == 'node'
-        result.diskMountPath == '/data'
+        def result = HintHelper.overlayScheduling(base, ['seqera/scheduling.onDemandCostRatio': 0])
+        then: 'a task 0 (no limit) is a real value, not "unset"'
+        result.onDemandCostRatio == 0d
     }
 
-    def 'should derive known keys from MachineRequirementOpts declared fields'() {
-        expect: 'KNOWN_KEYS covers every declared field of MachineRequirementOpts'
-        HintHelper.KNOWN_KEYS.size() > 0
-        for( final field : MachineRequirementOpts.declaredFields ) {
-            if( field.synthetic || java.lang.reflect.Modifier.isStatic(field.modifiers) || field.name.startsWith('$') || field.name == 'metaClass' )
-                continue
-            assert HintHelper.KNOWN_KEYS.contains("machineRequirement.${field.name}".toString())
-        }
+    def 'should overlay machine hints'() {
+        given:
+        def base = new MachineOpts([types: ['c5'], disk: [allocation: 'ssd', mountPath: '/scratch']])
+
+        when:
+        def result = HintHelper.overlayMachine(base, [
+            'seqera/machine.types': ['m5', 'm5a'],
+            'seqera/machine.disk.size': '100.GB',
+            'seqera/machine.disk.allocation': 'node'
+        ])
+        then:
+        result.types == ['m5', 'm5a']
+        result.disk.size == MemoryUnit.of('100.GB')
+        result.disk.allocation == 'node'
+        and: 'the base values not overridden are preserved'
+        result.disk.mountPath == '/scratch'
+    }
+
+    def 'should overlay a hint onto null base opts'() {
+        expect:
+        HintHelper.overlayMachine(null, ['seqera/machine.disk.mountPath': '/data']).disk.mountPath == '/data'
+        HintHelper.overlayScheduling(null, ['seqera/scheduling.provisioning': 'spot']).provisioning == 'spot'
+    }
+
+    def 'should clear a setting with a null hint'() {
+        expect:
+        HintHelper.overlayScheduling(new SchedulingOpts([provisioning: 'spot', maxSpotAttempts: 2]), ['seqera/scheduling.maxSpotAttempts': null]).maxSpotAttempts == null
     }
 
     def 'should error on unknown seqera hint'() {
         when:
-        HintHelper.extractSeqeraHints(['seqera/machineRequirement.unknownField': 'value'])
+        HintHelper.extractSeqeraHints([(KEY): 'value'])
         then:
         def e = thrown(IllegalArgumentException)
         e.message.contains('Unknown Seqera Platform hint')
-        e.message.contains('seqera/machineRequirement.unknownField')
+        e.message.contains(KEY)
+        and: 'only the current keys are listed'
+        e.message.contains('seqera/scheduling.provisioning')
+        !e.message.contains('seqera/machineRequirement.provisioning')
+
+        where:
+        KEY << ['seqera/scheduling.unknownField', 'seqera/machineRequirement.unknownField']
     }
 
     def 'should ignore non-seqera hints in extraction'() {
@@ -169,61 +119,87 @@ class HintHelperTest extends Specification {
         def result = HintHelper.extractSeqeraHints([
             consumableResources: 'my-license',
             'k8s/scheduling.nodeSelector': 'gpu=true',
-            'seqera/machineRequirement.provisioning': 'spot'
+            'seqera/scheduling.provisioning': 'spot'
         ])
         then:
-        result.size() == 1
-        result['machineRequirement.provisioning'] == 'spot'
+        result == ['scheduling.provisioning': 'spot']
     }
 
     def 'should handle null hints map'() {
-        when:
-        def result = HintHelper.extractSeqeraHints(null)
-        then:
-        result.isEmpty()
+        expect:
+        HintHelper.extractSeqeraHints(null).isEmpty()
     }
 
-    def 'should accept unprefixed known keys'() {
+    def 'should accept unprefixed known keys and ignore unknown ones'() {
         when:
         def result = HintHelper.extractSeqeraHints([
-            'machineRequirement.provisioning': 'spot',
-            'machineRequirement.diskMountPath': '/data',
+            consumableResources: 'license-a=1',
+            somethingElse: 'x',
+            'scheduling.provisioning': 'spot',
+            'machine.disk.mountPath': '/data',
         ])
         then:
-        result['machineRequirement.provisioning'] == 'spot'
-        result['machineRequirement.diskMountPath'] == '/data'
+        result == ['scheduling.provisioning': 'spot', 'machine.disk.mountPath': '/data']
     }
 
     def 'should give prefixed form precedence over unprefixed'() {
         when:
         def result = HintHelper.extractSeqeraHints([
-            'machineRequirement.provisioning': 'ondemand',
-            'seqera/machineRequirement.provisioning': 'spotFirst',
+            'scheduling.provisioning': 'ondemand',
+            'seqera/scheduling.provisioning': 'spotFirst',
         ])
         then:
-        result['machineRequirement.provisioning'] == 'spotFirst'
+        result == ['scheduling.provisioning': 'spotFirst']
     }
 
-    def 'should overlay unprefixed hint onto base opts'() {
-        given:
-        def base = new MachineRequirementOpts([provisioning: 'ondemand'])
+    def 'should map the deprecated hint #KEY to #NEW'() {
+        expect:
+        HintHelper.extractSeqeraHints([('seqera/' + KEY): 'value']) == [(NEW): 'value']
+        HintHelper.extractSeqeraHints([(KEY): 'value']) == [(NEW): 'value']
 
-        when:
-        def result = HintHelper.overlayHints(base, ['machineRequirement.provisioning': 'spotFirst'])
-        then:
-        result.provisioning == 'spotFirst'
+        where:
+        KEY                                     | NEW
+        'predictionModel'                       | 'scheduling.predictionModel'
+        'machineRequirement.provisioning'       | 'scheduling.provisioning'
+        'machineRequirement.maxSpotAttempts'    | 'scheduling.maxSpotAttempts'
+        'machineRequirement.onDemandCostRatio'  | 'scheduling.onDemandCostRatio'
+        'machineRequirement.machineTypes'       | 'machine.types'
+        'machineRequirement.machineFamilies'    | 'machine.types'
+        'machineRequirement.diskSize'           | 'machine.disk.size'
+        'machineRequirement.diskAllocation'     | 'machine.disk.allocation'
+        'machineRequirement.diskMountPath'      | 'machine.disk.mountPath'
     }
 
-    def 'should ignore unknown unprefixed keys'() {
-        when:
-        def result = HintHelper.extractSeqeraHints([
-            consumableResources: 'license-a=1',
-            somethingElse: 'x',
-            'machineRequirement.provisioning': 'spot',
-        ])
-        then:
-        result.size() == 1
-        result['machineRequirement.provisioning'] == 'spot'
+    def 'should cover every deprecated hint in the table above'() {
+        expect:
+        LegacyOptions.HINTS.keySet() == [
+            'predictionModel', 'machineRequirement.provisioning', 'machineRequirement.maxSpotAttempts',
+            'machineRequirement.onDemandCostRatio', 'machineRequirement.machineTypes', 'machineRequirement.machineFamilies',
+            'machineRequirement.diskSize', 'machineRequirement.diskAllocation', 'machineRequirement.diskMountPath'
+        ] as Set
+    }
+
+    def 'should prefer the new hint over the deprecated one'() {
+        expect:
+        HintHelper.extractSeqeraHints(HINTS) == ['scheduling.provisioning': 'spotFirst']
+
+        where:
+        HINTS << [
+            ['seqera/machineRequirement.provisioning': 'ondemand', 'seqera/scheduling.provisioning': 'spotFirst'],
+            ['seqera/scheduling.provisioning': 'spotFirst', 'seqera/machineRequirement.provisioning': 'ondemand'],
+            ['seqera/machineRequirement.provisioning': 'ondemand', 'scheduling.provisioning': 'spotFirst'],
+        ]
+    }
+
+    def 'should resolve the prediction model hint'() {
+        expect:
+        HintHelper.resolvePredictionModel(HINTS) == EXPECTED
+
+        where:
+        HINTS                                           | EXPECTED
+        [:]                                             | null
+        ['seqera/scheduling.predictionModel': 'qr/v3']  | 'qr/v3'
+        ['seqera/predictionModel': 'none']              | 'none'
     }
 
 }

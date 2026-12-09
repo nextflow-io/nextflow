@@ -16,43 +16,39 @@
 
 package io.seqera.util
 
-import java.lang.reflect.Field
-
 import groovy.transform.CompileStatic
-import io.seqera.config.MachineRequirementOpts
-import nextflow.config.spec.ConfigOption
+import groovy.util.logging.Slf4j
+import io.seqera.config.LegacyOptions
+import io.seqera.config.MachineOpts
+import io.seqera.config.SchedulingOpts
 
 /**
- * Helper for processing {@code seqera/machineRequirement.*} hints from the
- * {@code hints} process directive and overlaying them onto
- * {@link MachineRequirementOpts} config-scope values.
+ * Resolves the {@code seqera/*} process hints: per-task overrides of the
+ * {@code seqera.executor.machine} and {@code seqera.executor.scheduling} settings.
  *
  * @author Paolo Di Tommaso <paolo.ditommaso@gmail.com>
  */
+@Slf4j
 @CompileStatic
 class HintHelper {
 
     static final String PREFIX = 'seqera/'
-    static final String MR_PREFIX = 'machineRequirement.'
 
-    /** Top-level task hint that overrides the run-level resource prediction model. */
-    static final String PREDICTION_MODEL_KEY = 'predictionModel'
+    static final String PREDICTION_MODEL_KEY = 'scheduling.predictionModel'
 
-    private static final List<Field> MR_FIELDS = Collections.unmodifiableList(
-        MachineRequirementOpts.declaredFields
-            .findAll { Field f -> f.isAnnotationPresent(ConfigOption) }
-            .collect { Field f -> f.setAccessible(true); f } as List<Field>
-    )
+    /** Hint keys overriding the {@code seqera.executor.machine} settings */
+    static final Set<String> MACHINE_KEYS = Set.of('machine.types', 'machine.disk.size', 'machine.disk.allocation', 'machine.disk.mountPath')
 
-    /** Recognized top-level (non machineRequirement) task hint keys. */
-    static final Set<String> TASK_KEYS = Set.of(PREDICTION_MODEL_KEY)
+    /** Hint keys overriding the {@code seqera.executor.scheduling} settings */
+    static final Set<String> SCHEDULING_KEYS = Set.of('scheduling.provisioning', 'scheduling.maxSpotAttempts', 'scheduling.onDemandCostRatio', PREDICTION_MODEL_KEY)
 
+    /** Every recognized hint key: the current ones and the deprecated ones, see {@link LegacyOptions#HINTS} */
     static final Set<String> KNOWN_KEYS = Collections.unmodifiableSet(
-        (MR_FIELDS.collect { MR_PREFIX + it.name } + (TASK_KEYS as List<String>)).toSet()
+        (MACHINE_KEYS + SCHEDULING_KEYS + LegacyOptions.HINTS.keySet()) as Set<String>
     )
 
     private static final String SUPPORTED_KEYS_MSG =
-        KNOWN_KEYS.collect { PREFIX + it }.sort().join(', ')
+        (MACHINE_KEYS + SCHEDULING_KEYS).collect { PREFIX + it }.sort().join(', ')
 
     /**
      * Extract hints consumed by the Seqera executor and validate them.
@@ -60,7 +56,9 @@ class HintHelper {
      * <p>Both {@code seqera/}-prefixed and unprefixed keys that match one of the
      * {@link #KNOWN_KEYS} are returned with the prefix (if any) stripped. When the
      * same logical key appears both prefixed and unprefixed, the prefixed form
-     * wins (executor-targeted hints override the general form).</p>
+     * wins (executor-targeted hints override the general form). A deprecated key
+     * (e.g. {@code machineRequirement.provisioning}) is returned under the key that
+     * replaces it (e.g. {@code scheduling.provisioning}), unless that key is set too.</p>
      *
      * <p>Foreign-namespaced keys (e.g. {@code awsbatch/...}) and unprefixed keys
      * that are not recognized are ignored — they may be targeted at another
@@ -93,55 +91,77 @@ class HintHelper {
         }
 
         unprefixed.putAll(prefixed)
-        return unprefixed
+        return normalize(unprefixed)
+    }
+
+    private static Map<String, Object> normalize(Map<String, Object> hints) {
+        final result = new LinkedHashMap<String, Object>()
+        for( Map.Entry<String, Object> entry : hints.entrySet() ) {
+            final current = LegacyOptions.HINTS.get(entry.key)
+            if( !current ) {
+                result.put(entry.key, entry.value)
+            }
+            else if( !hints.containsKey(current) ) {
+                log.warn1("Process hint '${PREFIX}${entry.key}' is deprecated -- use '${PREFIX}${current}' instead")
+                result.put(current, entry.value)
+            }
+        }
+        return result
     }
 
     /**
-     * Overlay {@code machineRequirement.*} hints onto existing config-scope
-     * {@link MachineRequirementOpts}. Hint values take precedence over
-     * config-scope values.
+     * Overlay the {@code machine.*} hints onto the config-scope machine settings.
+     * Hint values take precedence; a null hint value clears the setting.
      *
-     * @param baseOpts the config-scope machine requirement options
+     * @param base the config-scope machine settings
      * @param hints the full hints map from task config
-     * @return a new {@link MachineRequirementOpts} with hints overlaid
+     * @return the machine settings with the hints overlaid
      */
-    static MachineRequirementOpts overlayHints(MachineRequirementOpts baseOpts, Map<String, Object> hints) {
-        // only machineRequirement.* hints contribute here; top-level task hints
-        // (e.g. predictionModel) are resolved separately
-        final mrHints = extractSeqeraHints(hints).findAll { it.key.startsWith(MR_PREFIX) }
-        if( !mrHints )
-            return baseOpts
-
-        final Map<String, Object> merged = new LinkedHashMap<>()
-        if( baseOpts != null ) {
-            for( final field : MR_FIELDS ) {
-                final value = field.get(baseOpts)
-                if( value != null )
-                    merged.put(field.name, value)
-            }
-        }
-
-        for( Map.Entry<String, Object> entry : mrHints.entrySet() ) {
-            final fieldName = entry.key.substring(MR_PREFIX.length())
-            final value = entry.value
-            if( value == null ) {
-                merged.remove(fieldName)
-                continue
-            }
-            merged.put(fieldName, value)
-        }
-
-        return new MachineRequirementOpts(merged)
+    static MachineOpts overlayMachine(MachineOpts base, Map<String, Object> hints) {
+        final overrides = extractSeqeraHints(hints).findAll { it.key in MACHINE_KEYS }
+        if( !overrides )
+            return base
+        final Map<String, Object> merged = [
+            types: base?.types,
+            disk: [size: base?.disk?.size, allocation: base?.disk?.allocation, mountPath: base?.disk?.mountPath]
+        ] as Map<String, Object>
+        return new MachineOpts(overlay(merged, 'machine.', overrides))
     }
 
     /**
-     * Resolve the task-level {@code predictionModel} hint, if specified. Returns the
-     * raw value (e.g. {@code "qr/v3"}, {@code "none"}) or {@code null}
-     * when no such hint is present, in which case the task inherits the run-level
-     * prediction model.
+     * Overlay the {@code scheduling.*} hints onto the config-scope scheduling settings.
+     * Hint values take precedence; a null hint value clears the setting.
+     *
+     * @param base the config-scope scheduling settings
+     * @param hints the full hints map from task config
+     * @return the scheduling settings with the hints overlaid
+     */
+    static SchedulingOpts overlayScheduling(SchedulingOpts base, Map<String, Object> hints) {
+        final overrides = extractSeqeraHints(hints).findAll { it.key in SCHEDULING_KEYS }
+        if( !overrides )
+            return base
+        final Map<String, Object> merged = [
+            provisioning: base?.provisioning,
+            maxSpotAttempts: base?.maxSpotAttempts,
+            onDemandCostRatio: base?.onDemandCostRatio,
+            predictionModel: base?.predictionModel,
+            maxCpusPerUser: base?.maxCpusPerUser
+        ] as Map<String, Object>
+        return new SchedulingOpts(overlay(merged, 'scheduling.', overrides))
+    }
+
+    private static Map<String, Object> overlay(Map<String, Object> base, String prefix, Map<String, Object> overrides) {
+        for( Map.Entry<String, Object> entry : overrides.entrySet() )
+            LegacyOptions.put(base, entry.key.substring(prefix.length()), entry.value)
+        return base
+    }
+
+    /**
+     * Resolve the per-task prediction model from the {@code seqera/scheduling.predictionModel}
+     * hint, or its deprecated form {@code seqera/predictionModel}.
      *
      * @param hints the full hints map from task config
-     * @return the prediction model hint value, or {@code null} if not set
+     * @return the raw value (e.g. {@code "qr/v3"}, {@code "none"}) or {@code null}
      */
     static String resolvePredictionModel(Map<String, Object> hints) {
         final value = extractSeqeraHints(hints).get(PREDICTION_MODEL_KEY)

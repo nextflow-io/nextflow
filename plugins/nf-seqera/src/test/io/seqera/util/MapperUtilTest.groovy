@@ -17,8 +17,9 @@
 package io.seqera.util
 
 import io.seqera.config.AdditionalRegionOpts
-import io.seqera.config.MachineRequirementOpts
-import io.seqera.config.SchedulingRequirementOpts
+import io.seqera.config.DiskOpts
+import io.seqera.config.MachineOpts
+import io.seqera.config.SchedulingOpts
 import io.seqera.sched.api.schema.v1b1.AdditionalRegionV1b1
 import io.seqera.sched.api.schema.v1b1.BackendTypeV1b1
 import io.seqera.sched.api.schema.v1b1.DiskAllocationV1b1
@@ -39,7 +40,7 @@ import spock.lang.Specification
  */
 class MapperUtilTest extends Specification {
 
-    def 'should map the provider to the backend type' () {
+    def 'should map the backend type to the backend type' () {
         expect:
         SchemaMapperUtil.toBackendType(PROVIDER) == EXPECTED
 
@@ -54,25 +55,26 @@ class MapperUtilTest extends Specification {
         'AWS'    | BackendTypeV1b1.AWS_VM
     }
 
-    def 'should reject an invalid provider' () {
+    def 'should reject an invalid backend type' () {
         when:
         SchemaMapperUtil.toBackendType('foo')
 
         then:
         def e = thrown(IllegalArgumentException)
         e.message.contains("'foo'")
+        e.message.contains('seqera.executor.backend.type')
     }
 
     def 'should return null machine for null or empty opts' () {
         expect:
         SchemaMapperUtil.toMachine(null) == null
-        SchemaMapperUtil.toMachine(new MachineRequirementOpts([:])) == null
+        SchemaMapperUtil.toMachine(new MachineOpts([:])) == null
         SchemaMapperUtil.toMachine(null, null, null) == null
     }
 
     def 'should map machine types' () {
         when:
-        def result = SchemaMapperUtil.toMachine(new MachineRequirementOpts([machineTypes: ['m5', 'c5']]))
+        def result = SchemaMapperUtil.toMachine(new MachineOpts([types: ['m5', 'c5']]))
 
         then:
         result.types == ['m5', 'c5']
@@ -80,8 +82,8 @@ class MapperUtilTest extends Specification {
 
     def 'should send the on-demand cost ratio only when set, including zero' () {
         when: 'mapped for the run (the default for its tasks) and for a task'
-        def opts = new MachineRequirementOpts([onDemandCostRatio: RATIO])
-        def runSched = SchemaMapperUtil.toScheduling(opts, null, null)
+        def opts = new SchedulingOpts([onDemandCostRatio: RATIO])
+        def runSched = SchemaMapperUtil.toScheduling(opts)
         def taskSched = SchemaMapperUtil.toScheduling(opts, 0, null)
 
         then:
@@ -97,7 +99,7 @@ class MapperUtilTest extends Specification {
 
     def 'should reject a negative on-demand cost ratio' () {
         when:
-        SchemaMapperUtil.toScheduling(new MachineRequirementOpts([onDemandCostRatio: -1]), null, null)
+        SchemaMapperUtil.toScheduling(new SchedulingOpts([onDemandCostRatio: -1]))
 
         then:
         def e = thrown(IllegalArgumentException)
@@ -107,9 +109,7 @@ class MapperUtilTest extends Specification {
     def 'should map run scheduling' () {
         when:
         def result = SchemaMapperUtil.toScheduling(
-            new MachineRequirementOpts([provisioning: 'spotFirst', maxSpotAttempts: 3]),
-            new SchedulingRequirementOpts([maxCpusPerUser: 16]),
-            'qr/v3')
+            new SchedulingOpts([provisioning: 'spotFirst', maxSpotAttempts: 3, maxCpusPerUser: 16, predictionModel: 'qr/v3']))
 
         then:
         result.provisioning == ProvisioningV1b1.SPOT_FIRST
@@ -120,13 +120,13 @@ class MapperUtilTest extends Specification {
 
     def 'should return null run scheduling when nothing is set' () {
         expect:
-        SchemaMapperUtil.toScheduling(null, null, null) == null
-        SchemaMapperUtil.toScheduling(new MachineRequirementOpts([:]), new SchedulingRequirementOpts([:]), null) == null
+        SchemaMapperUtil.toScheduling(null) == null
+        SchemaMapperUtil.toScheduling(new SchedulingOpts([:])) == null
     }
 
     def 'should map maxCpusPerUser alone' () {
         when:
-        def result = SchemaMapperUtil.toScheduling(null, new SchedulingRequirementOpts([maxCpusPerUser: 16]), null)
+        def result = SchemaMapperUtil.toScheduling(new SchedulingOpts([maxCpusPerUser: 16]))
 
         then:
         result.maxCpusPerUser == 16
@@ -135,7 +135,7 @@ class MapperUtilTest extends Specification {
 
     def 'should map task scheduling' () {
         when:
-        def result = SchemaMapperUtil.toScheduling(new MachineRequirementOpts([provisioning: 'spot']), 2, null)
+        def result = SchemaMapperUtil.toScheduling(new SchedulingOpts([provisioning: 'spot']), 2, null)
 
         then:
         result.provisioning == ProvisioningV1b1.SPOT
@@ -153,7 +153,7 @@ class MapperUtilTest extends Specification {
 
     def 'should not set maxSpotAttempts when spot attempts is zero' () {
         expect:
-        SchemaMapperUtil.toScheduling(new MachineRequirementOpts([provisioning: 'spot']), 0, null).maxSpotAttempts == null
+        SchemaMapperUtil.toScheduling(new SchedulingOpts([provisioning: 'spot']), 0, null).maxSpotAttempts == null
     }
 
     def 'should map provisioning' () {
@@ -199,7 +199,7 @@ class MapperUtilTest extends Specification {
 
     def 'should merge config settings with taskArch' () {
         when:
-        def result = SchemaMapperUtil.toMachine(new MachineRequirementOpts([machineTypes: ['m5', 'c5']]), 'arm64', null)
+        def result = SchemaMapperUtil.toMachine(new MachineOpts([types: ['m5', 'c5']]), 'arm64', null)
 
         then:
         result.arch == 'arm64'
@@ -208,7 +208,7 @@ class MapperUtilTest extends Specification {
 
     def 'should include disk in machine' () {
         when:
-        def result = SchemaMapperUtil.toMachine(new MachineRequirementOpts([:]), 'x86_64', MemoryUnit.of('200 GB'))
+        def result = SchemaMapperUtil.toMachine(new MachineOpts([:]), 'x86_64', MemoryUnit.of('200 GB'))
 
         then:
         result.arch == 'x86_64'
@@ -226,8 +226,8 @@ class MapperUtilTest extends Specification {
 
     def 'should prefer the task disk size over the config one' () {
         expect:
-        SchemaMapperUtil.toMachine(new MachineRequirementOpts([diskSize: '50 GB']), null, null).disk.sizeGiB == 50
-        SchemaMapperUtil.toMachine(new MachineRequirementOpts([diskSize: '50 GB']), null, MemoryUnit.of('80 GB')).disk.sizeGiB == 80
+        SchemaMapperUtil.toMachine(new MachineOpts([disk: [size: '50 GB']]), null, null).disk.sizeGiB == 50
+        SchemaMapperUtil.toMachine(new MachineOpts([disk: [size: '50 GB']]), null, MemoryUnit.of('80 GB')).disk.sizeGiB == 80
     }
 
     // tests for disk mapping
@@ -276,16 +276,16 @@ class MapperUtilTest extends Specification {
 
     def 'should create ssd disk without disk size' () {
         when:
-        def result = SchemaMapperUtil.toDisk(null, new MachineRequirementOpts([diskAllocation: 'ssd']))
+        def result = SchemaMapperUtil.toDisk(null, new DiskOpts([allocation: 'ssd']))
 
         then:
         result.allocation == DiskAllocationV1b1.SSD
         result.sizeGiB == null
     }
 
-    def 'should set diskMountPath for all allocation types' () {
+    def 'should set mountPath for all allocation types' () {
         when:
-        def result = SchemaMapperUtil.toDisk(MemoryUnit.of('100 GB'), new MachineRequirementOpts([diskAllocation: ALLOCATION, diskMountPath: '/data']))
+        def result = SchemaMapperUtil.toDisk(MemoryUnit.of('100 GB'), new DiskOpts([allocation: ALLOCATION, mountPath: '/data']))
 
         then:
         result.allocation == EXPECTED_ALLOCATION

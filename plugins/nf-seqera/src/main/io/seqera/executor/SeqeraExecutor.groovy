@@ -150,7 +150,7 @@ class SeqeraExecutor extends Executor implements ExtensionPoint {
         this.workflowId = workflowId
         final workflowUrl = session.workflowMetadata?.platform?.workflowUrl
         final workspaceId = PlatformHelper.getWorkspaceId(towerConfig, SysEnv.get()) as Long
-        final computeEnvId = PlatformHelper.getComputeEnvId(towerConfig, SysEnv.get()) ?: seqeraConfig.computeEnvId
+        final computeEnvId = PlatformHelper.getComputeEnvId(towerConfig, SysEnv.get()) ?: seqeraConfig.backend.computeEnvId
 
         computeRunResourceLabels()
         final pipeline = new PipelineV1b1()
@@ -158,22 +158,22 @@ class SeqeraExecutor extends Executor implements ExtensionPoint {
                 .workflowUrl(workflowUrl)
                 .workDir(session.workDir?.toUriString())
         final backend = new BackendV1b1()
-                .type(SchemaMapperUtil.toBackendType(seqeraConfig.provider))
+                .type(SchemaMapperUtil.toBackendType(seqeraConfig.backend.type))
                 .computeEnvId(computeEnvId)
-                .region(seqeraConfig.region)
-                .additionalRegions(SchemaMapperUtil.toAdditionalRegions(seqeraConfig.additionalRegions))
-                .config(seqeraConfig.providerConfig)
-        final fusionMode = SchemaMapperUtil.toFusionMode(seqeraConfig.fusionMode)
+                .region(seqeraConfig.backend.region)
+                .additionalRegions(SchemaMapperUtil.toAdditionalRegions(seqeraConfig.backend.additionalRegions))
+                .config(seqeraConfig.backend.config)
+        final fusionMode = SchemaMapperUtil.toFusionMode(seqeraConfig.fusion.mode)
         final request = new CreateRunRequestV1b1()
                 .name(session.runName)
                 .workspaceId(workspaceId)
                 .labels(runResourceLabels)
                 .pipeline(pipeline)
                 .backend(backend)
-                .machine(SchemaMapperUtil.toMachine(seqeraConfig.machineRequirement))
-                .scheduling(SchemaMapperUtil.toScheduling(seqeraConfig.machineRequirement, seqeraConfig.schedulingRequirement, seqeraConfig.predictionModel))
+                .machine(SchemaMapperUtil.toMachine(seqeraConfig.machine))
+                .scheduling(SchemaMapperUtil.toScheduling(seqeraConfig.scheduling))
                 .fusion(fusionMode ? new FusionV1b1().mode(fusionMode) : null)
-                .access(seqeraConfig.shellEnabled ? new AccessV1b1().shell(true) : null)
+                .access(seqeraConfig.access.shell ? new AccessV1b1().shell(true) : null)
         log.debug "[SEQERA] Creating run: ${request}"
         final response = client.createRun(request)
         this.runId = response.getId()

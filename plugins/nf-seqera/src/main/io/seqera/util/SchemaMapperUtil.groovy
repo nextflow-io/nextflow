@@ -19,8 +19,9 @@ package io.seqera.util
 import groovy.transform.CompileStatic
 import groovy.util.logging.Slf4j
 import io.seqera.config.AdditionalRegionOpts
-import io.seqera.config.MachineRequirementOpts
-import io.seqera.config.SchedulingRequirementOpts
+import io.seqera.config.DiskOpts
+import io.seqera.config.MachineOpts
+import io.seqera.config.SchedulingOpts
 import io.seqera.sched.api.schema.v1b1.AdditionalRegionV1b1
 import io.seqera.sched.api.schema.v1b1.BackendTypeV1b1
 import io.seqera.sched.api.schema.v1b1.DiskAllocationV1b1
@@ -45,9 +46,9 @@ import nextflow.util.MemoryUnit
 class SchemaMapperUtil {
 
     /**
-     * Maps the {@code seqera.executor.provider} setting to the backend type.
+     * Maps the {@code seqera.executor.backend.type} setting to the backend type.
      *
-     * @param provider the provider name ({@code aws}, {@code gcp}, {@code azure}, {@code local}), or null
+     * @param provider the backend name ({@code aws}, {@code gcp}, {@code azure}, {@code local}), or null
      * @return the backend type, or null when the provider is not set: the scheduler then resolves it
      *      from the compute environment and the region
      */
@@ -59,7 +60,7 @@ class SchemaMapperUtil {
             case 'gcp': return BackendTypeV1b1.GCP_VM
             case 'azure': return BackendTypeV1b1.AZR_VM
             case 'local': return BackendTypeV1b1.LOCAL_DKR
-            default: throw new IllegalArgumentException("Invalid 'seqera.executor.provider' value: '${provider}' - valid values: aws, gcp, azure, local")
+            default: throw new IllegalArgumentException("Invalid 'seqera.executor.backend.type' value: '${provider}' - valid values: aws, gcp, azure, local")
         }
     }
 
@@ -93,7 +94,7 @@ class SchemaMapperUtil {
      * @param opts the config options (can be null)
      * @return the machine object, or null if there are no settings
      */
-    static MachineV1b1 toMachine(MachineRequirementOpts opts) {
+    static MachineV1b1 toMachine(MachineOpts opts) {
         return toMachine(opts, null, null)
     }
 
@@ -105,9 +106,9 @@ class SchemaMapperUtil {
      * @param diskSize the disk size from the task config, overriding the config one (can be null)
      * @return the machine object, or null if there are no settings
      */
-    static MachineV1b1 toMachine(MachineRequirementOpts opts, String arch, MemoryUnit diskSize) {
-        final types = opts?.machineTypes
-        final disk = toDisk(diskSize ?: opts?.diskSize, opts)
+    static MachineV1b1 toMachine(MachineOpts opts, String arch, MemoryUnit diskSize) {
+        final types = opts?.types
+        final disk = toDisk(diskSize ?: opts?.disk?.size, opts?.disk)
         if( !arch && !types && !disk )
             return null
         new MachineV1b1()
@@ -119,28 +120,27 @@ class SchemaMapperUtil {
     /**
      * Maps the run-level scheduling settings.
      *
-     * @param opts the machine config options (can be null)
-     * @param scheduling the scheduling config options (can be null)
-     * @param predictionModel the run prediction model (can be null)
+     * @param opts the scheduling config options (can be null)
      * @return the scheduling object, or null if there are no settings
      */
-    static SchedulingV1b1 toScheduling(MachineRequirementOpts opts, SchedulingRequirementOpts scheduling, String predictionModel) {
-        final result = toScheduling(opts, opts?.maxSpotAttempts ?: 0, predictionModel)
-        final maxCpus = scheduling?.maxCpusPerUser
+    static SchedulingV1b1 toScheduling(SchedulingOpts opts) {
+        final result = toScheduling(opts, opts?.maxSpotAttempts ?: 0, opts?.predictionModel)
+        final maxCpus = opts?.maxCpusPerUser
         if( maxCpus == null )
             return result
         return (result ?: new SchedulingV1b1()).maxCpusPerUser(maxCpus)
     }
 
     /**
-     * Maps the scheduling settings of a task.
+     * Maps the scheduling settings of a task. {@code maxCpusPerUser} is run only, and the
+     * prediction model is given explicitly, so a task inherits the run model unless it overrides it.
      *
-     * @param opts the machine config options (can be null)
+     * @param opts the scheduling config options (can be null)
      * @param spotAttempts the number of spot attempts, {@code 0} when not applicable
      * @param predictionModel the prediction model, or null to inherit the run one
      * @return the scheduling object, or null if there are no settings
      */
-    static SchedulingV1b1 toScheduling(MachineRequirementOpts opts, int spotAttempts, String predictionModel) {
+    static SchedulingV1b1 toScheduling(SchedulingOpts opts, int spotAttempts, String predictionModel) {
         final provisioning = toProvisioning(opts?.provisioning)
         final maxSpotAttempts = spotAttempts > 0 ? spotAttempts : null
         final costRatio = toOnDemandCostRatio(opts)
@@ -161,7 +161,7 @@ class SchemaMapperUtil {
      * @param opts the config options (can be null)
      * @return the ratio, or null when not set
      */
-    static Double toOnDemandCostRatio(MachineRequirementOpts opts) {
+    static Double toOnDemandCostRatio(SchedulingOpts opts) {
         final ratio = opts?.onDemandCostRatio
         if( ratio != null && ratio < 0 )
             throw new IllegalArgumentException("Invalid onDemandCostRatio value: ${ratio} -- the value must be zero or a positive number")
@@ -173,23 +173,23 @@ class SchemaMapperUtil {
      * instance local SSD, whose size is fixed by the instance type, so it is sent even with no size.
      *
      * @param diskSize the disk size (can be null)
-     * @param opts the machine requirement options with disk settings (can be null)
+     * @param opts the disk settings (can be null)
      * @return the disk API object, or null if there is no disk
      */
-    static DiskV1b1 toDisk(MemoryUnit diskSize, MachineRequirementOpts opts=null) {
-        final allocation = toDiskAllocation(opts?.diskAllocation)
+    static DiskV1b1 toDisk(MemoryUnit diskSize, DiskOpts opts=null) {
+        final allocation = toDiskAllocation(opts?.allocation)
         if( allocation == DiskAllocationV1b1.SSD ) {
             return new DiskV1b1()
                 .sizeGiB(diskSize ? diskSize.toGiga() as Integer : null)
                 .allocation(allocation)
-                .mountPath(opts?.diskMountPath)
+                .mountPath(opts?.mountPath)
         }
         if( !diskSize || diskSize.toGiga() <= 0 )
             return null
         new DiskV1b1()
             .sizeGiB(diskSize.toGiga() as Integer)
             .allocation(DiskAllocationV1b1.NODE)
-            .mountPath(opts?.diskMountPath)
+            .mountPath(opts?.mountPath)
     }
 
     /**
@@ -229,7 +229,7 @@ class SchemaMapperUtil {
     }
 
     /**
-     * Maps the {@code seqera.executor.fusionMode} setting to the API enum.
+     * Maps the {@code seqera.executor.fusion.mode} setting to the API enum.
      *
      * @param value the fusion mode: {@code wave} or {@code native}
      * @return the API enum value, or null if value is null

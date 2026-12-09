@@ -39,14 +39,14 @@ class SeqeraConfigTest extends Specification {
         def config = new SeqeraConfig([
             executor: [
                 endpoint: 'https://sched.example.com',
-                region: 'us-west-2'
+                backend: [region: 'us-west-2']
             ]
         ])
 
         then:
         config.executor != null
         config.executor.endpoint == 'https://sched.example.com'
-        config.executor.region == 'us-west-2'
+        config.executor.backend.region == 'us-west-2'
     }
 
     def 'should create config with full executor settings' () {
@@ -54,10 +54,10 @@ class SeqeraConfigTest extends Specification {
         def config = new SeqeraConfig([
             executor: [
                 endpoint: 'https://sched.example.com',
-                region: 'eu-west-1',
+                backend: [region: 'eu-west-1'],
                 keyPairName: 'my-key',
                 batchFlushInterval: '2 sec',
-                machineRequirement: [
+                scheduling: [
                     provisioning: 'spot'
                 ]
             ]
@@ -66,17 +66,17 @@ class SeqeraConfigTest extends Specification {
         then:
         config.executor != null
         config.executor.endpoint == 'https://sched.example.com'
-        config.executor.region == 'eu-west-1'
+        config.executor.backend.region == 'eu-west-1'
         config.executor.keyPairName == 'my-key'
         config.executor.batchFlushInterval == Duration.of('2 sec')
-        config.executor.machineRequirement.provisioning == 'spot'
+        config.executor.scheduling.provisioning == 'spot'
     }
 
     def 'should throw error when executor endpoint is missing' () {
         when:
         new SeqeraConfig([
             executor: [
-                region: 'us-west-2'
+                backend: [region: 'us-west-2']
             ]
         ])
 

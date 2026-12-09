@@ -21,7 +21,7 @@ import java.nio.file.Path
 import groovy.transform.CompileStatic
 import groovy.transform.PackageScope
 import groovy.util.logging.Slf4j
-import io.seqera.config.MachineRequirementOpts
+import io.seqera.config.SchedulingOpts
 import io.seqera.executor.Labels
 import io.seqera.sched.api.schema.v1b1.AcceleratorTypeV1b1
 import io.seqera.sched.api.schema.v1b1.AcceleratorV1b1
@@ -112,24 +112,23 @@ class SeqeraTaskHandler extends TaskHandler implements FusionAwareTask {
             // resource upper bounds for OOM retry scaling, from the process resourceLimits directive
             .limits(toResourceLimits())
         // build machine and scheduling settings merging config settings with task arch, disk, and snapshot settings
-        // overlay any seqera/machineRequirement.* hints on top of config-scope values (hints win)
-        final baseMachineOpts = HintHelper.overlayHints(
-            executor.getSeqeraConfig().machineRequirement,
-            task.config.getHints()
-        )
+        // overlay any seqera/machine.* and seqera/scheduling.* hints on top of config-scope values (hints win)
+        final hints = task.config.getHints()
+        final machineOpts = HintHelper.overlayMachine(executor.getSeqeraConfig().machine, hints)
+        final schedulingOpts = HintHelper.overlayScheduling(executor.getSeqeraConfig().scheduling, hints)
         final snapshotEnabled = fusionConfig().snapshotsEnabled()
         final machine = SchemaMapperUtil.toMachine(
-            baseMachineOpts,
+            machineOpts,
             task.getContainerPlatform(),
             task.config.getDisk()
         )
         // per-task prediction model, in order of precedence:
-        // - an explicit `seqera/predictionModel` hint
+        // - an explicit `seqera/scheduling.predictionModel` hint
         // - the automatic `task.memory` check, disabling the prediction
         // - null, so the task inherits the run-level model
         final predictionModelHint = HintHelper.resolvePredictionModel(task.config.getHints())
         final predictionModel = predictionModelHint ?: (shouldDisablePrediction() ? PredictionModelV1b1.NONE.getValue() : null)
-        final scheduling = SchemaMapperUtil.toScheduling(baseMachineOpts, maxSpotAttempts(baseMachineOpts), predictionModel)
+        final scheduling = SchemaMapperUtil.toScheduling(schedulingOpts, maxSpotAttempts(schedulingOpts), predictionModel)
         // validate container - Seqera executor requires all processes to specify a container image
         final container = task.getContainer()
         if( !container )
@@ -181,7 +180,7 @@ class SeqeraTaskHandler extends TaskHandler implements FusionAwareTask {
         // Nothing to disable unless the run enables a prediction model. Checking this first
         // also keeps the warning quiet for the runs where the resources are never adjusted,
         // which would otherwise report a problem that cannot happen
-        final runModel = executor.getSeqeraConfig()?.predictionModel
+        final runModel = executor.getSeqeraConfig()?.scheduling?.predictionModel
         if( !runModel || runModel == PredictionModelV1b1.NONE.getValue() )
             return false
         // Note only `memory` is checked. The scheduler can adjust the cpus as well, but a
@@ -196,7 +195,7 @@ class SeqeraTaskHandler extends TaskHandler implements FusionAwareTask {
         return true
     }
 
-    protected int maxSpotAttempts(MachineRequirementOpts opts) {
+    protected int maxSpotAttempts(SchedulingOpts opts) {
         final result = opts?.maxSpotAttempts
         if( result != null && result < 0 )
             throw new IllegalArgumentException("Invalid maxSpotAttempts value: ${result} -- the value must be zero or a positive number")
@@ -608,7 +607,7 @@ class SeqeraTaskHandler extends TaskHandler implements FusionAwareTask {
         // Override executor name to include the cloud provider for cost tracking. The scheduler
         // does not report the provider it picks, so use the configured one, defaulting to aws.
         // Normalise it so the name is consistent regardless of how the provider was written
-        final provider = executor.getSeqeraConfig()?.provider?.trim()?.toLowerCase() ?: 'aws'
+        final provider = executor.getSeqeraConfig()?.backend?.type?.trim()?.toLowerCase() ?: 'aws'
         result.executorName = "${SeqeraExecutor.SEQERA}/${provider}".toString()
         return result
     }

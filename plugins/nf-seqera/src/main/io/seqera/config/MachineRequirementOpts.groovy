@@ -27,24 +27,34 @@ import nextflow.util.MemoryUnit
  *
  * @author Paolo Di Tommaso <paolo.ditommaso@gmail.com>
  */
+@Deprecated
 @CompileStatic
 class MachineRequirementOpts implements ConfigScope {
 
+    @Deprecated
     @ConfigOption
     @Description("""
+        DEPRECATED: use `seqera.executor.scheduling.provisioning` instead.
+
         The instance provisioning mode: `spot`, `ondemand`, or `spotFirst`.
     """)
     final String provisioning
 
+    @Deprecated
     @ConfigOption
     @Description("""
+        DEPRECATED: use `seqera.executor.scheduling.maxSpotAttempts` instead.
+
         Maximum number of spot retry attempts before falling back to on-demand.
         Only used when provisioning is `spot` or `spotFirst`.
     """)
     final Integer maxSpotAttempts
 
+    @Deprecated
     @ConfigOption
     @Description("""
+        DEPRECATED: use `seqera.executor.scheduling.onDemandCostRatio` instead.
+
         Cost limit on the spot to on-demand fallback. With `spotFirst`, a task falls back to on-demand
         only while on-demand costs at most this multiple of the spot price. When not set, the
         scheduler's default for the cloud provider applies. Set to `0` to remove the limit, so tasks
@@ -52,74 +62,46 @@ class MachineRequirementOpts implements ConfigScope {
     """)
     final Double onDemandCostRatio
 
+    @Deprecated
     @ConfigOption
     @Description("""
+        DEPRECATED: use `seqera.executor.machine.types` instead.
+
         List of acceptable machine type patterns. Supports exact types (e.g., `t3.small`),
         family prefixes (e.g., `m5` matches all m5 sizes), and glob wildcards (e.g., `t*.small`).
     """)
     final List<String> machineTypes
 
+    @Deprecated
     @ConfigOption
     @Description("""
+        DEPRECATED: use `seqera.executor.machine.disk.allocation` instead.
+
         The disk allocation strategy: `node` or `ssd` (`nvme` is a deprecated alias of `ssd`).
         - `node`: Per-node disk attached when the instance is launched and shared by its tasks (default)
         - `ssd`: The instance local SSD (NVMe instance store); requires instance types with local storage, and its size is fixed by the instance type
     """)
     final String diskAllocation
 
+    @Deprecated
     @ConfigOption
     @Description("""
+        DEPRECATED: use `seqera.executor.machine.disk.mountPath` instead.
+
         The container path where the disk is mounted (e.g., `/data`).
         Default: `/tmp`.
     """)
     final String diskMountPath
 
+    @Deprecated
     @ConfigOption
     @Description("""
+        DEPRECATED: use `seqera.executor.machine.disk.size` instead.
+
         The disk size for session-level storage (e.g., `100.GB`).
     """)
     final MemoryUnit diskSize
 
     /* required by config scope -- do not remove */
     MachineRequirementOpts() {}
-
-    MachineRequirementOpts(Map opts) {
-        this.provisioning = opts.provisioning as String
-        this.maxSpotAttempts = opts.maxSpotAttempts as Integer
-        this.onDemandCostRatio = opts.onDemandCostRatio as Double
-        this.machineTypes = (opts.machineTypes ?: opts.machineFamilies) as List<String>
-        this.diskAllocation = opts.diskAllocation as String
-        this.diskMountPath = opts.diskMountPath as String
-        this.diskSize = opts.diskSize instanceof MemoryUnit
-            ? opts.diskSize as MemoryUnit
-            : (opts.diskSize ? MemoryUnit.of(opts.diskSize as String) : null)
-    }
-
-    String getProvisioning() {
-        return provisioning
-    }
-
-    Integer getMaxSpotAttempts() {
-        return maxSpotAttempts
-    }
-
-    Double getOnDemandCostRatio() {
-        return onDemandCostRatio
-    }
-
-    List<String> getMachineTypes() {
-        return machineTypes
-    }
-
-    String getDiskAllocation() {
-        return diskAllocation
-    }
-
-    String getDiskMountPath() {
-        return diskMountPath
-    }
-
-    MemoryUnit getDiskSize() {
-        return diskSize
-    }
 }

@@ -13,26 +13,11 @@ Preview feature: may change in a future release.
 
 The `seqera` scope controls the interactions with Seqera services, including the [Seqera executor][seqera-executor].
 
-##### `seqera.executor.additionalRegions`
+##### `seqera.executor.access.shell`
 
-Additional cloud regions the scheduler can use for task execution, besides `region`. Each entry is either a region name or a map with the `region` and, optionally, the `network` to run tasks in that region:
+<AddedInVersion version="27.04" />
 
-- `vpcId`: the VPC ID.
-- `subnetIds`: the list of subnet IDs.
-- `securityGroups`: the list of security group IDs.
-
-For example:
-
-```groovy
-seqera.executor.additionalRegions = [
-    'us-east-1',
-    [region: 'us-west-2', network: [vpcId: 'vpc-123', subnetIds: ['subnet-a', 'subnet-b'], securityGroups: ['sg-1']]]
-]
-```
-
-A comma-separated string of region names (e.g. `'us-east-1,us-west-2'`) is also accepted.
-
-When this setting names a region, or is an empty list, it overrides the additional regions of the Seqera Platform compute environment. For example, `additionalRegions = []` runs on the primary `region` only. Otherwise the compute environment's additional regions apply, including when the setting names no region: an empty string, or a list of only null or blank entries (e.g. `[params.extraRegion]` with the param unset).
+When `true`, enables on-demand interactive shell access (e.g. SSH) to the run's task containers for the VM and local backends (default: `false`). A running task can then be reached with `sched task ssh <task-id>` (or a plain `ssh <task-id>@<scheduler>`), and the connection survives task completion.
 
 ##### `seqera.executor.autoLabels`
 
@@ -44,15 +29,60 @@ Derive [resource labels][process-resource-labels] from the workflow metadata and
 
 This option applies to every executor that supports the `resourceLabels` directive, not just the Seqera executor. It takes precedence over `tower.autoLabels` when set, including when set to `false`.
 
-##### `seqera.executor.computeEnvId`
+##### `seqera.executor.backend.additionalRegions`
+
+<AddedInVersion version="27.04" />
+
+Additional cloud regions the scheduler can use for task execution, besides `backend.region`. Each entry is either a region name or a map with the `region` and, optionally, the `network` to run tasks in that region:
+
+- `vpcId`: the VPC ID.
+- `subnetIds`: the list of subnet IDs.
+- `securityGroups`: the list of security group IDs.
+
+For example:
+
+```groovy
+seqera.executor.backend.additionalRegions = [
+    'us-east-1',
+    [region: 'us-west-2', network: [vpcId: 'vpc-123', subnetIds: ['subnet-a', 'subnet-b'], securityGroups: ['sg-1']]]
+]
+```
+
+A comma-separated string of region names (e.g. `'us-east-1,us-west-2'`) is also accepted.
+
+When this setting names a region, or is an empty list, it overrides the additional regions of the Seqera Platform compute environment. For example, `additionalRegions = []` runs on the primary region only. Otherwise the compute environment's additional regions apply, including when the setting names no region: an empty string, or a list of only null or blank entries (e.g. `[params.extraRegion]` with the param unset).
+
+##### `seqera.executor.backend.computeEnvId`
+
+<AddedInVersion version="27.04" />
 
 The Seqera Platform compute environment ID. When specified, the scheduler resolves the compute environment directly by this ID instead of inferring a suitable compute environment. Used as a fallback when the workflow launch does not include a compute environment reference.
+
+##### `seqera.executor.backend.config`
+
+<AddedInVersion version="27.04" />
+
+Backend-specific settings merged into the properties of the clusters the run uses (for cluster isolation). For example: `config = [lazyPull: 'true']`.
+
+##### `seqera.executor.backend.region`
+
+<AddedInVersion version="27.04" />
+
+The primary cloud region of the run. A region set by the compute environment takes precedence.
+
+##### `seqera.executor.backend.type`
+
+<AddedInVersion version="27.04" />
+
+The compute backend: `'aws'`, `'gcp'`, `'azure'` or `'local'`. When not set, the scheduler resolves it from the compute environment and the region.
 
 ##### `seqera.executor.endpoint`
 
 The Seqera scheduler service endpoint URL (required).
 
-##### `seqera.executor.fusionMode`
+##### `seqera.executor.fusion.mode`
+
+<AddedInVersion version="27.04" />
 
 :::warning{title="Experimental: may change in a future release."}
 :::
@@ -63,77 +93,45 @@ How the task containers get the Fusion client. Can be `'wave'` (default), where 
 
 The EC2 key pair name for SSH access to instances.
 
-##### `seqera.executor.predictionModel`
+##### `seqera.executor.machine.disk.allocation`
 
-The resource prediction model used to estimate task resource requirements from historical execution metrics. Supported values: `'qr/v1'`, `'qr/v2'` (quantile regression). When not set, no resource estimation is applied.
+<AddedInVersion version="27.04" />
 
-##### `seqera.executor.providerConfig`
+The disk allocation strategy. Can be `'node'` (default), for a disk attached when the instance is launched and shared by the tasks on it, or `'ssd'`, for the instance local SSD (NVMe instance store). With `'ssd'`, only instance types with local storage are selected, and the disk size is fixed by the instance type. `'nvme'` is accepted as a deprecated alias of `'ssd'`.
 
-Backend-specific provider configuration merged into the compute cluster's backend properties (for cluster isolation). When omitted, the backend falls back to its environment variable configuration. For example: `providerConfig = [lazyPull: 'true']`.
+##### `seqera.executor.machine.disk.mountPath`
 
-##### `seqera.executor.provider`
+<AddedInVersion version="27.04" />
 
-The compute backend provider type (e.g. `'aws'`, `'local'`). When specified, used together with `region` to select the matching compute environment.
+The container path where the disk is mounted (default: `'/tmp'`).
 
-##### `seqera.executor.region`
+##### `seqera.executor.machine.disk.size`
 
-The cloud region for task execution.
+<AddedInVersion version="27.04" />
 
-##### `seqera.executor.shellEnabled`
+The disk size (e.g. `100.GB`). The process [disk][process-disk] directive takes precedence.
 
-When `true`, enables on-demand interactive shell access (e.g. SSH) to the run's task containers for the VM and local backends (default: `false`). A running task can then be reached with `sched task ssh <task-id>` (or a plain `ssh <task-id>@<scheduler>`), and the connection survives task completion.
+##### `seqera.executor.machine.types`
 
-##### `seqera.executor.strategy`
+<AddedInVersion version="27.04" />
 
-The execution strategy within the chosen `provider`. Narrows compute-environment selection when a provider offers multiple strategies (e.g. AWS supports `'ecs'` and `'vm'`). When omitted, the provider's canonical default strategy is used (AWS → `'ecs'`).
+List of acceptable machine type patterns. Supports exact types (e.g. `'m5.large'`), family prefixes (e.g. `'m5'` matches all m5 sizes) and glob wildcards (e.g. `'t*.small'`). For example, `['m5', 'c5', 'r5']`.
 
-##### `seqera.executor.taskEnvironment`
+##### `seqera.executor.scheduling.maxCpusPerUser`
 
-Custom environment variables to apply to all tasks submitted by the Seqera executor. These are merged with the Fusion environment variables, with Fusion variables taking precedence. For example: `taskEnvironment = [MY_VAR: 'value']`.
+<AddedInVersion version="27.04" />
 
-##### `seqera.executor.machineRequirement.capacityMode`
+The maximum number of concurrent vCPUs a single user may consume across all of their runs on this compute environment (default: no limit). A task requesting more `cpus` than this cap fails instead of being queued.
 
-The ECS capacity provider mode. Can be `'managed'` (default) for ECS Managed Instances, or `'asg'` for an Auto Scaling Group-backed capacity provider.
+##### `seqera.executor.scheduling.maxSpotAttempts`
 
-##### `seqera.executor.machineRequirement.diskAllocation`
+<AddedInVersion version="27.04" />
 
-The disk allocation strategy. Can be `'task'` (default) for per-task EBS volumes, or `'node'` for per-node instance storage. When using `'node'` allocation, EBS-specific options (`diskType`, `diskIops`, `diskThroughputMiBps`, `diskEncrypted`) are not applicable.
+The maximum number of spot attempts before falling back to on-demand or failing. Only used when `provisioning` is `'spot'` or `'spotFirst'`.
 
-##### `seqera.executor.machineRequirement.diskEncrypted`
+##### `seqera.executor.scheduling.onDemandCostRatio`
 
-Enable KMS encryption for the EBS volume (default: `false`). Only applicable when `diskAllocation` is `'task'`.
-
-##### `seqera.executor.machineRequirement.diskIops`
-
-The IOPS for io1/io2/gp3 volumes. Required for io1/io2 volume types. Only applicable when `diskAllocation` is `'task'`.
-
-##### `seqera.executor.machineRequirement.diskMountPath`
-
-The container path where the disk is mounted (default: `'/tmp'`). Applicable to all disk allocation strategies.
-
-##### `seqera.executor.machineRequirement.diskSize`
-
-The disk size for session-level storage (e.g. `100.GB`).
-
-##### `seqera.executor.machineRequirement.diskThroughputMiBps`
-
-The throughput in MiB/s for gp3 volumes (125-1000). Default: `325` (Fusion recommended). Only applicable when `diskAllocation` is `'task'`.
-
-##### `seqera.executor.machineRequirement.diskType`
-
-The EBS volume type for task scratch disk. Supported types: `'ebs/gp3'` (default), `'ebs/gp2'`, `'ebs/io1'`, `'ebs/io2'`, `'ebs/st1'`, `'ebs/sc1'`. Only applicable when `diskAllocation` is `'task'`.
-
-##### `seqera.executor.machineRequirement.machineTypes`
-
-List of acceptable EC2 instance families. For example, `['m5', 'c5', 'r5']`.
-
-##### `seqera.executor.machineRequirement.maxSpotAttempts`
-
-The maximum number of spot retry attempts before falling back to on-demand. Only used when `provisioning` is `'spot'` or `'spotFirst'`.
-
-##### `seqera.executor.machineRequirement.onDemandCostRatio`
-
-<AddedInVersion version="26.10" />
+<AddedInVersion version="27.04" />
 
 The cost limit for falling back from spot to on-demand. Only used when `provisioning` is `'spotFirst'`. Across the instance types selected for a task, the scheduler compares the highest on-demand hourly price with the highest spot price. The task falls back to on-demand only while that ratio is at most this value. Otherwise, the scheduler retries the task on spot. If spot capacity stays unavailable, the task fails. For example, `onDemandCostRatio = 2.5`.
 
@@ -141,15 +139,29 @@ The cost limit for falling back from spot to on-demand. Only used when `provisio
 - `0`: no limit. Tasks always fall back to on-demand, regardless of price. This does not disable the fallback. To never fall back to on-demand, set `provisioning = 'spot'`.
 - Greater than `0`: the scheduler uses this value instead of its default limit.
 
-The value must not be negative. It applies to every task in the run. To override it for a single process, use the `machineRequirement.onDemandCostRatio` hint. See [On-demand fallback cost limit][seqera-executor-cost-limit].
+The value must not be negative. It applies to every task in the run. To override it for a single process, use the `scheduling.onDemandCostRatio` hint. See [On-demand fallback cost limit][seqera-executor-cost-limit].
 
-##### `seqera.executor.machineRequirement.provisioning`
+##### `seqera.executor.scheduling.predictionModel`
+
+<AddedInVersion version="27.04" />
+
+The resource prediction model used to estimate task resource requirements from historical execution metrics. Supported values: `'qr/v3'` (quantile regression) and `'none'`. When not set, no resource estimation is applied.
+
+##### `seqera.executor.scheduling.provisioning`
+
+<AddedInVersion version="27.04" />
 
 The instance provisioning mode. Can be `'spot'`, `'ondemand'`, or `'spotFirst'`.
 
-##### `seqera.executor.schedulingRequirement.maxCpusPerUser`
+##### `seqera.executor.strategy`
 
-The maximum number of concurrent vCPUs a single user may consume across all of their runs on this compute environment (default: no limit). A task requesting more `cpus` than this cap fails instead of being queued.
+<DeprecatedInVersion version="27.04">
+Ignored: the scheduler runs tasks on VMs only, and the backend is selected by [`seqera.executor.backend.type`][config-seqera-executor-backend-type].
+</DeprecatedInVersion>
+
+##### `seqera.executor.taskEnvironment`
+
+Custom environment variables to apply to all tasks submitted by the Seqera executor. These are merged with the Fusion environment variables, with Fusion variables taking precedence. For example: `taskEnvironment = [MY_VAR: 'value']`.
 
 ##### `seqera.executor.httpClient.connectTimeout`
 
@@ -179,7 +191,51 @@ The jitter factor for randomizing retry delays (default: `0.25`).
 
 The multiplier for exponential backoff (default: `2.0`).
 
+## Deprecated options
+
+<DeprecatedInVersion version="27.04" />
+
+The following options are deprecated in favor of the options above, which follow the layout of the Seqera scheduler API. They still work: each one sets the option that replaces it, unless that option is set too, in which case the new option takes precedence.
+
+| Deprecated option (`seqera.executor.*`) | Replacement (`seqera.executor.*`) |
+| --- | --- |
+| `additionalRegions` | [`backend.additionalRegions`][config-seqera-executor-backend-additionalRegions] |
+| `computeEnvId` | [`backend.computeEnvId`][config-seqera-executor-backend-computeEnvId] |
+| `fusionMode` | [`fusion.mode`][config-seqera-executor-fusion-mode] |
+| `predictionModel` | [`scheduling.predictionModel`][config-seqera-executor-scheduling-predictionModel] |
+| `provider` | [`backend.type`][config-seqera-executor-backend-type] |
+| `providerConfig` | [`backend.config`][config-seqera-executor-backend-config] |
+| `region` | [`backend.region`][config-seqera-executor-backend-region] |
+| `shellEnabled` | [`access.shell`][config-seqera-executor-access-shell] |
+| `machineRequirement.diskAllocation` | [`machine.disk.allocation`][config-seqera-executor-machine-disk-allocation] |
+| `machineRequirement.diskMountPath` | [`machine.disk.mountPath`][config-seqera-executor-machine-disk-mountPath] |
+| `machineRequirement.diskSize` | [`machine.disk.size`][config-seqera-executor-machine-disk-size] |
+| `machineRequirement.machineTypes` | [`machine.types`][config-seqera-executor-machine-types] |
+| `machineRequirement.maxSpotAttempts` | [`scheduling.maxSpotAttempts`][config-seqera-executor-scheduling-maxSpotAttempts] |
+| `machineRequirement.onDemandCostRatio` | [`scheduling.onDemandCostRatio`][config-seqera-executor-scheduling-onDemandCostRatio] |
+| `machineRequirement.provisioning` | [`scheduling.provisioning`][config-seqera-executor-scheduling-provisioning] |
+| `schedulingRequirement.maxCpusPerUser` | [`scheduling.maxCpusPerUser`][config-seqera-executor-scheduling-maxCpusPerUser] |
+
+The ECS-only options `machineRequirement.capacityMode`, `machineRequirement.diskEncrypted`, `machineRequirement.diskIops`, `machineRequirement.diskThroughputMiBps` and `machineRequirement.diskType`, and the `'task'` disk allocation, were removed, since the scheduler no longer supports ECS.
+
 [config-tower-autoLabels]: ./tower#towerautolabels
+[process-disk]: ../process/directives/disk
 [process-resource-labels]: ../process/directives/resource-labels
 [seqera-executor]: ../executor/seqera
 [seqera-executor-cost-limit]: ../executor/seqera#on-demand-fallback-cost-limit
+[config-seqera-executor-access-shell]: #seqeraexecutoraccessshell
+[config-seqera-executor-backend-additionalRegions]: #seqeraexecutorbackendadditionalregions
+[config-seqera-executor-backend-computeEnvId]: #seqeraexecutorbackendcomputeenvid
+[config-seqera-executor-backend-config]: #seqeraexecutorbackendconfig
+[config-seqera-executor-backend-region]: #seqeraexecutorbackendregion
+[config-seqera-executor-backend-type]: #seqeraexecutorbackendtype
+[config-seqera-executor-fusion-mode]: #seqeraexecutorfusionmode
+[config-seqera-executor-machine-disk-allocation]: #seqeraexecutormachinediskallocation
+[config-seqera-executor-machine-disk-mountPath]: #seqeraexecutormachinediskmountpath
+[config-seqera-executor-machine-disk-size]: #seqeraexecutormachinedisksize
+[config-seqera-executor-machine-types]: #seqeraexecutormachinetypes
+[config-seqera-executor-scheduling-maxCpusPerUser]: #seqeraexecutorschedulingmaxcpusperuser
+[config-seqera-executor-scheduling-maxSpotAttempts]: #seqeraexecutorschedulingmaxspotattempts
+[config-seqera-executor-scheduling-onDemandCostRatio]: #seqeraexecutorschedulingondemandcostratio
+[config-seqera-executor-scheduling-predictionModel]: #seqeraexecutorschedulingpredictionmodel
+[config-seqera-executor-scheduling-provisioning]: #seqeraexecutorschedulingprovisioning
