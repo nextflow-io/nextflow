@@ -48,11 +48,14 @@ class CmdDrop extends CmdBase {
     @Override
     final String getName() { NAME }
 
+    @Parameter(names=['-hub'], description = 'Registry host of a registry pipeline')
+    String hubProvider
+
     @Override
     void run() {
         Plugins.init()
         // for a registry pipeline `-r` is a registry version, not a Git revision
-        final name = RegistrySupport.cachedName(this, args[0])
+        final name = RegistrySupport.registryName(this, args[0], hubProvider)
         if( name ) {
             if( !RegistrySupport.runCache().drop(name, revision) )
                 throw new AbortOperationException("No match found for: ${name}${revision ? '@' + revision : ''}")

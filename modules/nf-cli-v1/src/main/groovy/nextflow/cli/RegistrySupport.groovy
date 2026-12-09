@@ -32,7 +32,6 @@ import nextflow.module.RegistryClientFactory
 import nextflow.module.RegistryRunCache
 import nextflow.script.ScriptFile
 import nextflow.scm.AssetManager
-import nextflow.scm.MultiRevisionRepository
 import nextflow.scm.ProviderConfig
 
 /**
@@ -152,13 +151,9 @@ class RegistrySupport {
         return cache.install(release, client)
     }
 
-    /** Registry name from a registry address, or a plain {@code scope/name} found only in the registry cache, not the Git one */
-    static String cachedName(CmdBase cmd, String arg) {
-        final name = registryAddress(arg, null) { registryConfig(cmd) }?.name
-        if( name )
-            return name
-        final git = new File(AssetManager.assetsRoot, "${MultiRevisionRepository.REPOS_SUBDIR}/${arg}")
-        return PipelineSource.isValidName(arg) && runCache().versions(arg) && !git.exists() ? arg : null
+    /** Registry name of a registry address; a plain name is always a Git pipeline */
+    static String registryName(CmdBase cmd, String arg, String hub) {
+        return registryAddress(arg, hub) { registryConfig(cmd) }?.name
     }
 
     /** The installed version folder of a cached registry pipeline: the given version, or the highest one */
@@ -179,8 +174,10 @@ class RegistrySupport {
             throw new AbortOperationException("Missing script file: '${file}'")
         final result = new ScriptFile(file)
         result.projectName = name
-        result.repository = info.repositoryUrl
-        result.revisionInfo = new AssetManager.RevisionInfo(info.commitId, info.version, AssetManager.RevisionInfo.Type.TAG)
+        // the same identity for Git and bundle releases
+        result.repository = info.registryUrl ? "${pageUrl(info.registryUrl)}/pipelines/${name}".toString() : name
+        // a bundle has no commit: its checksum identifies it, and a commit id makes project files hash by content
+        result.revisionInfo = new AssetManager.RevisionInfo(info.commitId ?: info.artifactChecksum, info.version, AssetManager.RevisionInfo.Type.TAG)
         return result
     }
 
