@@ -419,6 +419,14 @@ class ScriptFormatterTest extends Specification {
                 meta: Record?
             }
 
+            process greet {
+                input:
+                meta: Record?
+
+                script:
+                'echo hello'
+            }
+
             workflow hello {
                 take:
                 a: Record?
