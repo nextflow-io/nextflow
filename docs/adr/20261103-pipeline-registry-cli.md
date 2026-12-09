@@ -173,7 +173,7 @@ Before this change, a `scope/name` include in any script not under `modules/` re
 - **Base directory**: the nearest folder holding `.module-info`.
 - **Install source**: Git now; a registry bundle is future work.
 - **Run addressing**: an explicit registry address, with no fallback to Git.
-- **Run cache**: the registry name. `AssetManager` keeps two names: the local name (cache folder, `nextflow list`, `workflow.projectName`) and the remote Git project (`workflow.repository`). A clone of a different repository under the registry name is an error.
+- **Run cache**: an installed copy per version in `$NXF_ASSETS/.registry/<scope>/<name>/<version>/`, outside `AssetManager`. See [Run and pull from bundle](20261105-pipeline-registry-publish.md#run-and-pull-from-bundle).
 
 ## Rationale & discussion
 
