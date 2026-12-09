@@ -21,9 +21,9 @@ import groovy.transform.CompileStatic
 import groovy.util.logging.Slf4j
 import io.seqera.npr.client.RegistryClient
 import nextflow.exception.AbortOperationException
+import nextflow.module.ModuleInfo
 import nextflow.plugin.Plugins
 import nextflow.scm.AssetManager
-import nextflow.scm.HubOptions
 import nextflow.util.TestOnly
 /**
  * CLI sub-command PULL
@@ -68,7 +68,8 @@ class CmdPull extends CmdBase implements HubAware {
             throw new AbortOperationException('Option `all` is not compatible with `revision`')
 
         def list = all ? AssetManager.list() : args.toList()
-        if( !list ) {
+        final registry = all ? RegistrySupport.runCache().list() : []
+        if( !list && !registry ) {
             log.info "(nothing to do)"
             return
         }
@@ -90,6 +91,16 @@ class CmdPull extends CmdBase implements HubAware {
                 pullProject(proj, revision)
             }
         }
+        for( String name : registry )
+            pullRegistryRelease(cachedAddress(name), null)
+    }
+
+    /** The registry a cached pipeline was installed from, with the API key when it is the primary registry */
+    private RegistrySupport.RegistryAddress cachedAddress(String name) {
+        final cache = RegistrySupport.runCache()
+        final url = ModuleInfo.load(cache.dir(name, cache.versions(name)[0])).registryUrl
+        final config = RegistrySupport.registryConfig(this)
+        return new RegistrySupport.RegistryAddress(url, name, url == config.url ? config.apiKey : null)
     }
 
     private void pullProject(String project, String revision) {
@@ -100,16 +111,10 @@ class CmdPull extends CmdBase implements HubAware {
             pullProjectRevision(project, revision)
     }
 
-    /** Download a registry release at its pinned commit, cached under its registry name as `run` does */
+    /** Install a registry release in the run cache, as `run` does */
     private void pullRegistryRelease(RegistrySupport.RegistryAddress address, String revision) {
-        final release = RegistrySupport.resolveRelease(address, revision, registryClient)
-        final rev = release.commitId ?: release.revision
-        try (final manager = new AssetManager(release.repositoryUrl, rev, null, new HubOptions(null, hubUser), release.name)) {
-            log.info "Checking ${release.name}@${release.version} ..."
-            final result = manager.download(rev)
-            manager.updateModules()
-            log.info "${result ? ' ' + result : ' done'} - revision: ${manager.getScriptFile(release.workflowPath).revisionInfo}"
-        }
+        final dir = RegistrySupport.installRelease(address, revision, false, registryClient)
+        log.info " done - ${address.name}@${dir.fileName}"
     }
 
     private pullProjectRevision(String project, String revision) {

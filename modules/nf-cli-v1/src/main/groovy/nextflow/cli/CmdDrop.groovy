@@ -20,6 +20,7 @@ import com.beust.jcommander.Parameter
 import com.beust.jcommander.Parameters
 import groovy.transform.CompileStatic
 import groovy.util.logging.Slf4j
+import nextflow.exception.AbortOperationException
 import nextflow.plugin.Plugins
 import nextflow.scm.AssetManager
 
@@ -50,9 +51,14 @@ class CmdDrop extends CmdBase {
     @Override
     void run() {
         Plugins.init()
-        // a registry pipeline is cached under its registry name; `-r` is a Git revision
-        final name = RegistrySupport.registryAddress(args[0], null) { RegistrySupport.registryConfig(this) }?.name
-        try (final manager = new AssetManager(name ?: args[0], null, null, null, name)) {
+        // `-r` is a registry version for a registry pipeline
+        final name = RegistrySupport.cachedName(this, args[0])
+        if( name ) {
+            if( !RegistrySupport.runCache().drop(name, revision) )
+                throw new AbortOperationException("No match found for: ${name}${revision ? '@' + revision : ''}")
+            return
+        }
+        try (final manager = new AssetManager(args[0])) {
             manager.drop(revision, force)
         }
     }
