@@ -60,10 +60,18 @@ class AutoLabels {
     ]))
 
     /**
+     * The short names selected by {@code true}. The task-level names are left out since they
+     * have a new value for each task, and only some backends can attribute cost to a task
+     */
+    static final Set<String> DEFAULT_NAMES = Collections.unmodifiableSet(new LinkedHashSet<>(
+        VALID_NAMES.findAll { String s -> !(s in TASK_NAMES) }
+    ))
+
+    /**
      * Parse the value of an auto-labels config option.
      *
      * @param value
-     *      The config value: {@code null} or {@code false} (none), {@code true} (all names),
+     *      The config value: {@code null} or {@code false} (none), {@code true} ({@link #DEFAULT_NAMES}),
      *      a list of short names, or a comma-separated string of short names
      * @param optionName
      *      The name of the config option being parsed, used to make the error message actionable
@@ -74,7 +82,7 @@ class AutoLabels {
         if( value == null || value == false )
             return Collections.<String>emptySet()
         if( value == true )
-            return VALID_NAMES
+            return DEFAULT_NAMES
         List<String> raw
         if( value instanceof CharSequence )
             raw = value.toString().tokenize(',').collect { String s -> s.trim() }.findAll { String s -> s }

@@ -175,9 +175,12 @@ class TaskResourceLabelsTest extends Specification {
         result == ['nextflow.io/process': 'FOO', 'nextflow.io/hash': 'mine']
     }
 
-    def 'should not add the task-level labels to the run-level labels' () {
+    def 'should select the task-level labels only by name' () {
         expect:
-        new nextflow.Session([tower: [autoLabels: true]]).getAutoTaskLabelNames() == ['process', 'tag', 'hash'] as Set
+        // the task-level labels must be selected by name
+        new nextflow.Session([tower: [autoLabels: true]]).getAutoTaskLabelNames() == [] as Set
+        new nextflow.Session([seqera: [executor: [autoLabels: true]]]).getAutoTaskLabelNames() == [] as Set
+        new nextflow.Session([tower: [autoLabels: 'runName,hash']]).getAutoTaskLabelNames() == ['hash'] as Set
         new nextflow.Session([tower: [autoLabels: 'runName']]).getAutoTaskLabelNames() == [] as Set
     }
 

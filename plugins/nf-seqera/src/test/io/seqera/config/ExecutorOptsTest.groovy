@@ -210,7 +210,7 @@ class ExecutorOptsTest extends Specification {
         ])
 
         then:
-        config.autoLabels == AutoLabels.VALID_NAMES
+        config.autoLabels == AutoLabels.DEFAULT_NAMES
     }
 
     def 'should reject unknown auto labels name' () {

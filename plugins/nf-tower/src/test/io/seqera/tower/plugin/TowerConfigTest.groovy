@@ -90,7 +90,7 @@ class TowerConfigTest extends Specification {
         where:
         OPTS                                    | VALUE                        | EXPECTED
         [:]                                     | null                         | [] as Set
-        [autoLabels: true]                      | true                         | AutoLabels.VALID_NAMES
+        [autoLabels: true]                      | true                         | AutoLabels.DEFAULT_NAMES
         [autoLabels: false]                     | false                        | [] as Set
         [autoLabels: ['runName','projectName']] | ['runName','projectName']    | ['runName','projectName'] as Set
         [autoLabels: 'runName,projectName']     | 'runName,projectName'        | ['runName','projectName'] as Set

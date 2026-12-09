@@ -48,7 +48,8 @@ class AutoLabelsTest extends Specification {
 
     def 'should parse a true value as all names'() {
         expect:
-        AutoLabels.parse(true) == AutoLabels.VALID_NAMES
+        AutoLabels.parse(true) == AutoLabels.DEFAULT_NAMES
+        AutoLabels.DEFAULT_NAMES == AutoLabels.VALID_NAMES - AutoLabels.TASK_NAMES
     }
 
     @Unroll

@@ -51,7 +51,7 @@ class TowerConfig implements ConfigScope {
         Automatically derive resource labels from the workflow metadata (using the `nextflow.io/`
         and `seqera.io/platform/` key prefixes) and attach them to the compute resources created
         by the executor. Accepts:
-          - `true`: include all available metadata labels
+          - `true`: include all available metadata labels, except `process`, `tag`, and `hash`
           - `false` (default): disable
           - a list or comma-separated string of short names: e.g.
             `['runName', 'projectName']` or `'runName,projectName'`
@@ -60,8 +60,9 @@ class TowerConfig implements ConfigScope {
         `revision`, `commitId`, `repository`, `manifestName`, `runtimeVersion`,
         `workflowId`, `workspaceId`, `computeEnvId`, `process`, `tag`, `hash`.
 
-        The `process`, `tag` and `hash` labels are resolved per task. They are not applied
-        on Azure Batch, where the labels are attached to the pool rather than the task.
+        The `process`, `tag` and `hash` labels are resolved per task and must be selected by
+        name. They are not applied on Azure Batch, where the labels are attached to the pool
+        rather than the task.
 
         The labels declared with the `resourceLabels` process directive take precedence
         on key collision.
