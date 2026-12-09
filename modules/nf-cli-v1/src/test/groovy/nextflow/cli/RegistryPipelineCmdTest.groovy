@@ -118,11 +118,11 @@ class RegistryPipelineCmdTest extends Specification {
         buffer.toString().contains(' versions    : 1.0.0')
     }
 
-    def 'should give the info of a cached registry pipeline by its plain name' () {
+    def 'should give the info of a cached registry pipeline with -hub, and of the Git one by its plain name' () {
         given:
         pullRelease()
         def buffer = new ByteArrayOutputStream()
-        def cmd = new CmdInfo(args: ['acme/hello'], out: new PrintStream(buffer))
+        def cmd = new CmdInfo(args: ['acme/hello'], hubProvider: 'registry.nextflow.io', out: new PrintStream(buffer))
         cmd.launcher = launcher()
 
         when:
@@ -130,6 +130,16 @@ class RegistryPipelineCmdTest extends Specification {
 
         then:
         buffer.toString().contains(' registry    : https://registry.nextflow.io/api')
+
+        when:
+        Plugins.stop()
+        cmd = new CmdInfo(args: ['acme/hello'])
+        cmd.launcher = launcher()
+        cmd.run()
+
+        then:
+        def e = thrown(AbortOperationException)
+        e.message == 'Unknown project `acme/hello`'
     }
 
     def 'should view a cached registry pipeline by its page URL, with or without -r' () {
@@ -203,7 +213,7 @@ class RegistryPipelineCmdTest extends Specification {
         pullRelease()
 
         expect:
-        stdout { new CmdList().run() }.readLines().findAll { !it.contains(' DEBUG ') } == ['acme/hello']
+        stdout { new CmdList().run() }.readLines().findAll { !it.contains(' DEBUG ') } == ['acme/hello (registry)']
     }
 
     def 'should pull the latest version of cached registry pipelines with -all' () {

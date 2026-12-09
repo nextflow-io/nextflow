@@ -51,11 +51,14 @@ class CmdView extends CmdBase {
     @Parameter(names = '-l', description = 'List repository content', arity = 0)
     boolean all
 
+    @Parameter(names=['-hub'], description = 'Registry host of a registry pipeline')
+    String hubProvider
+
     @Override
     void run() {
         Plugins.init()
         // for a registry pipeline `-r` is a registry version, not a Git revision
-        final name = RegistrySupport.cachedName(this, args[0])
+        final name = RegistrySupport.registryName(this, args[0], hubProvider)
         if( name ) {
             final dir = RegistrySupport.cachedDir(name, revision)
             if( all )

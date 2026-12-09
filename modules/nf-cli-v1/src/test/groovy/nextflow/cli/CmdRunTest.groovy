@@ -569,6 +569,7 @@ class CmdRunTest extends Specification {
         def bundle = folder.resolve('p.tar.gz')
         def checksum = PipelineBundle.create(src, bundle)
         def client = Mock(RegistryClient)
+        client.primaryUrl() >> 'https://registry.nextflow.io/api'
         client.getPipeline('acme/hello') >> new Pipeline().latest(new PipelineRelease().version('1.0.0').checksum(checksum))
         client.downloadPipelineRelease('acme/hello', '1.0.0', _ as Path) >> { args -> Files.copy(bundle, args[2] as Path, StandardCopyOption.REPLACE_EXISTING); null }
 
@@ -578,6 +579,9 @@ class CmdRunTest extends Specification {
         then:
         scriptFile.main.text == "println 'bundle'"
         scriptFile.revisionInfo.name == '1.0.0'
+        and: 'the checksum is its commit id, and the registry page its repository'
+        scriptFile.commitId == checksum
+        scriptFile.repository == 'https://registry.nextflow.io/pipelines/acme/hello'
     }
 
     /** A run command with a launcher, so that it can read the registry config */

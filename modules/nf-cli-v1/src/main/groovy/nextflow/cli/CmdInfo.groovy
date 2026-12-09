@@ -68,6 +68,9 @@ class CmdInfo extends CmdBase {
     @Override
     final String getName() { NAME }
 
+    @Parameter(names=['-hub'], description = 'Registry host of a registry pipeline')
+    String hubProvider
+
     @Override
     void run() {
 
@@ -78,7 +81,7 @@ class CmdInfo extends CmdBase {
         }
 
         Plugins.init()
-        final name = RegistrySupport.cachedName(this, args[0])
+        final name = RegistrySupport.registryName(this, args[0], hubProvider)
         if( name ) {
             printRegistry(name)
             return
