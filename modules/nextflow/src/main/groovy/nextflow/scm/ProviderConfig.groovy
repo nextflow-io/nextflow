@@ -330,12 +330,17 @@ class ProviderConfig {
 
     /** Names of the providers of the default SCM config file, plus the built-in ones */
     static List<String> getDefaultProviderNames() {
-        return createFromMap(getDefault())*.name
+        return gitProviders()*.name
     }
 
     /** Domains of the providers of the default SCM config file, plus the built-in ones */
     static List<String> getDefaultProviderDomains() {
-        return createFromMap(getDefault())*.domain.findAll() as List<String>
+        return gitProviders()*.domain.findAll() as List<String>
+    }
+
+    // registry hosts are providers too, but they must not be taken for Git hosts
+    private static List<ProviderConfig> gitProviders() {
+        return createFromMap(getDefault()).findAll { it.platform != RegistryRepositoryProvider.PLATFORM }
     }
 
     static Map getDefault() {
@@ -346,6 +351,12 @@ class ProviderConfig {
     static private void addDefaults(List<ProviderConfig> result) {
         if( !result.find{ it.name == 'github' })
             result << new ProviderConfig('github')
+
+        // the public registry and the registries the CLI resolved, so a registry host works as a hub
+        for( String host : [RegistryRepositoryProvider.PUBLIC_HOST] + RegistryRepositoryProvider.hosts() ) {
+            if( !result.find{ it.name == host } )
+                result << RegistryRepositoryProvider.config(host)
+        }
 
         if( !result.find{ it.name == 'gitlab' })
             result << new ProviderConfig('gitlab')

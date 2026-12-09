@@ -77,9 +77,8 @@ class CmdInfo extends CmdBase {
         }
 
         Plugins.init()
-        // a registry pipeline is cached under its registry name
-        final name = RegistrySupport.registryAddress(args[0], null) { RegistrySupport.registryConfig(this) }?.name
-        try (final manager = new AssetManager(name ?: args[0], null, null, null, name)) {
+        final name = RegistrySupport.projectName(this, args[0])
+        try (final manager = new AssetManager(name)) {
             if( manager.isNotInitialized() ) {
                 throw new AbortOperationException("Unknown project `${args[0]}`")
             }

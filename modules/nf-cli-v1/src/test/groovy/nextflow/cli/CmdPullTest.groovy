@@ -21,6 +21,9 @@ import static nextflow.scm.MultiRevisionRepository.REVISION_SUBDIR
 
 import io.seqera.npr.api.schema.v1.Pipeline
 import io.seqera.npr.api.schema.v1.PipelineRelease
+import io.seqera.npr.api.schema.v1.PipelineReleaseStatus
+import io.seqera.npr.api.schema.v1.PipelineReleaseSummary
+import io.seqera.npr.api.schema.v1.ListPipelineReleasesResponse
 import io.seqera.npr.client.RegistryClient
 import nextflow.plugin.Plugins
 import nextflow.scm.AssetManager
@@ -89,6 +92,7 @@ class CmdPullTest extends Specification {
         def pipeline = new Pipeline().repositoryUrl("file:${bareDir}".toString()).latest(new PipelineRelease().version('2.0.0'))
         client.getPipeline('acme/hello') >> pipeline
         client.getPipelineRelease('acme/hello', '1.0.0') >> new PipelineRelease().version('1.0.0').gitRevision('v1.0.0').commitId(v1)
+        client.listPipelineReleases('acme/hello') >> new ListPipelineReleasesResponse().releases([new PipelineReleaseSummary().version('1.0.0').status(PipelineReleaseStatus.PUBLISHED)])
 
         and:
         def root = folder.resolve('assets')
