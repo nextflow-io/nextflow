@@ -135,7 +135,7 @@ class HintHelperTest extends Specification {
 
     def 'should preserve base values not overridden by hints'() {
         given:
-        def base = new MachineRequirementOpts([provisioning: 'spot', diskAllocation: 'nvme', diskMountPath: '/data'])
+        def base = new MachineRequirementOpts([provisioning: 'spot', diskAllocation: 'ssd', diskMountPath: '/data'])
 
         when:
         def result = HintHelper.overlayHints(base, ['seqera/machineRequirement.diskAllocation': 'node'])

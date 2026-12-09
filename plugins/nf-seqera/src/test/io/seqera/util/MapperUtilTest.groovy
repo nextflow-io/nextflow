@@ -258,6 +258,8 @@ class MapperUtilTest extends Specification {
         expect:
         SchemaMapperUtil.toDiskAllocation(null) == null
         SchemaMapperUtil.toDiskAllocation('node') == DiskAllocationV1b1.NODE
+        SchemaMapperUtil.toDiskAllocation('ssd') == DiskAllocationV1b1.SSD
+        // deprecated alias
         SchemaMapperUtil.toDiskAllocation('nvme') == DiskAllocationV1b1.SSD
     }
 
@@ -272,9 +274,9 @@ class MapperUtilTest extends Specification {
         VALUE << ['invalid', 'task']
     }
 
-    def 'should create nvme disk without disk size' () {
+    def 'should create ssd disk without disk size' () {
         when:
-        def result = SchemaMapperUtil.toDisk(null, new MachineRequirementOpts([diskAllocation: 'nvme']))
+        def result = SchemaMapperUtil.toDisk(null, new MachineRequirementOpts([diskAllocation: 'ssd']))
 
         then:
         result.allocation == DiskAllocationV1b1.SSD
@@ -293,7 +295,7 @@ class MapperUtilTest extends Specification {
         where:
         ALLOCATION | EXPECTED_ALLOCATION
         'node'     | DiskAllocationV1b1.NODE
-        'nvme'     | DiskAllocationV1b1.SSD
+        'ssd'      | DiskAllocationV1b1.SSD
     }
 
     def 'should map additional regions' () {

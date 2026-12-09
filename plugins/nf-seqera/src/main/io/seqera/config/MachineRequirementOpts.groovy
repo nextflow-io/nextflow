@@ -61,9 +61,9 @@ class MachineRequirementOpts implements ConfigScope {
 
     @ConfigOption
     @Description("""
-        The disk allocation strategy: `node` or `nvme`.
+        The disk allocation strategy: `node` or `ssd` (`nvme` is a deprecated alias of `ssd`).
         - `node`: Per-node disk attached when the instance is launched and shared by its tasks (default)
-        - `nvme`: The instance local NVMe SSD; requires instance types with local storage, and its size is fixed by the instance type
+        - `ssd`: The instance local SSD (NVMe instance store); requires instance types with local storage, and its size is fixed by the instance type
     """)
     final String diskAllocation
 

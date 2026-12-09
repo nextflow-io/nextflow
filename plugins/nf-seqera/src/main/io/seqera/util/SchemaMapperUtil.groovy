@@ -17,6 +17,7 @@
 package io.seqera.util
 
 import groovy.transform.CompileStatic
+import groovy.util.logging.Slf4j
 import io.seqera.config.AdditionalRegionOpts
 import io.seqera.config.MachineRequirementOpts
 import io.seqera.config.SchedulingRequirementOpts
@@ -39,6 +40,7 @@ import nextflow.util.MemoryUnit
  *
  * @author Paolo Di Tommaso <paolo.ditommaso@gmail.com>
  */
+@Slf4j
 @CompileStatic
 class SchemaMapperUtil {
 
@@ -167,7 +169,7 @@ class SchemaMapperUtil {
     }
 
     /**
-     * Maps a disk size to the disk API object. With {@code nvme} allocation the disk is the
+     * Maps a disk size to the disk API object. With {@code ssd} allocation the disk is the
      * instance local SSD, whose size is fixed by the instance type, so it is sent even with no size.
      *
      * @param diskSize the disk size (can be null)
@@ -193,7 +195,7 @@ class SchemaMapperUtil {
     /**
      * Maps a disk allocation string to the API enum.
      *
-     * @param value the disk allocation: {@code node} or {@code nvme}
+     * @param value the disk allocation: {@code node} or {@code ssd} ({@code nvme} is a deprecated alias of {@code ssd})
      * @return the API enum value, or null if value is null
      */
     static DiskAllocationV1b1 toDiskAllocation(String value) {
@@ -201,8 +203,11 @@ class SchemaMapperUtil {
             return null
         switch( value ) {
             case 'node': return DiskAllocationV1b1.NODE
-            case 'nvme': return DiskAllocationV1b1.SSD
-            default: throw new IllegalArgumentException("Invalid diskAllocation value: '${value}' - valid values: node, nvme")
+            case 'ssd': return DiskAllocationV1b1.SSD
+            case 'nvme':
+                log.warn1("The `diskAllocation` value 'nvme' is deprecated -- use 'ssd' instead")
+                return DiskAllocationV1b1.SSD
+            default: throw new IllegalArgumentException("Invalid diskAllocation value: '${value}' - valid values: node, ssd")
         }
     }
 
