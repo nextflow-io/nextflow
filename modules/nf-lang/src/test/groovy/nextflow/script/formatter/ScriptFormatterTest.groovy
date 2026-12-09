@@ -409,6 +409,29 @@ class ScriptFormatterTest extends Specification {
         )
     }
 
+    def 'should preserve nullable record types' () {
+        expect:
+        checkFormat(
+            '''\
+            nextflow.enable.types = true
+
+            record Sample {
+                meta: Record?
+            }
+
+            workflow hello {
+                take:
+                a: Record?
+                b: Channel<Record?>
+                c: Value<Record?>
+
+                main:
+                println(a)
+            }
+            '''
+        )
+    }
+
     def 'should format an output block' () {
         expect:
         checkFormat(
