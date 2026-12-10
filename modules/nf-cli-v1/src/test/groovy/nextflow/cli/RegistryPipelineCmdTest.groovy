@@ -16,10 +16,6 @@
 
 package nextflow.cli
 
-import static nextflow.scm.MultiRevisionRepository.BARE_REPO
-import static nextflow.scm.MultiRevisionRepository.REPOS_SUBDIR
-import static nextflow.scm.MultiRevisionRepository.REVISION_SUBDIR
-
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -49,6 +45,7 @@ class RegistryPipelineCmdTest extends Specification {
     private Path root
     private String bareUrl
     private String v1
+    private String v2
     private RegistryClient client
 
     def setup() {
@@ -64,14 +61,15 @@ class RegistryPipelineCmdTest extends Specification {
         v1 = git.commit().setSign(false).setMessage('v1').call().name()
         source.resolve('main.nf').text = "println 'v2'"
         git.add().addFilepattern('.').call()
-        git.commit().setSign(false).setMessage('v2').call()
+        v2 = git.commit().setSign(false).setMessage('v2').call().name()
         git.close()
         def bare = folder.resolve('hello.git')
         Git.cloneRepository().setURI(source.toUri().toString()).setDirectory(bare.toFile()).setBare(true).call().close()
         bareUrl = "file:${bare}".toString()
 
         client = Mock(RegistryClient)
-        client.getPipeline('acme/hello') >> new Pipeline().repositoryUrl(bareUrl).latest(new PipelineRelease().version('2.0.0'))
+        client.primaryUrl() >> 'https://registry.nextflow.io/api'
+        client.getPipeline('acme/hello') >> new Pipeline().repositoryUrl(bareUrl).latest(new PipelineRelease().version('2.0.0').commitId(v2))
         client.getPipelineRelease('acme/hello', '1.0.0') >> new PipelineRelease().version('1.0.0').gitRevision('v1.0.0').commitId(v1)
     }
 
@@ -116,13 +114,38 @@ class RegistryPipelineCmdTest extends Specification {
 
         then:
         buffer.toString().contains(' project name: acme/hello')
-        buffer.toString().contains(" local path  : $root/$REPOS_SUBDIR/acme/hello")
+        buffer.toString().contains(" local path  : $root/.registry/acme/hello")
+        buffer.toString().contains(' versions    : 1.0.0')
     }
 
-    def 'should view a cached registry pipeline by its page URL' () {
+    def 'should give the info of a cached registry pipeline with -hub, and of the Git one by its plain name' () {
         given:
         pullRelease()
-        def cmd = new CmdView(args: [PAGE_URL], revision: v1, quiet: true)
+        def buffer = new ByteArrayOutputStream()
+        def cmd = new CmdInfo(args: ['acme/hello'], hubProvider: 'registry.nextflow.io', out: new PrintStream(buffer))
+        cmd.launcher = launcher()
+
+        when:
+        cmd.run()
+
+        then:
+        buffer.toString().contains(' registry    : https://registry.nextflow.io/api')
+
+        when:
+        Plugins.stop()
+        cmd = new CmdInfo(args: ['acme/hello'])
+        cmd.launcher = launcher()
+        cmd.run()
+
+        then:
+        def e = thrown(AbortOperationException)
+        e.message == 'Unknown project `acme/hello`'
+    }
+
+    def 'should view a cached registry pipeline by its page URL, with or without -r' () {
+        given:
+        pullRelease()
+        def cmd = new CmdView(args: [PAGE_URL], revision: REV, quiet: true)
         cmd.launcher = launcher()
 
         when:
@@ -130,16 +153,28 @@ class RegistryPipelineCmdTest extends Specification {
 
         then:
         lines.contains("println 'v1'")
-        !lines.contains("println 'v2'")
+
+        where:
+        REV << ['1.0.0', null]
     }
 
-    def 'should ask for a downloaded revision to view a registry pipeline without -r' () {
-        given: 'release 1.0.0 is a Git tag'
-        Git.open(folder.resolve('hello.git').toFile()).withCloseable { Git git ->
-            git.tag().setName('1.0.0').setObjectId(git.repository.parseCommit(git.repository.resolve(v1))).setAnnotated(false).call()
-        }
+    def 'should drop a version of a cached registry pipeline by its page URL' () {
+        given:
         pullRelease()
-        def cmd = new CmdView(args: [PAGE_URL])
+        def cmd = new CmdDrop(args: [PAGE_URL], revision: '1.0.0')
+        cmd.launcher = launcher()
+
+        when:
+        cmd.run()
+
+        then:
+        !root.resolve('.registry/acme/hello/1.0.0').exists()
+    }
+
+    def 'should refuse a version that escapes the cache' () {
+        given:
+        pullRelease()
+        def cmd = new CmdDrop(args: [PAGE_URL], revision: '../..')
         cmd.launcher = launcher()
 
         when:
@@ -147,47 +182,8 @@ class RegistryPipelineCmdTest extends Specification {
 
         then:
         def e = thrown(AbortOperationException)
-        e.message == 'No default revision of `acme/hello` is downloaded -- use `-r` to give a downloaded revision, e.g. 1.0.0'
-    }
-
-    def 'should take the Git host of a cached registry pipeline from its clone when NXF_HUB is a registry host' () {
-        given: 'a pipeline cloned from GitLab'
-        pullRelease()
-        def config = root.resolve("$REPOS_SUBDIR/acme/hello/$BARE_REPO/config")
-        config.text = config.text.replaceFirst(/url = .*/, 'url = https://gitlab.com/acme/hello.git')
-        SysEnv.push(NXF_HUB: 'registry.nextflow.io')
-        def buffer = new ByteArrayOutputStream()
-        def info = new CmdInfo(args: ['acme/hello'], out: new PrintStream(buffer))
-        info.launcher = launcher()
-        def drop = new CmdDrop(args: ['acme/hello'], revision: v1, force: true)
-        drop.launcher = launcher()
-
-        when:
-        info.run()
-        Plugins.stop()
-        then:
-        buffer.toString().contains(' repository  : https://gitlab.com/acme/hello')
-
-        when:
-        drop.run()
-        then:
-        !root.resolve("$REPOS_SUBDIR/acme/hello/$REVISION_SUBDIR/$v1").exists()
-
-        cleanup:
-        SysEnv.pop()
-    }
-
-    def 'should drop a cached registry pipeline by its page URL' () {
-        given:
-        pullRelease()
-        def cmd = new CmdDrop(args: [PAGE_URL], force: true)
-        cmd.launcher = launcher()
-
-        when:
-        cmd.run()
-
-        then:
-        !AssetManager.list().contains('acme/hello')
+        e.message == 'Not a valid pipeline version: ../..'
+        root.resolve('.registry/acme/hello/1.0.0').exists()
     }
 
     def 'should fail clearly for an uncached registry pipeline when NXF_HUB is a registry host' () {
@@ -200,13 +196,16 @@ class RegistryPipelineCmdTest extends Specification {
 
         then:
         def e = thrown(AbortOperationException)
-        e.message == 'Pipeline `acme/other` is not downloaded -- use `nextflow pull` to download it'
+        e.message == MESSAGE
 
         cleanup:
         SysEnv.pop()
 
         where:
-        CMD << [new CmdInfo(args: ['acme/other']), new CmdView(args: ['acme/other']), new CmdDrop(args: ['acme/other'])]
+        CMD                                    | MESSAGE
+        new CmdInfo(args: ['acme/other'])      | 'Unknown project `acme/other`'
+        new CmdView(args: ['acme/other'])      | 'Unknown project `acme/other`'
+        new CmdDrop(args: ['acme/other'])      | 'No match found for: acme/other'
     }
 
     def 'should list a cached registry pipeline under its registry name' () {
@@ -214,7 +213,21 @@ class RegistryPipelineCmdTest extends Specification {
         pullRelease()
 
         expect:
-        stdout { new CmdList().run() }.readLines().findAll { !it.contains(' DEBUG ') } == ['acme/hello']
+        stdout { new CmdList().run() }.readLines().findAll { !it.contains(' DEBUG ') } == ['acme/hello (registry)']
+    }
+
+    def 'should pull the latest version of cached registry pipelines with -all' () {
+        given:
+        pullRelease()
+        def cmd = new CmdPull(all: true, root: root.toFile(), registryClient: client)
+        cmd.launcher = launcher()
+
+        when:
+        cmd.run()
+
+        then:
+        root.resolve('.registry/acme/hello/1.0.0/main.nf').text == "println 'v1'"
+        root.resolve('.registry/acme/hello/2.0.0/main.nf').text == "println 'v2'"
     }
 
     def 'should clone a registry release at its pinned commit' () {

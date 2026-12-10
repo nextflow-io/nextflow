@@ -123,11 +123,35 @@ A CLI release records no repository, revision or commit. The client installs the
 
 ### Run and pull from bundle
 
-`nextflow run`, `pull` and `clone` cache a pipeline from Git. Until the run cache for bundles is decided, they refuse a bundle release that has no Git commit, with a clear error that points to `module install`. A release with both a bundle and a Git commit still runs from Git. The options are:
+`nextflow run`, `pull` and `clone` cache a pipeline from Git, but a bundle release may have no Git commit. `clone` refuses such a release. How `run` and `pull` cache it is open. The options are:
 
-- **A local Git repository built from the bundle**, cloned by the run cache. It reuses offline runs, `list`, `drop` and `info`, and each version is a tag. But Git and bundle releases of one name can't share the cache entry, and `pull -all` never gets new versions.
-- **A separate bundle folder** in `$NXF_ASSETS`. No Git is involved. But `run` must build the script path outside `AssetManager`. `list`, `drop` and `info` don't see it. Offline `-r <version>` needs its own lookup.
-- **A registry repository provider** (nextflow-io/nextflow#8152): the registry host is a `RepositoryProvider` that serves one local repository per pipeline, with every release (Git or bundle) tagged with its version. It solves both problems of the first option.
+- **A local Git repository built from the bundle**, cloned by the run cache.
+  - Good: offline runs, `list`, `drop` and `info` work as for Git. Each version is a tag.
+  - Bad: Git and bundle releases of one name can't share the cache entry. `pull -all` never gets new versions.
+- **A registry repository provider**: the registry host is a Git `RepositoryProvider`. It serves one local Git repository per pipeline, and the run cache clones it.
+  - Each release is a tag named after its version. A sync adds the newest version and the requested one. Older versions are added when requested.
+  - A Git release is fetched from its pinned commit.
+  - For a bundle release, Nextflow creates a Git commit from the bundle files. The commit has a fixed author and date, so the same bundle always gives the same commit ID.
+  - Good:
+    - `run`, `pull`, `list`, `info`, `view`, `drop` and offline `-r` keep working through `AssetManager`.
+    - The commit ID is a 40-character Git SHA.
+    - Git submodules with an absolute URL still work.
+  - Bad:
+    - More code: a JGit transport (the part that fetches a remote) and a generated commit for each bundle.
+    - The registry pipeline shares its cache folder with the Git pipeline of the same `scope/name`. A plain `nextflow run scope/name` can run the registry copy.
+    - `pull -all` sends no API key, so it can't update private pipelines.
+- **An installed copy per version**: every registry release, Git or bundle, is installed once into `$NXF_ASSETS/.registry/<scope>/<name>/<version>/` by the same code as `module install`. It runs from there. A published version never changes, so a copy is never updated.
+  - Good:
+    - Less code. No Git for bundle releases.
+    - One install path for `run` and `module install`.
+    - Registry and Git pipelines of the same name never share a folder.
+  - Bad:
+    - `run` builds the script path outside `AssetManager`.
+    - The commit ID of a bundle release is its checksum: 64 hex characters, not a 40-character Git SHA.
+    - A Git release loses its submodules.
+    - A plain `scope/name` always means the pipeline cloned from Git. `info`, `view` and `drop` need `-hub`, `NXF_HUB` or the registry page URL for a registry pipeline.
+
+In the last two options the run records the registry page URL as its repository, so lineage shows no links to the source code.
 
 ### Registry contract
 

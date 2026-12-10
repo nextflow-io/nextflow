@@ -39,7 +39,7 @@ class CmdList extends CmdBase {
     @Override
     void run() {
 
-        def all = AssetManager.list()
+        def all = (AssetManager.list() + RegistrySupport.runCache().list().collect { it + ' (registry)' }).sort()
         if( !all ) {
             log.info '(none)'
             return

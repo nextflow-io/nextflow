@@ -68,7 +68,7 @@ class CmdPullTest extends Specification {
         Plugins.stop()
     }
 
-    def 'should pull a registry release at its pinned commit under its registry name'() {
+    def 'should pull a registry release into its version folder'() {
         given: 'a bare repo with two commits'
         def folder = Files.createTempDirectory('test')
         def sourceDir = folder.resolve('source-repo')
@@ -99,7 +99,7 @@ class CmdPullTest extends Specification {
         cmd.run()
 
         then:
-        root.resolve("$REPOS_SUBDIR/acme/hello/$REVISION_SUBDIR/$v1/main.nf").text == "println 'v1'"
+        root.resolve('.registry/acme/hello/1.0.0/main.nf').text == "println 'v1'"
 
         cleanup:
         folder?.deleteDir()

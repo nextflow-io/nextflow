@@ -79,6 +79,8 @@ class CmdClone extends CmdBase implements HubAware {
     /** Clone the Git repository of a registry release at its pinned commit; `-r` is the registry version */
     private void cloneRegistryRelease(RegistrySupport.RegistryAddress address) {
         final release = RegistrySupport.resolveRelease(address, revision, registryClient)
+        if( !release.repositoryUrl )
+            throw new AbortOperationException("Pipeline ${release.name}@${release.version} is a registry bundle and has no Git repository to clone -- use `nextflow pull` or `nextflow module install`")
         final target = targetDir(release.name.tokenize('/').last())
         final project = "${release.name}@${release.version}"
         print "Cloning ${project} ..."
