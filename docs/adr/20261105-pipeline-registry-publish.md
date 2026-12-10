@@ -151,7 +151,7 @@ A CLI release records no repository, revision or commit. The client installs the
     - A Git release loses its submodules.
     - A plain `scope/name` always means the pipeline cloned from Git. `info`, `view` and `drop` need `-hub`, `NXF_HUB` or the registry page URL for a registry pipeline.
 
-In both options the run records the registry page URL as its repository, so lineage shows no links to the source code.
+In the last two options the run records the registry page URL as its repository, so lineage shows no links to the source code.
 
 ### Registry contract
 

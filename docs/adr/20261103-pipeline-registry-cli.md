@@ -155,11 +155,6 @@ Before this change, a `scope/name` include in any script not under `modules/` re
 
 - Bad, because the registry name is lost (`nextflow list` shows the Git name), and offline runs by registry name can't find the copy.
 
-**Cache under the registry name, with a local name in `AssetManager`.**
-
-- Good, because it is a small change, and `list`, `pull`, `info`, `view` and `drop` keep working.
-- Bad, because when a registry name differs from its Git repository, a plain Git run of the registry name uses the cached clone without a check. Registry names are expected to mirror Git names, as nf-core pipelines do, so that both runs share one cache entry and run the same code. This is a registry best practice, not enforced by Nextflow.
-
 **A separate registry folder** in the assets directory.
 
 - Bad, because the project commands would not see it, and `run` would have to build the script path itself.
