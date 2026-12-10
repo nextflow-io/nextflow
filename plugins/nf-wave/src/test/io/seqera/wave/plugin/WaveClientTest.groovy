@@ -47,6 +47,7 @@ import nextflow.container.resolver.ContainerMeta
 import nextflow.exception.ProcessUnrecoverableException
 import nextflow.extension.FilesEx
 import nextflow.file.FileHelper
+import nextflow.processor.TaskConfig
 import nextflow.processor.TaskRun
 import nextflow.script.bundle.ResourcesBundle
 import org.apache.commons.compress.archivers.ArchiveStreamFactory
@@ -652,7 +653,7 @@ class WaveClientTest extends Specification {
         when:
         def assets = client.resolveAssets(task, IMAGE, false)
         then:
-        client.resolveContainerConfig(ARCH) >> CONTAINER_CONFIG
+        client.resolveContainerConfig(ARCH, false) >> CONTAINER_CONFIG
         and:
         assets.containerImage == IMAGE
         assets.moduleResources == BUNDLE
@@ -864,7 +865,7 @@ class WaveClientTest extends Specification {
         then:
         1 * wave.projectResources(BIN_DIR) >> PROJECT_RES
         and:
-        1 * wave.resolveContainerConfig(ARCH) >> CONTAINER_CONFIG
+        1 * wave.resolveContainerConfig(ARCH, false) >> CONTAINER_CONFIG
         and:
         assets.moduleResources == MODULE_RES
         assets.projectResources ==  PROJECT_RES
@@ -1152,6 +1153,28 @@ class WaveClientTest extends Specification {
         and:
         'linux/amd64'       | true  | 'https://fusionfs.seqera.io/releases/v2.6-snap_amd64.json'
         'linux/arm64'       | true  | 'https://fusionfs.seqera.io/releases/v2.6-snap_arm64.json'
+    }
+
+    @Unroll
+    def 'should resolve snapshots from the Seqera executor hint' () {
+        given:
+        def sess = Mock(Session) {getConfig() >> [process:[executor:EXECUTOR], fusion:[enabled:true, snapshots:SNAP]] }
+        and:
+        def task = Mock(TaskRun) { getConfig() >> Mock(TaskConfig) { getHints() >> HINTS } }
+        and:
+        def wave = Spy(new WaveClient(sess))
+
+        expect:
+        wave.snapshotsEnabled(task) == EXPECTED
+
+        where:
+        EXECUTOR    | SNAP  | HINTS                                                  | EXPECTED
+        'seqera'    | false | [:]                                                    | false
+        'seqera'    | true  | [:]                                                    | true
+        'seqera'    | false | ['seqera/machineRequirement.snapshotEnabled': true]    | true
+        'seqera'    | true  | ['seqera/machineRequirement.snapshotEnabled': 'false'] | false
+        'seqera'    | false | ['machineRequirement.snapshotEnabled': true]           | true
+        'awsbatch'  | false | ['seqera/machineRequirement.snapshotEnabled': true]    | false
     }
 
     @Unroll
