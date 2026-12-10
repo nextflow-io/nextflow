@@ -123,7 +123,7 @@ A CLI release records no repository, revision or commit. The client installs the
 
 ### Run and pull from bundle
 
-`nextflow run`, `pull` and `clone` cache a pipeline from Git. Until the run cache for bundles is decided, they refuse a bundle release that has no Git commit, with a clear error that points to `module install`. A release with both a bundle and a Git commit still runs from Git. The options are:
+`nextflow run`, `pull` and `clone` cache a pipeline from Git, but a bundle release may have no Git commit. `clone` refuses such a release. How `run` and `pull` cache it is open. The options are:
 
 - **A local Git repository built from the bundle**, cloned by the run cache.
   - Good: offline runs, `list`, `drop` and `info` work as for Git. Each version is a tag.

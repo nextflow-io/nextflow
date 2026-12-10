@@ -173,7 +173,7 @@ Before this change, a `scope/name` include in any script not under `modules/` re
 - **Base directory**: the nearest folder holding `.module-info`.
 - **Install source**: Git now; a registry bundle is future work.
 - **Run addressing**: an explicit registry address, with no fallback to Git.
-- **Run cache**: the registry name. `AssetManager` keeps two names: the local name (cache folder, `nextflow list`, `workflow.projectName`) and the remote Git project (`workflow.repository`). A clone of a different repository under the registry name is an error.
+- **Run cache**: open, see [Run and pull from bundle](20261105-pipeline-registry-publish.md#run-and-pull-from-bundle).
 
 ## Rationale & discussion
 
@@ -189,7 +189,7 @@ Modules that a pipeline commits without `.module-info` (nf-core `modules.json` s
 
 ### Running a registry pipeline
 
-`run`, `pull` and `clone` resolve a registry address to the release's repository and pinned commit. `pull` supports it so that a node with network can prepare offline runs; `clone` keeps `.git` at the pinned commit, with the full history unless `-deep` is given, as for a Git project.
+`run`, `pull` and `clone` resolve a registry address to a release, and a Git release to its repository and pinned commit. `pull` supports it so that a node with network can prepare offline runs; `clone` keeps `.git` at the pinned commit, with the full history unless `-deep` is given, as for a Git project.
 
 - **Registry URL**: a configured `registry.url` without `/api`, followed by `/pipelines/<scope>/<name>`. The default public registry is always recognized, because the user typed its address.
 - **`-hub` / `NXF_HUB`**: a Git provider name is checked first, so existing setups behave the same, then a registry host.
@@ -198,7 +198,7 @@ Modules that a pipeline commits without `.module-info` (nf-core `modules.json` s
 - **No fallback**: with a registry address, every registry failure stops the run. The syntax is new, so no existing run depends on a fallback.
 - **Registry config**: read from the user config, the launch directory config and `-c` files, never from the pipeline config, which is not downloaded yet. It is read only for a possible registry address, because a launch config may be readable only once (Seqera Platform).
 
-**Offline and cache-only commands.** With `-offline`, the registry is not called: the run uses the copy cached under the registry name, and `-r` is a Git revision (a commit, or a tag equal to the version). This works for nf-core, whose versions are their Git tags. `info`, `view` and `drop` only read the cache, so they never call the registry and their `-r` is always a Git revision. A local version-to-commit map was not added.
+**Offline and cache-only commands.** With `-offline`, the registry is not called: the run uses the cached copy, and `-r` is a registry version. `info`, `view` and `drop` only read the cache, so they never call the registry. How the copy is cached is open, see [Run and pull from bundle](20261105-pipeline-registry-publish.md#run-and-pull-from-bundle).
 
 ## Future work
 
