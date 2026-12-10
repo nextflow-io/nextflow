@@ -54,13 +54,13 @@ class CmdView extends CmdBase {
     @Override
     void run() {
         Plugins.init()
-        try (final manager = new AssetManager(args[0], revision)) {
+        // a registry pipeline is cached under its registry name; `-r` is a Git revision
+        final name = RegistrySupport.registryAddress(args[0], null) { RegistrySupport.registryConfig(this) }?.name
+        try (final manager = new AssetManager(name ?: args[0], revision, null, null, name)) {
+            if( !manager.isLocal() && name && !revision )
+                throw RegistrySupport.missingRevision(name, manager)
             if( !manager.isLocal() )
                 throw new AbortOperationException("Unknown project `${manager.getProjectWithRevision()}`")
-            if( revision && manager.isUsingLegacyStrategy()){
-                log.warn("The local asset ${args[0]} does not support multi-revision - 'revision' option is ignored\n" +
-                    "Consider updating the asset using 'nextflow pull ${args[0]} -r $revision -migrate'")
-            }
             if( all ) {
                 if( !quiet )
                     println "== content of path: ${manager.localPath}"
