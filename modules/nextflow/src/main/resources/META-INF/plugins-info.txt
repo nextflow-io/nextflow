@@ -1,6 +1,6 @@
 nf-agent-pi@0.6.0
 nf-agent@0.2.0
-nf-amazon@3.12.1
+nf-amazon@3.12.2
 nf-azure@1.24.5
 nf-cloudcache@0.6.2
 nf-codecommit@0.6.1

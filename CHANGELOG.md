@@ -1,5 +1,16 @@
 # Nextflow change-log
 
+## [Version 26.10.8](https://github.com/nextflow-io/nextflow/releases/tag/v26.10.8) - 10 Dec 2026
+
+- Apply the POSIX dot rule to each glob pattern component (#7481) [14b60c130]
+- Bump nf-amazon@3.12.2 [77c413b01]
+- Finalize task when checking its status fails (#7896) [ed3106163]
+- Fix hang when task submission fails with ignore error strategy (#7894) [284dcfc90]
+- Fix run hang when staging a remote file stalls (#8165) [84ace04e3]
+- Prepare job array child launchers in parallel (#7889) [37d6cf422]
+- Preserve nullable marker on Record type in formatter (#8183) [116065b69]
+- Use adaptive retry strategy for the S3 client (#8162) [91e93f51e]
+
 ## [Version 26.10.7](https://github.com/nextflow-io/nextflow/releases/tag/v26.10.7) - 20 Nov 2026
 
 - Add `cuda` option to the accelerator directive (#8032) [cfcbe7326]
