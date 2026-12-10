@@ -1,5 +1,8 @@
 nf-amazon changelog
 ===================
+3.12.2 - 10 Dec 2026
+- Use adaptive retry strategy for the S3 client (#8162) [91e93f51e]
+
 3.12.1 - 15 Oct 2026
 - Skip Fusion .fusion dirs when publishing directories (#7811) [d69ed57a8]
 
