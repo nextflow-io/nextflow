@@ -21,6 +21,7 @@ import java.nio.file.Path
 
 import com.github.tomakehurst.wiremock.junit.WireMockRule
 import org.junit.Rule
+import nextflow.SysEnv
 import spock.lang.IgnoreIf
 import spock.lang.Specification
 import spock.lang.Unroll
@@ -210,6 +211,38 @@ class XFileSystemProviderTest extends Specification {
         308       | "/index2.html"      | 10
         //infinite redirect to himself
         308       | "/index.html"       | -1
+    }
+
+    def 'should retry and then fail when the server does not respond' () {
+        given:
+        def accepted = new java.util.concurrent.atomic.AtomicInteger()
+        def server = new ServerSocket(0, 0, InetAddress.getLoopbackAddress())
+        Thread.startDaemon {
+            // accept the connections and never send a response
+            def sockets = []
+            while( !server.isClosed() ) {
+                try { sockets << server.accept(); accepted.incrementAndGet() }
+                catch( IOException e ) { break }
+            }
+        }
+        and:
+        SysEnv.push([NXF_HTTPFS_READ_TIMEOUT: '200', NXF_HTTPFS_MAX_ATTEMPTS: '2', NXF_HTTPFS_DELAY: '10'])
+        def saved = XFileSystemConfig.instance
+        XFileSystemConfig.instance = new XFileSystemConfig()
+        def fsp = new HttpFileSystemProvider()
+        def path = fsp.getPath(new URI('http', null, server.inetAddress.hostAddress, server.localPort, '/data.txt', null, null))
+
+        when:
+        Files.size(path)
+        then:
+        thrown(SocketTimeoutException)
+        and:
+        accepted.get() == 3
+
+        cleanup:
+        server.close()
+        XFileSystemConfig.instance = saved
+        SysEnv.pop()
     }
 
     def 'should normalize location' () {
