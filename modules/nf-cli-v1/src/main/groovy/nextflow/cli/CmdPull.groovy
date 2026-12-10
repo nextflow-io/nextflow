@@ -22,6 +22,7 @@ import groovy.util.logging.Slf4j
 import io.seqera.npr.client.RegistryClient
 import nextflow.exception.AbortOperationException
 import nextflow.plugin.Plugins
+import nextflow.module.RegistryPipelineRepository
 import nextflow.scm.AssetManager
 import nextflow.scm.HubOptions
 import nextflow.util.TestOnly
@@ -94,26 +95,17 @@ class CmdPull extends CmdBase implements HubAware {
 
     private void pullProject(String project, String revision) {
         final address = RegistrySupport.registryAddress(project, hubProvider) { RegistrySupport.registryConfig(this) }
-        if( address )
-            pullRegistryRelease(address, revision)
-        else
+        if( !address ) {
             pullProjectRevision(project, revision)
-    }
-
-    /** Download a registry release at its pinned commit, cached under its registry name as `run` does */
-    private void pullRegistryRelease(RegistrySupport.RegistryAddress address, String revision) {
-        final release = RegistrySupport.resolveRelease(address, revision, registryClient)
-        final rev = release.commitId ?: release.revision
-        try (final manager = new AssetManager(release.repositoryUrl, rev, null, new HubOptions(null, hubUser), release.name)) {
-            log.info "Checking ${release.name}@${release.version} ..."
-            final result = manager.download(rev)
-            manager.updateModules()
-            log.info "${result ? ' ' + result : ' done'} - revision: ${manager.getScriptFile(release.workflowPath).revisionInfo}"
+            return
         }
+        RegistrySupport.resolveRelease(address, revision, registryClient)
+        // same revision as `run`: a version tag, or the branch of the latest version
+        pullProjectRevision(address.name, revision ?: RegistryPipelineRepository.BRANCH, RegistrySupport.hubOptions(address))
     }
 
-    private pullProjectRevision(String project, String revision) {
-        try (final manager = new AssetManager(project, toHubOptions())) {
+    private pullProjectRevision(String project, String revision, HubOptions hubOpts = toHubOptions()) {
+        try (final manager = new AssetManager(project, hubOpts)) {
             if( revision )
                 manager.setRevision(revision)
 

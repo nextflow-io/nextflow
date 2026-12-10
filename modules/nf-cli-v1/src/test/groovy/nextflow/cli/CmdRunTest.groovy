@@ -19,19 +19,27 @@ package nextflow.cli
 
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardCopyOption
 
 import io.seqera.npr.api.schema.v1.Pipeline
 import io.seqera.npr.api.schema.v1.PipelineArtifact
 import io.seqera.npr.api.schema.v1.PipelineRelease
+import io.seqera.npr.api.schema.v1.PipelineReleaseStatus
+import io.seqera.npr.api.schema.v1.PipelineReleaseSummary
+import io.seqera.npr.api.schema.v1.ListPipelineReleasesResponse
 import io.seqera.npr.client.RegistryClient
 import io.seqera.npr.client.RegistryException
 import nextflow.NextflowMeta
 import nextflow.SysEnv
 import nextflow.config.ConfigMap
 import nextflow.exception.AbortOperationException
+import nextflow.module.PipelineBundle
+import nextflow.plugin.Plugins
 import nextflow.scm.AssetManager
+import nextflow.scm.RegistryRepositoryProvider
 import nextflow.util.VersionNumber
 import org.eclipse.jgit.api.Git
+import org.eclipse.jgit.lib.Repository
 import org.junit.Rule
 import spock.lang.Specification
 import spock.lang.Unroll
@@ -506,6 +514,8 @@ class CmdRunTest extends Specification {
         def client = Mock(RegistryClient)
         def release = new PipelineRelease().version('1.0.0').gitRevision('1.0.0').commitId(v1)
         client.getPipeline('acme/hello') >> new Pipeline().repositoryUrl("file:${bareDir}".toString()).latest(release)
+        client.getPipelineRelease('acme/hello', '1.0.0') >> release
+        client.listPipelineReleases('acme/hello') >> new ListPipelineReleasesResponse().releases([new PipelineReleaseSummary().version('1.0.0').status(PipelineReleaseStatus.PUBLISHED)])
 
         when:
         def cmd = runCmd(registryClient: client, hubProvider: 'registry.nextflow.io')
@@ -525,21 +535,97 @@ class CmdRunTest extends Specification {
         scriptFile.main.text.contains("println 'v1'")
 
         when: 'it runs offline with a registry version that is not a Git tag'
-        runCmd(hubProvider: 'registry.nextflow.io', offline: true, revision: '1.0.0').getScriptFile0('acme/hello')
+        scriptFile = runCmd(hubProvider: 'registry.nextflow.io', offline: true, revision: '1.0.0').getScriptFile0('acme/hello')
 
-        then:
-        def e = thrown(AbortOperationException)
-        e.message.contains('Revision `1.0.0` of `acme/hello` is not in the local cache')
+        then: 'the version is a tag of the registry repository'
+        scriptFile.revisionInfo.commitId == v1
 
-        when: 'it runs offline without a revision, and the default branch is not downloaded'
-        runCmd(hubProvider: 'registry.nextflow.io', offline: true).getScriptFile0('acme/hello')
+        when: 'it runs offline without a revision'
+        scriptFile = runCmd(hubProvider: 'registry.nextflow.io', offline: true).getScriptFile0('acme/hello')
 
-        then:
-        e = thrown(AbortOperationException)
-        e.message == 'No default revision of `acme/hello` is downloaded -- use `-r` to give a downloaded revision'
+        then: 'it runs the latest version it ran before'
+        scriptFile.revisionInfo.commitId == v1
     }
 
-    def 'should fail clearly offline for an uncached registry pipeline' () {
+    def 'should get a new registry version with pull -all and run it offline' () {
+        given: 'a Git repository with release 1.0.0'
+        def folder = tempDir.getRoot()
+        AssetManager.root = folder.resolve('assets').toFile()
+        def source = Files.createDirectories(folder.resolve('src'))
+        def git = Git.init().setDirectory(source.toFile()).call()
+        source.resolve('main.nf').text = "println '1.0.0'"
+        git.add().addFilepattern('.').call()
+        def c1 = git.commit().setSign(false).setMessage('1.0.0').call().name()
+        def releases = [new PipelineRelease().version('1.0.0').gitRevision('v1.0.0').commitId(c1)]
+        def client = Mock(RegistryClient)
+        client.getPipeline('acme/next') >> { new Pipeline().repositoryUrl("file:${source}".toString()).latest(releases.last()) }
+        client.getPipelineRelease('acme/next', _) >> { args -> releases.find { it.version == args[1] } }
+        client.listPipelineReleases('acme/next') >> { new ListPipelineReleasesResponse().releases(releases.collect { new PipelineReleaseSummary().version(it.version).status(PipelineReleaseStatus.PUBLISHED) }) }
+
+        when: 'the latest version runs'
+        def main = runCmd(registryClient: client, hubProvider: 'registry.nextflow.io').getScriptFile0('acme/next').main.text
+
+        then:
+        main == "println '1.0.0'"
+
+        when: 'release 2.0.0 is published, and `pull -all` runs in a new process'
+        source.resolve('main.nf').text = "println '2.0.0'"
+        git.add().addFilepattern('.').call()
+        releases << new PipelineRelease().version('2.0.0').gitRevision('v2.0.0').commitId(git.commit().setSign(false).setMessage('2.0.0').call().name())
+        git.close()
+        RegistryRepositoryProvider.forget()
+        RegistryRepositoryProvider.register('registry.nextflow.io', client)
+        def pull = new CmdPull(all: true)
+        pull.launcher = Mock(Launcher) { getOptions() >> null }
+        pull.run()
+
+        then: 'an offline run without a version gets it'
+        runCmd(hubProvider: 'registry.nextflow.io', offline: true).getScriptFile0('acme/next').main.text == "println '2.0.0'"
+
+        cleanup:
+        RegistryRepositoryProvider.forget()
+        // `pull` starts the plugin system, which other specs start again
+        Plugins.stop()
+    }
+
+    def 'should fetch an older registry version only when requested' () {
+        given: 'a Git repository with releases 1.0.0 and 2.0.0'
+        def folder = tempDir.getRoot()
+        AssetManager.root = folder.resolve('assets').toFile()
+        def source = Files.createDirectories(folder.resolve('src'))
+        def git = Git.init().setDirectory(source.toFile()).call()
+        def releases = ['1.0.0', '2.0.0'].collect { v ->
+            source.resolve('main.nf').text = "println '${v}'"
+            git.add().addFilepattern('.').call()
+            new PipelineRelease().version(v).gitRevision("v${v}").commitId(git.commit().setSign(false).setMessage(v).call().name())
+        }
+        git.close()
+        def client = Mock(RegistryClient)
+        client.getPipeline('acme/next') >> new Pipeline().repositoryUrl("file:${source}".toString()).latest(releases.last())
+        client.getPipelineRelease('acme/next', _) >> { args -> releases.find { it.version == args[1] } }
+        client.listPipelineReleases('acme/next') >> new ListPipelineReleasesResponse().releases(releases.collect { new PipelineReleaseSummary().version(it.version).status(PipelineReleaseStatus.PUBLISHED) })
+        def tags = { Git.open(RegistryRepositoryProvider.repository('acme/next').toFile()).withCloseable { it.tagList().call()*.name.collect { Repository.shortenRefName(it) } } }
+
+        when: 'the latest version runs'
+        def main = runCmd(registryClient: client, hubProvider: 'registry.nextflow.io').getScriptFile0('acme/next').main.text
+
+        then: 'only the latest version is fetched'
+        main == "println '2.0.0'"
+        tags() == ['2.0.0']
+
+        when: 'the older version runs in a new process'
+        RegistryRepositoryProvider.forget()
+        main = runCmd(registryClient: client, hubProvider: 'registry.nextflow.io', revision: '1.0.0').getScriptFile0('acme/next').main.text
+
+        then: 'the older version is added next to the latest'
+        main == "println '1.0.0'"
+        tags() == ['1.0.0', '2.0.0']
+
+        cleanup:
+        RegistryRepositoryProvider.forget()
+    }
+
+    def 'should fail offline for an uncached registry pipeline' () {
         given:
         AssetManager.root = tempDir.getRoot().resolve('assets').toFile()
 
@@ -548,7 +634,7 @@ class CmdRunTest extends Specification {
 
         then:
         def e = thrown(AbortOperationException)
-        e.message == 'Pipeline `acme/hello` is not downloaded -- use `nextflow pull` to download it'
+        e.message == 'Unknown project `acme/hello:latest` -- NOTE: automatic download from remote repositories is disabled'
     }
 
     def 'should look up the registry only for a registry address' () {
@@ -583,28 +669,37 @@ class CmdRunTest extends Specification {
         e.message.contains('not found in the registry')
     }
 
-    def 'should refuse to run a bundle release' () {
+    def 'should run a bundle release, offline too' () {
         given:
+        def folder = tempDir.getRoot()
+        AssetManager.root = folder.resolve('assets').toFile()
+        def src = folder.resolve('src')
+        Files.createDirectories(src)
+        src.resolve('main.nf').text = "println 'bundle'"
+        src.resolve('bin').toFile().mkdirs()
+        src.resolve('bin/run.sh').text = 'echo'
+        src.resolve('bin/run.sh').toFile().setExecutable(true)
+        def bundle = folder.resolve('p.tar.gz')
+        def checksum = PipelineBundle.create(src, bundle)
         def client = Mock(RegistryClient)
-        def release = new PipelineRelease().version('1.0.0').artifact(new PipelineArtifact().checksum('sha256:abc'))
+        def release = new PipelineRelease().version('1.0.0').artifact(new PipelineArtifact().checksum(checksum))
         client.getPipeline('acme/hello') >> new Pipeline().latest(release)
+        client.getPipelineRelease('acme/hello', '1.0.0') >> release
+        client.listPipelineReleases('acme/hello') >> new ListPipelineReleasesResponse().releases([new PipelineReleaseSummary().version('1.0.0').status(PipelineReleaseStatus.PUBLISHED)])
+        client.downloadPipelineRelease('acme/hello', '1.0.0', _ as Path) >> { args -> Files.copy(bundle, args[2] as Path, StandardCopyOption.REPLACE_EXISTING); null }
 
         when:
-        runCmd(registryClient: client, hubProvider: 'registry.nextflow.io').registryLookup('acme/hello')
+        def scriptFile = runCmd(registryClient: client, hubProvider: 'registry.nextflow.io').getScriptFile0('acme/hello')
 
         then:
-        def e = thrown(AbortOperationException)
-        e.message == 'Pipeline acme/hello@1.0.0 is a registry bundle, and `run`, `pull` and `clone` don\'t support bundles yet -- install it with `nextflow module install acme/hello`'
-    }
+        scriptFile.main.text == "println 'bundle'"
+        Files.isExecutable(scriptFile.main.parent.resolve('bin/run.sh'))
 
-    def 'should run a release with a bundle and a Git commit from Git' () {
-        given:
-        def client = Mock(RegistryClient)
-        def release = new PipelineRelease().version('1.0.0').commitId('abc').artifact(new PipelineArtifact().checksum('sha256:abc'))
-        client.getPipeline('acme/hello') >> new Pipeline().repositoryUrl('https://github.com/acme/hello').latest(release)
+        when:
+        def offline = runCmd(hubProvider: 'registry.nextflow.io', offline: true, revision: '1.0.0').getScriptFile0('acme/hello')
 
-        expect:
-        runCmd(registryClient: client, hubProvider: 'registry.nextflow.io').registryLookup('acme/hello')
+        then: 'the same bundle gives the same commit'
+        offline.revisionInfo.commitId == scriptFile.revisionInfo.commitId
     }
 
     /** A run command with a launcher, so that it can read the registry config */
