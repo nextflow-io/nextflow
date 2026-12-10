@@ -22,7 +22,7 @@ On Azure, set `azure.storage.nodeIdentity = 'auto'` to let Fusion authenticate t
 :::warning{title="Experimental: may change in a future release."}
 :::
 
-Set `seqera.executor.fusionMode = 'native'` to have the compute hosts provide the Fusion client instead. In this mode Wave is optional. When Wave is enabled, it works as usual, including the Fusion layer, which the compute hosts override with their own Fusion client. When Wave is disabled, tasks run with their container image as-is, and the project `bin` directory is not made available to them.
+Set `seqera.executor.fusionMode = 'native'` to have the compute hosts provide the Fusion client instead. In this mode Wave is optional. When Wave is enabled, it works as usual, except that it does not add the Fusion layer to the task containers. When Wave is disabled, tasks run with their container image as-is, and the project `bin` directory is not made available to them.
 
 Use the following process directives to control resource requests and other job characteristics:
 
