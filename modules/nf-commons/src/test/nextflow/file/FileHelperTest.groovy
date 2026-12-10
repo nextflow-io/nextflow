@@ -624,6 +624,222 @@ class FileHelperTest extends Specification {
         folder.deleteDir()
     }
 
+    def 'should not visit files inside a hidden directory' () {
+        given:
+        def folder = Files.createTempDirectory('test')
+        and:
+        folder.resolve('sub/outs').mkdirs()
+        folder.resolve('sub/outs/keep.txt').text = 'keep me'
+        and:
+        // a file whose own name is *not* dot-prefixed, but that lives inside a hidden directory
+        // e.g. the metadata files created by Fusion under `<workDir>/.fusion/v1/...`
+        folder.resolve('.fusion/v1/sub/outs').mkdirs()
+        folder.resolve('.fusion/v1/sub/outs/md.json').text = 'fusion internal'
+
+        when: 'hidden files are excluded by default'
+        def result = []
+        FileHelper.visitFiles(folder, '**/outs/**', type: 'file', relative: true) { result << it.toString() }
+        then:
+        result.sort() == ['sub/outs/keep.txt']
+
+        when: 'hidden files are explicitly requested'
+        result = []
+        FileHelper.visitFiles(folder, '**/outs/**', type: 'file', relative: true, hidden: true) { result << it.toString() }
+        then:
+        result.sort() == ['.fusion/v1/sub/outs/md.json', 'sub/outs/keep.txt']
+
+        cleanup:
+        folder?.deleteDir()
+    }
+
+    def 'should visit files inside a hidden directory named by the pattern' () {
+        given:
+        def folder = Files.createTempDirectory('test')
+        and:
+        folder.resolve('.fusion/v1/.nested').mkdirs()
+        folder.resolve('.fusion/v1/md.json').text = 'fusion internal'
+        // these are hidden in a position the pattern does not authorise
+        folder.resolve('.fusion/v1/.nested/deep.json').text = 'nested hidden dir'
+        folder.resolve('.fusion/.dotfile').text = 'nested hidden file'
+        and:
+        folder.resolve('sub/.hidden').mkdirs()
+        folder.resolve('sub/.hidden/data.txt').text = 'data'
+
+        when: 'the hidden component is the first one'
+        def result = []
+        FileHelper.visitFiles(folder, '.fusion/**', type: 'file', relative: true) { result << it.toString() }
+        then:
+        // note: a pattern naming a hidden component includes any hidden path, unlike bash
+        // that would only return `.fusion/v1/md.json`
+        result.sort() == ['.fusion/.dotfile', '.fusion/v1/.nested/deep.json', '.fusion/v1/md.json']
+
+        when: 'the hidden component is *not* the first one'
+        result = []
+        FileHelper.visitFiles(folder, 'sub/.hidden/*', type: 'file', relative: true) { result << it.toString() }
+        then:
+        result.sort() == ['sub/.hidden/data.txt']
+
+        cleanup:
+        folder?.deleteDir()
+    }
+
+    def 'should not visit a hidden file in a visible directory' () {
+        given:
+        def folder = Files.createTempDirectory('test')
+        and:
+        folder.resolve('sub').mkdirs()
+        folder.resolve('sub/file.txt').text = 'visible'
+        folder.resolve('sub/.secret.txt').text = 'hidden'
+
+        when:
+        def result = []
+        FileHelper.visitFiles(folder, '**', type: 'file', relative: true) { result << it.toString() }
+        then:
+        result.sort() == ['sub/file.txt']
+
+        when:
+        result = []
+        FileHelper.visitFiles(folder, '**', type: 'file', relative: true, hidden: true) { result << it.toString() }
+        then:
+        result.sort() == ['sub/.secret.txt', 'sub/file.txt']
+
+        cleanup:
+        folder?.deleteDir()
+    }
+
+    def 'should visit files when the start folder is itself hidden' () {
+        given:
+        // mimic a task work directory nested under a dot-directory e.g. /scratch/.tmp/ab/cdef
+        def root = Files.createTempDirectory('test')
+        def folder = root.resolve('.tmp/ab/cdef')
+        folder.mkdirs()
+        and:
+        folder.resolve('outs').mkdirs()
+        folder.resolve('outs/keep.txt').text = 'keep me'
+        folder.resolve('.fusion/v1/outs').mkdirs()
+        folder.resolve('.fusion/v1/outs/md.json').text = 'fusion internal'
+
+        when:
+        def result = []
+        FileHelper.visitFiles(folder, 'outs/**', type: 'file', relative: true) { result << it.toString() }
+        then:
+        result.sort() == ['outs/keep.txt']
+
+        cleanup:
+        root?.deleteDir()
+    }
+
+    def 'should keep the legacy behaviour when using regex syntax' () {
+        given:
+        def folder = Files.createTempDirectory('test')
+        and:
+        folder.resolve('rx/.hid').mkdirs()
+        folder.resolve('rx/.hid/keep.json').text = 'keep me'
+
+        when: 'a regex pattern is used, hidden directories are not pruned'
+        def result = []
+        FileHelper.visitFiles(folder, /rx\/\.hid\/keep\.json/, syntax: 'regex', type: 'file', relative: true) { result << it.toString() }
+        then:
+        result == ['rx/.hid/keep.json']
+
+        cleanup:
+        folder?.deleteDir()
+    }
+
+    @Unroll
+    def 'should check hidden component for #PATTERN' () {
+        expect:
+        FileHelper.hasHiddenComponent(PATTERN) == EXPECTED
+
+        where:
+        PATTERN             | EXPECTED
+        null                | false
+        ''                  | false
+        '*'                 | false
+        '**'                | false
+        'foo/**'            | false
+        'foo.txt'           | false
+        '*.txt'             | false
+        '.'                 | false
+        '..'                | false
+        '../foo'            | false
+        './foo'             | false
+        'foo/./bar'         | false
+        'foo/../bar'        | false
+        '.git'              | true
+        '..foo'             | true
+        '.git/config'       | true
+        './.git/config'     | true
+        '*/.git/config'     | true
+        '**/.*/outs/*'      | true
+        '\\.git/config'     | true
+        '{.foo,bar}/*'      | true
+        '*/{bar,.foo}/*'    | true
+    }
+
+    @Unroll
+    def 'should apply the dot rule as bash does for #PATTERN' () {
+        given:
+        // expected values verified against bash 5.3, zsh 5.9 and CPython glob
+        def folder = Files.createTempDirectory('test')
+        folder.resolve('.foo').mkdirs()
+        folder.resolve('pub').mkdirs()
+        folder.resolve('.foo/bar.txt').text = 'hidden dir'
+        folder.resolve('.secret.txt').text = 'hidden file'
+        folder.resolve('pub/bar.txt').text = 'visible dir'
+        folder.resolve('visible.txt').text = 'visible file'
+
+        when:
+        def result = []
+        FileHelper.visitFiles(folder, PATTERN, type: 'file', relative: true) { result << it.toString() }
+        then:
+        result.sort() == EXPECTED
+
+        cleanup:
+        folder?.deleteDir()
+
+        where:
+        PATTERN      | EXPECTED
+        '*.txt'      | ['visible.txt']
+        '*/bar.txt'  | ['pub/bar.txt']
+        '.*/bar.txt' | ['.foo/bar.txt']
+    }
+
+    @Unroll
+    def 'should authorise a hidden directory named by the pattern for #PATTERN' () {
+        given:
+        // expected values verified against bash 5.3 and zsh 5.9
+        // note: the hidden dirs are nested below `sub` because the Java glob `**` does not
+        // match zero directories, unlike the bash and zsh one
+        def folder = Files.createTempDirectory('test')
+        folder.resolve('sub/.hiddenmid/outs').mkdirs()
+        folder.resolve('sub/.other/outs').mkdirs()
+        folder.resolve('sub/vis/outs').mkdirs()
+        folder.resolve('sub/.hiddenmid/outs/b.txt').text = 'b'
+        folder.resolve('sub/.other/outs/d.txt').text = 'd'
+        folder.resolve('sub/vis/outs/c.txt').text = 'c'
+
+        when:
+        def result = []
+        FileHelper.visitFiles(folder, PATTERN, type: 'file', relative: true) { result << it.toString() }
+        then:
+        result.sort() == EXPECTED
+
+        cleanup:
+        folder?.deleteDir()
+
+        where:
+        PATTERN                 | EXPECTED
+        // a literal dotted component authorises only that name
+        '**/.hiddenmid/outs/*'  | ['sub/.hiddenmid/outs/b.txt']
+        // a dotted glob component authorises any hidden name
+        '**/.*/outs/*'          | ['sub/.hiddenmid/outs/b.txt', 'sub/.other/outs/d.txt']
+        // a dotted brace alternative names the hidden dir as well
+        '**/{.hiddenmid,vis}/outs/*' | ['sub/.hiddenmid/outs/b.txt', 'sub/vis/outs/c.txt']
+        // no dotted component, all hidden dirs are pruned -- this is the issue #7480 case
+        '**/outs/**'            | ['sub/vis/outs/c.txt']
+    }
+
     def 'get max depth'() {
         expect:
         FileHelper.getMaxDepth(1,null) == 1

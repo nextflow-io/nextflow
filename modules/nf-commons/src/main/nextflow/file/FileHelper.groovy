@@ -909,10 +909,14 @@ class FileHelper {
         final type = options.type ?: 'any'
         final walkOptions = options.followLinks == false ? EnumSet.noneOf(FileVisitOption.class) : EnumSet.of(FileVisitOption.FOLLOW_LINKS)
         final int maxDepth = getMaxDepth(options.maxDepth, filePattern)
-        final includeHidden = options.hidden as Boolean ?: filePattern.startsWith('.')
+        final syntax = options.syntax ?: 'glob'
+        // a glob naming a hidden component (e.g. `.foo/*`, `*/.git/*`, `{.foo,bar}/*`) includes
+        // hidden paths, otherwise hidden directories are not traversed, coherently with the bash
+        // dot rule. A regex pattern keeps the legacy check, since there a dot is a meta-character
+        final isGlob = syntax == 'glob'
+        final includeHidden = options.hidden as Boolean ?: (isGlob ? hasHiddenComponent(filePattern) : filePattern.startsWith('.'))
         final includeDir = type in ['dir','any']
         final includeFile = type in ['file','any']
-        final syntax = options.syntax ?: 'glob'
         final relative = options.relative == true
 
         final matcher = getPathMatcherFor("$syntax:${filePattern}", folder.fileSystem)
@@ -925,6 +929,10 @@ class FileHelper {
                 final int depth = fullPath.nameCount - folder.nameCount
                 final path = relativize0(folder, fullPath)
                 log.trace "visitFiles > dir=$path; depth=$depth; includeDir=$includeDir; matches=${matcher.matches(path)}; isDir=${attrs.isDirectory()}"
+
+                // skip hidden directories, but not the start folder that can itself be hidden e.g. /scratch/.tmp/ab/cdef
+                if( depth>0 && isGlob && !includeHidden && isHidden(fullPath) )
+                    return FileVisitResult.SKIP_SUBTREE
 
                 if (depth>0 && includeDir && matcher.matches(path) && attrs.isDirectory() && (includeHidden || !isHidden(fullPath))) {
                     def result = relative ? path : fullPath
@@ -979,6 +987,21 @@ class FileHelper {
         // strip the ending slash
         def len = str.length()
         len>0 ? Paths.get(str.substring(0,str.length()-1)) : Paths.get('')
+    }
+
+    // a dot, optionally escaped, starting a pattern component or a brace alternative,
+    // excluding the `.` and `..` components
+    private static final Pattern HIDDEN_COMPONENT = ~/(?:^|[\/{,])\\?\.(?!\.?(?:\/|$))/
+
+    /**
+     * Check if a glob pattern explicitly names a hidden file or directory
+     *
+     * @param pattern A glob pattern e.g. {@code foo/.bar/*}
+     * @return {@code true} when any component of the pattern starts with a dot
+     */
+    @PackageScope
+    static boolean hasHiddenComponent(String pattern) {
+        return pattern && HIDDEN_COMPONENT.matcher(pattern).find()
     }
 
     private static boolean isHidden(Path path) {
