@@ -41,7 +41,7 @@ class PluginsFacadeTest extends Specification {
         def folder = Files.createTempDirectory('test')
         def plugins = new PluginsFacade(folder)
         plugins.env = [:]
-        plugins.indexUrl = "http://localhost:${port}/plugins.json"
+        plugins.indexUrl = "http://localhost:${port}/"
 
         when:
         plugins.init()

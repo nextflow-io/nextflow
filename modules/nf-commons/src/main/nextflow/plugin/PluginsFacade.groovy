@@ -22,7 +22,6 @@ import java.util.concurrent.ConcurrentHashMap
 
 import groovy.transform.CompileStatic
 import groovy.transform.Memoized
-import groovy.transform.PackageScope
 import groovy.util.logging.Slf4j
 import nextflow.Const
 import nextflow.SysEnv
@@ -44,9 +43,6 @@ import org.pf4j.PluginWrapper
 @Slf4j
 @CompileStatic
 class PluginsFacade implements PluginStateListener {
-
-    @PackageScope
-    final static String LEGACY_PLUGINS_REPO = 'https://raw.githubusercontent.com/nextflow-io/plugins/main/plugins.json'
 
     final static String NEXTFLOW_PLUGINS_REPO = 'https://registry.nextflow.io/api'
 
@@ -82,7 +78,7 @@ class PluginsFacade implements PluginStateListener {
     }
 
     PluginsFacade(Path root, String mode=PROD_MODE, boolean offline=false,
-                  String indexUrl=LEGACY_PLUGINS_REPO) {
+                  String indexUrl=NEXTFLOW_PLUGINS_REPO) {
         this.mode = mode
         this.root = root
         this.offline = offline
@@ -122,9 +118,6 @@ class PluginsFacade implements PluginStateListener {
         }
         if( !url.startsWith('https://') && !url.startsWith('http://') ) {
             throw new IllegalArgumentException("Plugins registry URL must start with 'http://' or 'https://': $url")
-        }
-        if( url == LEGACY_PLUGINS_REPO ) {
-            return true
         }
         final hostname = URI.create(url).authority
         return hostname.endsWith('.nextflow.io')

@@ -560,27 +560,6 @@ Whether to use the default plugins when no plugins are specified in the Nextflow
 
 Comma-separated list of development plugin root directories.
 
-##### `NXF_PLUGINS_TEST_REPOSITORY`
-
-
-<AddedInVersion version="23.04" />
-
-Comma-separated list of URIs for additional plugin registries or meta files, which will be used in addition to the default registry.
-
-The URI should refer to a plugin repository JSON file or a specific plugin JSON meta file. In the latter case, it should match the pattern `https://host.name/some/path/<PLUGIN_NAME>-X.Y.Z-meta.json`. For example:
-
-```bash
-# custom plugin repository at https://github.com/my-org/plugins
-export NXF_PLUGINS_TEST_REPOSITORY="https://raw.githubusercontent.com/my-org/plugins/main/plugins.json"
-
-# custom plugin release
-export NXF_PLUGINS_TEST_REPOSITORY="https://github.com/nextflow-io/nf-hello/releases/download/0.3.0/nf-hello-0.3.0-meta.json"
-
-nextflow run main.nf -plugins nf-hello
-```
-
-This variable is useful for testing a plugin release before publishing it to the main registry.
-
 [cli-plugin]: ../reference/cli/plugin
 [config-scopes-page]: ../developer/config-scopes#config-scopes
 [gradle-plugin-create]: ../guides/gradle-plugin#creating-a-plugin

@@ -22,7 +22,6 @@ import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
-import java.util.regex.Pattern
 
 import com.github.zafarkhaja.semver.Version
 import dev.failsafe.Failsafe
@@ -34,7 +33,6 @@ import groovy.transform.CompileStatic
 import groovy.transform.PackageScope
 import groovy.util.logging.Slf4j
 import nextflow.BuildInfo
-import nextflow.SysEnv
 import nextflow.config.RegistryConfig
 import nextflow.extension.Bolts
 import nextflow.extension.FilesEx
@@ -46,7 +44,6 @@ import org.pf4j.PluginRuntimeException
 import org.pf4j.PluginState
 import org.pf4j.PluginWrapper
 import org.pf4j.RuntimeMode
-import org.pf4j.update.DefaultUpdateRepository
 import org.pf4j.update.PluginInfo
 import org.pf4j.update.UpdateManager
 import org.pf4j.update.UpdateRepository
@@ -62,8 +59,6 @@ import org.pf4j.util.FileUtils
 @Slf4j
 @CompileStatic
 class PluginUpdater extends UpdateManager {
-
-    static final public Pattern META_REGEX = ~/(.+)-(\d+\.\d+\.\d+\S*)-meta\.json/
 
     private CustomPluginManager pluginManager
 
@@ -90,7 +85,12 @@ class PluginUpdater extends UpdateManager {
     }
 
     PluginUpdater(CustomPluginManager pluginManager, Path pluginsRoot, URL repo, boolean offline) {
-        super(pluginManager, wrap(repo, pluginsRoot, offline))
+        this(pluginManager, wrap(repo, pluginsRoot, offline), pluginsRoot, offline)
+    }
+
+    @PackageScope
+    PluginUpdater(CustomPluginManager pluginManager, List<UpdateRepository> repos, Path pluginsRoot, boolean offline) {
+        super(pluginManager, repos)
         this.offline = offline
         this.pluginsStore = pluginsRoot
         this.pluginManager = pluginManager
@@ -166,19 +166,15 @@ class PluginUpdater extends UpdateManager {
             result.add(new LocalUpdateRepository('downloaded', local))
         }
         else {
-            def remoteRepo = remote.path.endsWith('.json')
-                ? new DefaultUpdateRepository('nextflow.io', remote)
-                : new HttpPluginRepository('registry', remote.toURI())
-
+            final remoteRepo = new HttpPluginRepository(DEFAULT_REGISTRY_ID, remote.toURI())
             log.debug "Using plugin repository: ${remoteRepo.getClass().getSimpleName()} [${remoteRepo.id}]; url=${remote}"
             result.add(remoteRepo)
-            result.addAll(customRepos())
         }
         return result
     }
 
-    /** Ids of the default registry repositories created by {@link #wrap} */
-    private static final List<String> DEFAULT_REGISTRY_REPO_IDS = ['registry', 'nextflow.io']
+    /** Id of the default registry repository created by {@link #wrap} */
+    private static final String DEFAULT_REGISTRY_ID = 'registry'
 
     /**
      * Apply the plugin registry endpoints declared in the {@code registry} config scope.
@@ -201,12 +197,12 @@ class PluginUpdater extends UpdateManager {
     void addRegistryRepos(RegistryConfig registryConfig) {
         if( offline || !registryConfig || registryReposApplied )
             return
-        registryReposApplied = true
         final urls = registryConfig.getAllUrls()
-        // the configured registries take over: drop the default registry repository(ies).
+        registryReposApplied = true
+        // the configured registries take over: drop the default registry repository.
         // Mutate the list directly rather than removeRepository(id): pf4j-update 2.3.0 logs a
         // misleading "Repository with id X not found" warning even on a successful removal.
-        this.@repositories.removeIf { it.id in DEFAULT_REGISTRY_REPO_IDS }
+        this.@repositories.removeIf { it.id == DEFAULT_REGISTRY_ID }
         final existingIds = this.@repositories*.id as Set
         int counter = 0
         for( String url : urls ) {
@@ -288,49 +284,6 @@ class PluginUpdater extends UpdateManager {
         for( PluginInfo.PluginRelease r : src.releases )
             if( knownVersions.add(r.version) )
                 target.releases.add(r)
-    }
-
-    static private List<DefaultUpdateRepository> customRepos() {
-        final repos = SysEnv.get('NXF_PLUGINS_TEST_REPOSITORY')
-        if( !repos )
-            return List.of()
-        // warn the user that a custom
-        final msg = """\
-                        =======================================================================
-                        =                                WARNING                                    =
-                        = You are running this script using a un-official plugin repository.        =
-                        =                                                                           =
-                        = ${repos}
-                        =                                                                           =
-                        = This is only meant to be used for plugin testing purposes.                =
-                        =============================================================================
-                        """.stripIndent(true)
-        log.warn(msg)
-        final result = new ArrayList<DefaultUpdateRepository>(10)
-        // the repos string can contain one or more plugin repository uri separated by comma
-        for( String it : repos.tokenize(',') )
-            result.add(customRepo(it))
-        return result
-    }
-
-    static private DefaultUpdateRepository customRepo(String uri) {
-        // Check if it's a plugin meta file. The name must match the pattern `<plugin id>-X.Y.Z-meta.json`
-        final matcher = META_REGEX.matcher(uri.tokenize('/')[-1])
-        if( matcher.matches() ) {
-            try {
-                final pluginId = matcher.group(1)
-                final temp = File.createTempFile('nxf-','json')
-                temp.deleteOnExit()
-                temp.text = /[{"id":"${pluginId}", "releases":[ ${new URL(uri).text} ]}]/
-                uri = 'file://' + temp.absolutePath
-            }
-            catch (FileNotFoundException e) {
-                throw new IllegalArgumentException("Provided repository URL does not exist or cannot be accessed: $uri")
-            }
-        }
-        // create the update repository instance
-        final fileName = uri.tokenize('/')[-1]
-        return new DefaultUpdateRepository('uri', new URL(uri), fileName)
     }
 
     /**

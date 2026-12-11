@@ -101,8 +101,8 @@ class FakeIndexHandler implements HttpHandler {
     void handle(HttpExchange request) throws IOException {
 
         def path = request.requestURI.toString()
-        if( path.endsWith('plugins.json') ) {
-            replyWithJson(request, getPlugins())
+        if( path.contains('/v1/plugins/dependencies') ) {
+            replyWithJson(request, "{\"plugins\": ${getPlugins()}}")
         }
         else if( path.endsWith(zip.name)) {
             replyWithZip(request, zip)
@@ -111,7 +111,7 @@ class FakeIndexHandler implements HttpHandler {
             replyWithZip(request, zip2)
         }
         else {
-            new IllegalArgumentException("Invalid request: $path")
+            throw new IllegalArgumentException("Invalid request: $path")
         }
     }
 

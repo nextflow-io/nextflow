@@ -33,6 +33,8 @@ import org.junit.Rule
 import org.pf4j.ExtensionPoint
 import org.pf4j.PluginRuntimeException
 import org.pf4j.PluginState
+import org.pf4j.update.DefaultUpdateRepository
+import org.pf4j.update.UpdateRepository
 import org.slf4j.LoggerFactory
 import spock.lang.IgnoreIf
 import spock.lang.Specification
@@ -346,14 +348,14 @@ class PluginNamespaceTest extends Specification {
         isFolder('myorg~nf-foo-2.0.0')
     }
 
-    def 'should find a moved plugin by namespaced ID in a legacy plugins.json' () {
-        given: 'a plugins.json index and a store link'
+    def 'should find a moved plugin by namespaced ID in a repository without canonical IDs' () {
+        given: 'a pf4j JSON index and a store link'
         def z = zip('nf-foo', '1.0.0')
         def index = repo.resolve('plugins.json')
         index.text = """[{"id":"nf-foo","releases":[{"version":"1.0.0","date":"Jun 25, 2020 9:58:35 PM","url":"file:$z"}]}]"""
         stored('nf-foo-0.9.0', 'nf-foo', '0.9.0')
         Files.createSymbolicLink(store.resolve('myorg~nf-foo-0.9.0'), Path.of('nf-foo-0.9.0'))
-        def updater = new PluginUpdater(new LocalPluginManager(store), store, index.toUri().toURL(), false)
+        def updater = new PluginUpdater(new LocalPluginManager(store), [new DefaultUpdateRepository('registry', index.toUri().toURL())] as List<UpdateRepository>, store, false)
 
         when:
         updater.prepareAndStart('nf-foo', '1.0.0')
