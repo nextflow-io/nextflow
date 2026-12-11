@@ -14,7 +14,7 @@ A task can fail for two different reasons:
 
 - **Domain errors** occur when the tool runs correctly but fails on the data. These are an expected outcome for some inputs, and retrying the task will not help.
 
-The `ignore` error strategy can keep the pipeline running in the presence of domain errors, but it discards the failed task entirely: there is no output for the failed sample, no error log, and no easy way to report which samples failed or why.
+The `ignore` error strategy can keep the pipeline running in the presence of domain errors, but it discards the failed task entirely: there is no output for the failed sample, no error log, and no easy way to report which samples failed or why. Failed tasks are also not recorded in the {ref}`data lineage <data-lineage-page>`, so there is no record of the failed sample in the lineage of the pipeline run.
 
 A better approach is to treat a domain error as a *successful task with a failed result*:
 
@@ -22,7 +22,11 @@ A better approach is to treat a domain error as a *successful task with a failed
 2. In the `output:` section, emit the tool log along with the usual outputs, and use a helper function to set a `failed` flag based on the log.
 3. In the workflow, use the `failed` flag to separate successful and failed results.
 
-Since the task exits successfully, it is cached like any other task -- a resumed run will not re-execute samples that are known to fail.
+Since the task exits successfully, it is treated like any other successful task:
+
+- It is cached, so a resumed run will not re-execute samples that are known to fail.
+
+- It is recorded in the {ref}`data lineage <data-lineage-page>`, along with its outputs, including the error log.
 
 ## Example: Preseq
 
@@ -43,14 +47,18 @@ process PRESEQ_LCEXTRAP {
     container 'quay.io/biocontainers/preseq:3.2.0--hdcf5f25_6'
 
     input:
-    record(id: String, single_end: Boolean, bam: Path)
+    record(
+        id: String,
+        single_end: Boolean,
+        bam: Path
+    )
 
     output:
     record(
         id: id,
         lc_extrap: file("${id}.lc_extrap.txt"),
         log: file("${id}.log"),
-        failed: isDomainError(file("${id}.log"))
+        failed: cannotExtrapolate(file("${id}.log")),
     )
 
     script:
@@ -66,7 +74,7 @@ process PRESEQ_LCEXTRAP {
     """
 }
 
-def isDomainError(log: Path) -> Boolean {
+def cannotExtrapolate(log: Path) -> Boolean {
     def text = log.text
     return text.contains('min required count') || text.contains('Saturation expected')
 }
@@ -89,7 +97,7 @@ workflow {
     samples = channel.of(
         record(id: 'good', single_end: true, bam: file('good.bam')),
         record(id: 'low_complexity', single_end: false, bam: file('low_complexity.bam')),
-        record(id: 'saturated', single_end: true, bam: file('saturated.bam'))
+        record(id: 'saturated', single_end: true, bam: file('saturated.bam')),
     )
 
     results = PRESEQ_LCEXTRAP(samples)
@@ -134,7 +142,10 @@ process STAR_ALIGN {
     container 'quay.io/biocontainers/star:2.7.11b--h5ca1c30_8'
 
     input:
-    record(id: String, reads: Path)
+    record(
+        id: String,
+        reads: Path
+    )
     index: Path
     gtf: Path
 
@@ -144,7 +155,7 @@ process STAR_ALIGN {
         bam: file("${id}.Aligned.out.bam"),
         log: file("${id}.Log.final.out"),
         percent_mapped: percentMapped(file("${id}.Log.final.out")),
-        failed: percentMapped(file("${id}.Log.final.out")) < params.min_mapped_reads
+        failed: percentMapped(file("${id}.Log.final.out")) < params.min_mapped_reads,
     )
 
     script:
@@ -169,7 +180,7 @@ The workflow separates the results in the same way as before:
 workflow {
     samples = channel.of(
         record(id: 'yeast', reads: file('yeast.fastq.gz')),
-        record(id: 'sarscov2', reads: file('sarscov2.fastq.gz'))
+        record(id: 'sarscov2', reads: file('sarscov2.fastq.gz')),
     )
 
     results = STAR_ALIGN(samples, file('star'), file('genes.gtf'))
@@ -211,14 +222,17 @@ process FASTAVALIDATOR {
     container 'quay.io/biocontainers/py_fasta_validator:0.6--py37h595c7a6_0'
 
     input:
-    record(id: String, fasta: Path)
+    record(
+        id: String,
+        fasta: Path
+    )
 
     output:
     record(
         id: id,
         fasta: fasta,
         log: file("${id}.log"),
-        valid: isValid(file("${id}.log"))
+        valid: isValid(file("${id}.log")),
     )
 
     script:
