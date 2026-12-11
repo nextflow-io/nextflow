@@ -4,7 +4,11 @@
 
 Not every task failure is a problem with the pipeline or the infrastructure. Some samples simply cannot be processed: a library is too low-complexity to extrapolate, reads come from the wrong species, an input file is malformed. This tutorial shows how to handle these *domain errors* as regular outputs, so that the pipeline keeps running and failed samples can be handled with normal workflow logic.
 
-The examples use {ref}`static typing <migrating-static-types>`, but the same approach works with legacy processes.
+The examples use {ref}`static typing <migrating-static-types>`, but the same approach works with legacy processes. Each example uses the {ref}`conda <process-conda>` directive to provision its tool, so you can run it with Conda enabled:
+
+```bash
+nextflow run main.nf -with-conda
+```
 
 ## Overview
 
@@ -42,9 +46,11 @@ $ echo $?
 Preseq exits with status 1 for *any* error, including a missing or corrupted input file, so the exit code alone cannot distinguish a domain error from an execution error. Instead, the script inspects the error message:
 
 ```nextflow
+nextflow.enable.types = true
+
 process PRESEQ_LCEXTRAP {
     tag id
-    container 'quay.io/biocontainers/preseq:3.2.0--hdcf5f25_6'
+    conda 'bioconda::preseq=3.2.0'
 
     input:
     record(
@@ -133,13 +139,15 @@ grep -q ... ${id}.log || { cat ${id}.log >&2; exit \$rc; }
 Some tools do not fail at all on bad data. For example, [STAR](https://github.com/alexdobin/STAR) exits successfully even when almost none of the reads align, such as when a sample is contaminated or comes from the wrong species. In this case, the script requires no error handling, and the domain error is detected entirely from the log:
 
 ```nextflow
+nextflow.enable.types = true
+
 params {
     min_mapped_reads: Float = 5
 }
 
 process STAR_ALIGN {
     tag id
-    container 'quay.io/biocontainers/star:2.7.11b--h5ca1c30_8'
+    conda 'bioconda::star=2.7.11b'
 
     input:
     record(
@@ -217,9 +225,11 @@ Some tools use specific exit codes to report domain errors. For example, [py_fas
 In this case, the script can check the exit code directly:
 
 ```nextflow
+nextflow.enable.types = true
+
 process FASTAVALIDATOR {
     tag id
-    container 'quay.io/biocontainers/py_fasta_validator:0.6--py37h595c7a6_0'
+    conda 'bioconda::py_fasta_validator=0.6'
 
     input:
     record(
@@ -232,7 +242,7 @@ process FASTAVALIDATOR {
         id: id,
         fasta: fasta,
         log: file("${id}.log"),
-        valid: isValid(file("${id}.log")),
+        valid: !isInvalidFasta(file("${id}.log")),
     )
 
     script:
@@ -240,17 +250,23 @@ process FASTAVALIDATOR {
     py_fasta_validator -f ${fasta} 2> ${id}.log || {
         rc=\$?
         # 1, 2, 4 = invalid FASTA; an unreadable file also exits 1, but without a message
-        [[ \$rc =~ ^(1|2|4)\$ && -s ${id}.log ]] || exit \$rc
+        [[ \$rc =~ ^(1|2|4)\$ ]] && grep -q -e 'does not start with a >' -e 'same identifier' -e 'non-sequence characters' ${id}.log || exit \$rc
     }
     """
 }
 
-def isValid(log: Path) -> Boolean {
-    return log.text.isBlank()
+def isInvalidFasta(log: Path) -> Boolean {
+    def errors = [
+        'does not start with a >',
+        'same identifier',
+        'non-sequence characters',
+    ]
+    def text = log.text
+    return errors.any { e -> text.contains(e) }
 }
 ```
 
-Even with dedicated exit codes, it is worth checking the log: `py_fasta_validator` also exits with status 1 when the input file cannot be read, but without printing a message.
+Even with dedicated exit codes, it is worth checking the log: `py_fasta_validator` also exits with status 1 when the input file cannot be read, but without printing a message. The script and helper function check for the specific error messages rather than any output in the log, since the tool may also print unrelated warnings (e.g. Python deprecation warnings).
 
 Validating a directory of FASTA files produces the following output:
 
