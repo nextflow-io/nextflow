@@ -47,6 +47,14 @@ class WaveConfig implements ConfigScope {
 
     final private static List<String> DEF_STRATEGIES = List.of('container','dockerfile','conda')
 
+    /**
+     * Spelled as Wave spells them: the service compares the value as sent. Replace with
+     * {@code io.seqera.wave.api.Visibility} once wave-api is bumped past 1.45.0.
+     */
+    final static String PUBLIC = 'public'
+    final static String PRIVATE = 'private'
+    final private static List<String> VISIBILITIES = List.of(PUBLIC, PRIVATE)
+
     final WaveBuildConfig build
 
     @ConfigOption
@@ -83,11 +91,29 @@ class WaveConfig implements ConfigScope {
 
     final WaveScanConfig scan
 
+    @ConfigOption
+    @Description("""
+        Enable SOCI lazy loading for Wave containers (default: `false`). Wave attaches a SOCI index to the containers, so that hosts running the SOCI snapshotter start them before the whole image is downloaded. Not applied to Singularity containers.
+    """)
+    final boolean soci
+
+    @ConfigOption
+    @Description("""
+        The number of downstream process levels whose containers are requested ahead (default: `0`, disabled). When the first task of a process is submitted, Wave is asked for the containers of the processes up to this many levels downstream, so that their provisioning (e.g. a SOCI index or a build) runs while the upstream tasks run. Only containers that do not depend on the task inputs are requested ahead.
+    """)
+    final int prefetchDepth
+
     @ConfigOption(types=[String])
     @Description("""
         The strategy to be used when resolving multiple Wave container requirements (default: `'container,dockerfile,conda'`).
     """)
     final List<String> strategy
+
+    @ConfigOption
+    @Description("""
+        The visibility of the Wave records created by the pipeline, either `'public'` or `'private'` (default: unset, which Wave reads as public).
+    """)
+    final String visibility
 
     final private Boolean bundleProjectResources
     final private List<URL> containerConfigUrl
@@ -106,7 +132,10 @@ class WaveConfig implements ConfigScope {
         this.mirror = opts.mirror as boolean
         this.retryPolicy = retryOpts0(opts)
         this.scan = new WaveScanConfig(opts.scan as Map ?: Collections.emptyMap())
+        this.soci = opts.soci as boolean
+        this.prefetchDepth = opts.prefetchDepth ? opts.prefetchDepth as int : 0
         this.strategy = parseStrategy(opts.strategy)
+        this.visibility = opts.visibility ? opts.visibility.toString() : null
 
         this.bundleProjectResources = opts.bundleProjectResources
         this.containerConfigUrl = parseConfig(opts, env)
@@ -128,9 +157,15 @@ class WaveConfig implements ConfigScope {
 
     List<String> strategy() { this.strategy }
 
+    String visibility() { this.visibility }
+
     boolean freezeMode() { this.freeze }
 
     boolean mirrorMode() { this.mirror }
+
+    boolean sociMode() { this.soci }
+
+    int prefetchDepth() { this.prefetchDepth }
 
     boolean preserveFileTimestamp() { return this.preserveFileTimestamp }
 
@@ -150,6 +185,10 @@ class WaveConfig implements ConfigScope {
         def scheme= FileHelper.getUrlProtocol(endpoint)
         if( scheme !in ['http','https'] )
             throw new IllegalArgumentException("Endpoint URL should start with 'http:' or 'https:' protocol prefix - offending value: '$endpoint'")
+        if( prefetchDepth < 0 )
+            throw new IllegalArgumentException("Config setting 'wave.prefetchDepth' cannot be negative - offending value: $prefetchDepth")
+        if( visibility && visibility !in VISIBILITIES )
+            throw new IllegalArgumentException("Invalid value for 'wave.visibility' configuration attribute - offending value: $visibility")
         if( FileHelper.getUrlProtocol(build.repository) )
             throw new IllegalArgumentException("Config setting 'wave.build.repository' should not include any protocol prefix - offending value: '$build.repository'")
         if( FileHelper.getUrlProtocol(build.cacheRepository) )

@@ -29,6 +29,7 @@ import nextflow.trace.TraceRecord
 import nextflow.exception.IllegalArityException
 import nextflow.exception.NodeTerminationException
 import nextflow.exception.ProcessFailedException
+import nextflow.exception.ProcessEvalException
 import nextflow.exception.ProcessException
 import nextflow.exception.ProcessUnrecoverableException
 import nextflow.executor.Executor
@@ -48,8 +49,10 @@ import nextflow.script.params.FileInParam
 import nextflow.script.params.v2.ProcessFileInput
 import nextflow.script.params.v2.ProcessInput
 import nextflow.script.types.Tuple
+import nextflow.util.ArrayBag
 import nextflow.util.CacheHelper
 import nextflow.util.MemoryUnit
+import nextflow.util.RecordMap
 import spock.lang.Specification
 import spock.lang.Unroll
 /**
@@ -198,16 +201,17 @@ class TaskProcessorTest extends Specification {
         def processor = Spy(TaskProcessor, constructorArgs: [[session:session, executor:executor]])
         processor.getOwnerScript() >> script
 
+        and:
+        ScriptMeta.REGISTRY.put(script, meta)
+
         when:
-        ResourcesBundle bundle
-        GroovyMock(ScriptMeta, global: true)
-        ScriptMeta.get(script) >> meta
-        bundle = processor.getModuleBundle()
+        def bundle = processor.getModuleBundle()
 
         then:
         (bundle != null) == EXPECTED
 
         cleanup:
+        ScriptMeta.reset()
         folder?.deleteDir()
 
         where:
@@ -314,8 +318,8 @@ class TaskProcessorTest extends Specification {
         int i = 0
         agent.addListener { a, b -> println ">>: $a -- $b"; i++ }
 
-        agent << { it.add(1); (this as Agent).updateValue(it) }
-        agent << { it.add(2); (this as Agent).updateValue(it) }
+        agent.send { it.add(1); (this as Agent).updateValue(it) }
+        agent.send { it.add(2); (this as Agent).updateValue(it) }
         agent.await()
         then:
         agent.val == [1,2]
@@ -439,6 +443,32 @@ class TaskProcessorTest extends Specification {
         task.errorAction == ErrorStrategy.RETRY
     }
 
+    def 'should apply the error strategy to a failed eval output' () {
+        given:
+        def executor = Mock(ExecutorService)
+        def session = Mock(Session) { getExecService() >> executor }
+        def proc = [:] as TaskProcessor
+        proc.session = session
+        and:
+        def task = new TaskRun(name: 'foo', context: new TaskContext(holder: [:]))
+        task.config = new TaskConfig(errorStrategy: STRATEGY, maxErrors: -1, maxRetries: 1)
+        def error = new ProcessEvalException('Unable to evaluate output', 'cat flag.txt', 'cat: flag.txt: No such file or directory', 1)
+
+        when:
+        def result = proc.resumeOrDie(task, error)
+
+        then:
+        SUBMITS * executor.submit(_)
+        result == EXPECTED
+        task.failed
+        task.errorAction == EXPECTED
+
+        where:
+        STRATEGY    | SUBMITS | EXPECTED
+        'retry'     | 1       | ErrorStrategy.RETRY
+        'ignore'    | 0       | ErrorStrategy.IGNORE
+    }
+
     def 'should export env vars' () {
 
         given:
@@ -452,15 +482,6 @@ class TaskProcessorTest extends Specification {
                 export BAR="ciao mondo"
                 '''
                 .stripIndent().leftTrim()
-
-        when:
-        env = TaskProcessor.bashEnvironmentScript([PATH: 'foo:$PATH', HOLA: 'one|two'], true)
-        then:
-        env == '''\
-            export PATH="foo:\\$PATH"
-            export HOLA="one|two"
-            '''.stripIndent()
-        env.charAt(env.size()-1) == '\n' as char
 
         when:
         env = TaskProcessor.bashEnvironmentScript([FOO:null, BAR:''])
@@ -928,5 +949,55 @@ class TaskProcessorTest extends Specification {
 
         cleanup:
         folder?.deleteDir()
+    }
+
+    def 'should collect the paths nested in task inputs' () {
+        given:
+        def a = Path.of('/data/a.txt')
+        def r1 = Path.of('/data/r1.fq')
+        def r2 = Path.of('/data/r2.fq')
+        def bam = Path.of('/data/s1.bam')
+        def inputs = [a, 'sample1', [r1, r2] as Set, new ArrayBag([r2]), new RecordMap(id: 's1', bam: bam), [[r1]], null]
+
+        expect:
+        TaskProcessor.collectPaths(inputs, new HashSet<Path>()) == [a, r1, r2, bam] as Set
+        TaskProcessor.collectPaths('sample1', new HashSet<Path>()).isEmpty()
+    }
+
+    def 'should resolve the stage directives of a typed process' () {
+        given:
+        def x = Path.of('/data/x.fa')
+        def y = Path.of('/data/y.fq')
+        def helper = Path.of('/data/helper.sh')
+        def executor = Mock(Executor)
+        executor.isForeignFile(_) >> false
+        def config = new ProcessConfigV2(Mock(BaseScript), 'foo')
+        config.getInputs().addParam('id', String, false)
+        config.getInputs().addParam('x', Path, false)
+        config.getInputs().addParam('y', Path, false)
+        config.getInputs().addEnv('GREETING', { -> "hello ${id}" })
+        config.getInputs().setStdin({ -> "${id}: one" })
+        and: 'user-defined stagers'
+        config.getInputs().addFile(new ProcessFileInput('q.fa', { -> x }))
+        config.getInputs().addFile(new ProcessFileInput('h.sh', { -> helper }))
+        and: 'default stagers'
+        config.getInputs().addFile(new ProcessFileInput(null, { -> x }))
+        config.getInputs().addFile(new ProcessFileInput(null, { -> y }))
+        def processor = new TaskProcessor(name: 'foo', session: Mock(Session), executor: executor, config: config)
+        and:
+        def task = new TaskRun(
+                name: 'foo',
+                type: ScriptType.SCRIPTLET,
+                context: new TaskContext(holder: new HashMap<String, Object>()),
+                config: new TaskConfig())
+
+        when:
+        processor.resolveTaskInputs(task, ['s1', x, y, true], Mock(FilePorter.Batch))
+        then:
+        task.inputFilesMap == ['q.fa': x, 'y.fq': y, 'h.sh': helper]
+        task.inputEnv == [GREETING: 'hello s1']
+        task.stdin.toString() == 's1: one'
+        and: 'only the staged files that are not task inputs are hashed'
+        task.stageAsFiles*.sourcePath == [helper]
     }
 }

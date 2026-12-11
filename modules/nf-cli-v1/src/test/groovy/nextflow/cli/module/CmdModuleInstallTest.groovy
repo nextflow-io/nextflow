@@ -17,12 +17,14 @@
 package nextflow.cli.module
 
 import io.seqera.npr.client.RegistryClient
+import io.seqera.npr.client.RegistryException
 import io.seqera.npr.api.schema.v1.Module
 import io.seqera.npr.api.schema.v1.ModuleRelease
 import nextflow.cli.Launcher
 import nextflow.exception.AbortOperationException
 import nextflow.module.ModuleChecksum
 import nextflow.module.ModuleInfo
+import nextflow.module.ModuleSpec
 import nextflow.module.ModuleStorage
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
@@ -400,6 +402,76 @@ class CmdModuleInstallTest extends Specification {
 
         then:
         thrown(AbortOperationException)
+    }
+
+    def 'should report an installed pipeline'() {
+        given:
+        installPipeline('3.14.0')
+        def cmd = new CmdModuleInstall()
+        cmd.launcher = Mock(Launcher) {
+            getOptions() >> null
+        }
+        cmd.args = ['nf-core/rnaseq']
+        cmd.root = tempDir
+        def client = Mock(RegistryClient)
+        cmd.client = client
+
+        when:
+        cmd.run()
+
+        then:
+        0 * client._
+        capture.toString().contains('Pipeline nf-core/rnaseq@3.14.0 installed')
+    }
+
+    def 'should reject -update-deps for a pipeline'() {
+        given:
+        installPipeline('3.14.0')
+        def cmd = new CmdModuleInstall()
+        cmd.launcher = Mock(Launcher) {
+            getOptions() >> null
+        }
+        cmd.args = ['nf-core/rnaseq']
+        cmd.root = tempDir
+        cmd.updateDeps = true
+        cmd.client = Mock(RegistryClient)
+
+        when:
+        cmd.run()
+
+        then:
+        def e = thrown(AbortOperationException)
+        e.message == 'nf-core/rnaseq is a pipeline -- -update-deps applies to modules only'
+    }
+
+    def 'should report a missing version of an existing module'() {
+        given:
+        def cmd = new CmdModuleInstall()
+        cmd.launcher = Mock(Launcher) {
+            getOptions() >> null
+        }
+        cmd.args = ['nf-core/fastqc']
+        cmd.version = '9.9.9'
+        cmd.root = tempDir
+        def client = Mock(RegistryClient)
+        cmd.client = client
+
+        when:
+        cmd.run()
+
+        then:
+        client.downloadModuleRelease('nf-core/fastqc', '9.9.9', _) >> { throw new RegistryException('Unable to GET /v1/modules/nf-core%2Ffastqc/9.9.9 from any configured registry', 404) }
+        client.getModule('nf-core/fastqc') >> new Module()
+        0 * client.getPipeline(_)
+        def e = thrown(AbortOperationException)
+        e.message == 'Version 9.9.9 of `nf-core/fastqc` not found in the registry'
+    }
+
+    private void installPipeline(String version) {
+        def dir = Files.createDirectories(tempDir.resolve('modules/nf-core/rnaseq'))
+        dir.resolve('main.nf').text = 'workflow { }'
+        ModuleInfo.save(dir, [kind: ModuleSpec.KIND_PIPELINE, version: version, checksum: ModuleChecksum.computePipeline(dir)])
+        ModuleChecksum.clearPipeline(dir)
     }
 
     // Helper method to create a module package (tar.gz)
