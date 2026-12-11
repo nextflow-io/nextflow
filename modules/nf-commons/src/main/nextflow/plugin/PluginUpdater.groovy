@@ -33,9 +33,7 @@ import groovy.transform.CompileStatic
 import groovy.transform.PackageScope
 import groovy.util.logging.Slf4j
 import nextflow.BuildInfo
-import nextflow.SysEnv
 import nextflow.config.RegistryConfig
-import nextflow.exception.AbortOperationException
 import nextflow.extension.Bolts
 import nextflow.extension.FilesEx
 import nextflow.file.FileHelper
@@ -71,10 +69,6 @@ class PluginUpdater extends UpdateManager {
     private boolean offline
 
     private boolean registryReposApplied
-
-    // legacy plugin index set as the default registry, rejected when the registry is first used
-    @PackageScope
-    String rejectedIndexUrl
 
     private DefaultPlugins defaultPlugins = DefaultPlugins.INSTANCE
 
@@ -175,22 +169,12 @@ class PluginUpdater extends UpdateManager {
             final remoteRepo = new HttpPluginRepository(DEFAULT_REGISTRY_ID, remote.toURI())
             log.debug "Using plugin repository: ${remoteRepo.getClass().getSimpleName()} [${remoteRepo.id}]; url=${remote}"
             result.add(remoteRepo)
-            if( SysEnv.get('NXF_PLUGINS_TEST_REPOSITORY') )
-                log.warn "NXF_PLUGINS_TEST_REPOSITORY is no longer supported and will be ignored -- publish the plugin to a plugin registry, or install it locally with `./gradlew installPlugin`"
         }
         return result
     }
 
     /** Id of the default registry repository created by {@link #wrap} */
     private static final String DEFAULT_REGISTRY_ID = 'registry'
-
-    /**
-     * Whether the given URL is a pf4j JSON index (e.g. the legacy plugin index)
-     * rather than a plugin registry.
-     */
-    static boolean isLegacyIndex(String url) {
-        return URI.create(url).path?.endsWith('.json')
-    }
 
     /**
      * Apply the plugin registry endpoints declared in the {@code registry} config scope.
@@ -214,15 +198,11 @@ class PluginUpdater extends UpdateManager {
         if( offline || !registryConfig || registryReposApplied )
             return
         final urls = registryConfig.getAllUrls()
-        final legacy = urls.find { String url -> isLegacyIndex(url) }
-        if( legacy )
-            throw new AbortOperationException("registry.url contains a legacy plugin index, which is not supported: ${legacy} -- use a plugin registry URL instead")
         registryReposApplied = true
         // the configured registries take over: drop the default registry repository.
         // Mutate the list directly rather than removeRepository(id): pf4j-update 2.3.0 logs a
         // misleading "Repository with id X not found" warning even on a successful removal.
         this.@repositories.removeIf { it.id == DEFAULT_REGISTRY_ID }
-        rejectedIndexUrl = null
         final existingIds = this.@repositories*.id as Set
         int counter = 0
         for( String url : urls ) {
@@ -323,7 +303,6 @@ class PluginUpdater extends UpdateManager {
     }
 
     private void prefetch0(List<PluginRef> needed) {
-        checkRejectedIndex()
         // use direct field access because getRepositories() calls refresh() when the repository
         // list is null (e.g. in the dev updater), which loads `repositories.json` from the
         // working directory or fails if it does not exist
@@ -356,7 +335,6 @@ class PluginUpdater extends UpdateManager {
         metadataErrors.remove(id)
         if( offline )
             return
-        checkRejectedIndex()
         // use direct field access for the same reason as prefetchMetadata()
         for( def repo : this.@repositories ) {
             try {
@@ -581,11 +559,6 @@ class PluginUpdater extends UpdateManager {
     private File lockFile(String id, String version) {
         def tmp = System.getProperty('java.io.tmpdir')
         new File(tmp, "nextflow-plugin-${PluginRef.dirName(id)}-${version}.lock")
-    }
-
-    private void checkRejectedIndex() {
-        if( rejectedIndexUrl )
-            throw new AbortOperationException("NXF_PLUGINS_REGISTRY_URL points to a legacy plugin index, which is no longer supported: ${rejectedIndexUrl} -- unset it to use the default plugin registry, or set it to a plugin registry URL")
     }
 
     // use the registry error as cause only when no repository knows the plugin

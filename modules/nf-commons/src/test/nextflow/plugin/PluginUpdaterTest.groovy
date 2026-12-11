@@ -27,9 +27,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 import nextflow.BuildInfo
-import nextflow.SysEnv
 import nextflow.config.RegistryConfig
-import nextflow.exception.AbortOperationException
 import com.github.zafarkhaja.semver.Version
 import org.pf4j.Plugin
 import org.pf4j.DefaultPluginDescriptor
@@ -808,19 +806,6 @@ class PluginUpdaterTest extends Specification {
     }
 
 
-    @Unroll
-    def 'check is a legacy plugins index' () {
-        expect:
-        PluginUpdater.isLegacyIndex(INDEX) == EXPECTED
-
-        where:
-        INDEX                                                                     | EXPECTED
-        'https://raw.githubusercontent.com/nextflow-io/plugins/main/plugins.json' | true
-        'http://localhost:8080/plugins.json?ref=main'                             | true
-        'https://registry.nextflow.io/api'                                        | false
-        'https://registry.nextflow.io/api/'                                       | false
-    }
-
     def 'should use the registry api for the default repository' () {
         given:
         def folder = Files.createTempDirectory('test')
@@ -833,47 +818,6 @@ class PluginUpdaterTest extends Specification {
         repos.size() == 1
         repos[0] instanceof HttpPluginRepository
         repos[0].id == 'registry'
-
-        cleanup:
-        folder?.deleteDir()
-    }
-
-    def 'should ignore the plugins test repository' () {
-        given:
-        SysEnv.push(NXF_PLUGINS_TEST_REPOSITORY: 'https://example.com/plugins.json')
-        def folder = Files.createTempDirectory('test')
-        def local = localCache(folder.resolve('plugins'), [])
-
-        when:
-        def repos = new PluginUpdater(new LocalPluginManager(local), local, new URL('https://registry.example.com/api'), false).getRepositories()
-
-        then:
-        repos*.id == ['registry']
-
-        cleanup:
-        SysEnv.pop()
-        folder?.deleteDir()
-    }
-
-    def 'should reject a legacy plugins index in the registry config' () {
-        given:
-        def folder = Files.createTempDirectory('test')
-        def local = localCache(folder.resolve('plugins'), [])
-        def updater = new PluginUpdater(new LocalPluginManager(local), local, new URL('https://registry.example.com/api'), false)
-
-        when:
-        updater.addRegistryRepos(new RegistryConfig([url: ['https://registry.example.com/api', 'https://example.com/plugins.json']]))
-
-        then:
-        def e = thrown(AbortOperationException)
-        e.message.contains('https://example.com/plugins.json')
-
-        // the rejected config is not marked as applied
-        when:
-        updater.addRegistryRepos(new RegistryConfig([url: 'https://example.com/plugins.json']))
-        then:
-        thrown(AbortOperationException)
-        updater.getRepositories()*.id == ['registry']
 
         cleanup:
         folder?.deleteDir()

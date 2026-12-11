@@ -64,9 +64,8 @@ Use `nextflow self-update -clean` to delete every installed Nextflow version exc
 - JSON plugin indexes, such as the [legacy plugin index](https://github.com/nextflow-io/plugins), are no longer supported. Plugins are downloaded only from [plugin registries][plugin-registry-page].
 
   - If [`NXF_PLUGINS_REGISTRY_URL`][env-vars-NXF_PLUGINS_REGISTRY_URL] is set to the legacy plugin index URL, Nextflow prints a warning and uses the default plugin registry instead.
-  - Any other URL ending in `.json` causes Nextflow to fail. In [`registry.url`][config-registry-url], it fails when the config is loaded. In `NXF_PLUGINS_REGISTRY_URL`, it fails when Nextflow first fetches plugin metadata from it, unless `registry.url` is set.
   - If you used a private JSON plugin index, serve a registry-compatible API instead and set `NXF_PLUGINS_REGISTRY_URL` or `registry.url` to its URL. Nextflow uses the `/v1/plugins/dependencies` endpoint of the [Nextflow Registry API](https://registry.nextflow.io/openapi).
-  - The `NXF_PLUGINS_TEST_REPOSITORY` environment variable is no longer supported and is ignored with a warning. To test a plugin, [install it locally][gradle-plugin-install] or publish it to a plugin registry.
+  - The `NXF_PLUGINS_TEST_REPOSITORY` environment variable is no longer supported. To test a plugin, [install it locally][gradle-plugin-install] or publish it to a plugin registry.
 
 - The Nextflow launcher can no longer run Nextflow versions older than 24.07.0-edge, e.g. with `NXF_VER`. To run an older version, use the launcher script from that version.
 
@@ -104,7 +103,6 @@ Use `nextflow self-update -clean` to delete every installed Nextflow version exc
 [config-mail-smtp-connectiontimeout]: ../reference/config/mail#mailsmtpconnectiontimeout
 [config-mail-smtp-timeout]: ../reference/config/mail#mailsmtptimeout
 [config-mail-smtp-writetimeout]: ../reference/config/mail#mailsmtpwritetimeout
-[config-registry-url]: ../reference/config/registry#registryurl
 [env-vars-NXF_OPTS]: ../reference/env-vars#nxf_opts
 [env-vars-NXF_PLUGINS_REGISTRY_URL]: ../reference/env-vars#nxf_plugins_registry_url
 [gradle-plugin-install]: ../guides/gradle-plugin#installing-a-plugin

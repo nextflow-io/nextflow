@@ -27,7 +27,6 @@ import ch.qos.logback.core.read.ListAppender
 import com.sun.net.httpserver.HttpServer
 import nextflow.SysEnv
 import nextflow.config.RegistryConfig
-import nextflow.exception.AbortOperationException
 import org.slf4j.LoggerFactory
 import spock.lang.Specification
 import spock.lang.Unroll
@@ -666,67 +665,12 @@ class PluginsFacadeTest extends Specification {
         logger.detachAppender(appender)
 
         where:
-        ENV                                                                                                              | EXPECTED                                  | WARNING
-        [:]                                                                                                              | 'https://registry.nextflow.io/api'        | null
-        [NXF_PLUGINS_REGISTRY_URL: 'https://raw.githubusercontent.com/nextflow-io/plugins/main/plugins.json']            | 'https://registry.nextflow.io/api'        | 'using the default plugin registry instead'
-        [NXF_PLUGINS_REGISTRY_URL: 'https://raw.githubusercontent.com/nextflow-io/plugins/refs/heads/main/plugins.json'] | 'https://registry.nextflow.io/api'        | 'using the default plugin registry instead'
-        [NXF_PLUGINS_REGISTRY_URL: 'http://raw.githubusercontent.com/nextflow-io/plugins/main/plugins.json']             | 'https://registry.nextflow.io/api'        | 'using the default plugin registry instead'
-        [NXF_PLUGINS_REGISTRY_URL: 'https://RAW.githubusercontent.com/nextflow-io/plugins/main/plugins.json']            | 'https://registry.nextflow.io/api'        | 'using the default plugin registry instead'
-        [NXF_PLUGINS_REGISTRY_URL: ' https://raw.githubusercontent.com/nextflow-io/plugins/main/plugins.json\n']         | 'https://registry.nextflow.io/api'        | 'using the default plugin registry instead'
-        [NXF_PLUGINS_REGISTRY_URL: 'https://example.com/plugins.json']                                                   | 'https://example.com/plugins.json'        | null
-        [NXF_PLUGINS_REGISTRY_URL: 'http://example.com/plugins.json?token=x']                                            | 'http://example.com/plugins.json?token=x' | null
-        [NXF_PLUGINS_REGISTRY_URL: 'https://registry.example.com/api']                                                   | 'https://registry.example.com/api'        | 'unofficial plugins registry'
-    }
-
-    def 'should reject a legacy plugins index when the registry is first used' () {
-        given:
-        def folder = Files.createTempDirectory('test')
-        def url = 'https://example.com/plugins.json'
-        def updater = new PluginsFacade(folder, 'prod', false, url).createUpdater(folder, new LocalPluginManager(folder))
-
-        when:
-        updater.prefetchMetadata([new PluginRef('nf-foo', '1.0.0')])
-        then:
-        def e = thrown(AbortOperationException)
-        e.message.contains('legacy plugin index, which is no longer supported')
-        e.message.contains(url)
-
-        when:
-        updater.fetchMissingMetadata('nf-foo')
-        then:
-        thrown(AbortOperationException)
-
-        cleanup:
-        folder?.deleteDir()
-    }
-
-    def 'should ignore a legacy plugins index when the registry config replaces it' () {
-        given:
-        def folder = Files.createTempDirectory('test')
-        def updater = new PluginsFacade(folder, 'prod', false, 'https://example.com/plugins.json').createUpdater(folder, new LocalPluginManager(folder))
-
-        when:
-        updater.addRegistryRepos(new RegistryConfig([url: 'https://registry.example.com/api']))
-        then:
-        updater.rejectedIndexUrl == null
-        updater.getRepositories()*.id == ['registry-0']
-
-        cleanup:
-        folder?.deleteDir()
-    }
-
-    def 'should not reject a legacy plugins index in offline mode' () {
-        given:
-        def folder = Files.createTempDirectory('test')
-
-        when:
-        def updater = new PluginsFacade(folder, 'prod', true, 'https://example.com/plugins.json').createUpdater(folder, new LocalPluginManager(folder))
-        then:
-        updater.rejectedIndexUrl == null
-        updater.getRepositories()*.id == ['downloaded']
-
-        cleanup:
-        folder?.deleteDir()
+        ENV                                                                                                              | EXPECTED                           | WARNING
+        [:]                                                                                                              | 'https://registry.nextflow.io/api' | null
+        [NXF_PLUGINS_REGISTRY_URL: 'https://raw.githubusercontent.com/nextflow-io/plugins/main/plugins.json']            | 'https://registry.nextflow.io/api' | 'using the default plugin registry instead'
+        [NXF_PLUGINS_REGISTRY_URL: 'https://raw.githubusercontent.com/nextflow-io/plugins/refs/heads/main/plugins.json'] | 'https://registry.nextflow.io/api' | 'using the default plugin registry instead'
+        [NXF_PLUGINS_REGISTRY_URL: ' https://raw.githubusercontent.com/nextflow-io/plugins/main/plugins.json\n']         | 'https://registry.nextflow.io/api' | 'using the default plugin registry instead'
+        [NXF_PLUGINS_REGISTRY_URL: 'https://registry.example.com/api']                                                   | 'https://registry.example.com/api' | 'unofficial plugins registry'
     }
 
     @Unroll
