@@ -1795,4 +1795,38 @@ class SeqeraTaskHandlerTest extends Specification {
         }
         return new SeqeraTaskHandler(taskRun, executor)
     }
+
+    def 'should skip the task cancel when the run is terminated on abort'() {
+        given:
+        def client = Mock(SchedClient)
+        def executor = Mock(SeqeraExecutor) {
+            getClient() >> client
+        }
+        def handler = new SeqeraTaskHandler(Mock(TaskRun) { getWorkDir() >> Paths.get('/work/ab/cd') }, executor)
+        handler.taskId = 'tsk-1'
+
+        when:
+        handler.killTask()
+
+        then:
+        1 * executor.terminateRunOnAbort() >> true
+        0 * client.cancelTask(_)
+    }
+
+    def 'should cancel the task when the run is not terminated'() {
+        given:
+        def client = Mock(SchedClient)
+        def executor = Mock(SeqeraExecutor) {
+            getClient() >> client
+        }
+        def handler = new SeqeraTaskHandler(Mock(TaskRun) { getWorkDir() >> Paths.get('/work/ab/cd') }, executor)
+        handler.taskId = 'tsk-1'
+
+        when:
+        handler.killTask()
+
+        then:
+        1 * executor.terminateRunOnAbort() >> false
+        1 * client.cancelTask('tsk-1')
+    }
 }

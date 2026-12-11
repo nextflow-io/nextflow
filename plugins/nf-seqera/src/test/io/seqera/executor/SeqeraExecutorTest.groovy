@@ -607,6 +607,66 @@ class SeqeraExecutorTest extends Specification {
     }
 
 
+    def 'should not terminate the run on kill when the session is not aborted'() {
+        given:
+        SysEnv.push([:])
+        def client = Mock(SchedClient)
+        def executor = new SeqeraExecutor()
+        executor.session = Mock(Session) { isAborted() >> false }
+        executor.@client = client
+        executor.@runId = 'run-1'
+
+        when:
+        def result = executor.terminateRunOnAbort()
+
+        then:
+        !result
+        and:
+        0 * client.terminateRun(_, _)
+    }
+
+    def 'should terminate the run once on abort'() {
+        given:
+        SysEnv.push([:])
+        def client = Mock(SchedClient)
+        def executor = new SeqeraExecutor()
+        executor.session = Mock(Session) { isAborted() >> true }
+        executor.@client = client
+        executor.@runId = 'run-1'
+
+        when:
+        def first = executor.terminateRunOnAbort()
+        def second = executor.terminateRunOnAbort()
+        and:
+        executor.terminateRun()
+
+        then:
+        first
+        second
+        and:
+        1 * client.terminateRun('run-1', _)
+    }
+
+    def 'should fall back to the task cancel when the run termination fails on abort'() {
+        given:
+        SysEnv.push([:])
+        def client = Mock(SchedClient)
+        def executor = new SeqeraExecutor()
+        executor.session = Mock(Session) { isAborted() >> true }
+        executor.@client = client
+        executor.@runId = 'run-1'
+
+        when:
+        def first = executor.terminateRunOnAbort()
+        def second = executor.terminateRunOnAbort()
+
+        then:
+        !first
+        !second
+        and:
+        1 * client.terminateRun('run-1', _) >> { throw new RuntimeException('boom') }
+    }
+
     /**
      * Builds a SchedClientConfig through the same code {@link SeqeraExecutor#createClient()}
      * uses, so removing a setting from that chain fails these specs rather than passing.
