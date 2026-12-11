@@ -125,25 +125,13 @@ class PluginsFacade implements PluginStateListener {
             || hostname.endsWith('.seqera.io')
     }
 
-    static protected boolean isPublicLegacyIndex(String url) {
-        final uri = URI.create(url)
-        return uri.host == 'raw.githubusercontent.com'
-            && uri.path?.startsWith('/nextflow-io/plugins/')
-            && uri.path.endsWith('.json')
-    }
-
     protected String getPluginsRegistryUrl() {
-        final url = env.get('NXF_PLUGINS_REGISTRY_URL')?.trim()
+        final url = env.get('NXF_PLUGINS_REGISTRY_URL')
         if( !url ) {
             log.trace "Using default plugins url: ${NEXTFLOW_PLUGINS_REPO}"
             return NEXTFLOW_PLUGINS_REPO
         }
         log.debug "Detected NXF_PLUGINS_REGISTRY_URL=$url"
-        // the registry mirrors the public legacy index, so fall back to it
-        if( isPublicLegacyIndex(url) ) {
-            log.warn "NXF_PLUGINS_REGISTRY_URL points to the legacy plugin index, which is no longer supported -- using the default plugin registry instead (${NEXTFLOW_PLUGINS_REPO})"
-            return NEXTFLOW_PLUGINS_REPO
-        }
         if( !isSupportedIndex(url) ) {
             // warn that this is experimental behaviour
             log.warn """\

@@ -63,7 +63,7 @@ Use `nextflow self-update -clean` to delete every installed Nextflow version exc
 
 - JSON plugin indexes, such as the [legacy plugin index](https://github.com/nextflow-io/plugins), are no longer supported. Plugins are downloaded only from [plugin registries][plugin-registry-page].
 
-  - If [`NXF_PLUGINS_REGISTRY_URL`][env-vars-NXF_PLUGINS_REGISTRY_URL] is set to the legacy plugin index URL, Nextflow prints a warning and uses the default plugin registry instead.
+  - If you set [`NXF_PLUGINS_REGISTRY_URL`][env-vars-NXF_PLUGINS_REGISTRY_URL] to the legacy plugin index URL, unset it.
   - If you used a private JSON plugin index, serve a registry-compatible API instead and set `NXF_PLUGINS_REGISTRY_URL` or `registry.url` to its URL. Nextflow uses the `/v1/plugins/dependencies` endpoint of the [Nextflow Registry API](https://registry.nextflow.io/openapi).
   - The `NXF_PLUGINS_TEST_REPOSITORY` environment variable is no longer supported. To test a plugin, [install it locally][gradle-plugin-install] or publish it to a plugin registry.
 

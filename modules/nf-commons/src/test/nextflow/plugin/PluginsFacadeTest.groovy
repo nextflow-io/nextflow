@@ -20,14 +20,9 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
 
-import ch.qos.logback.classic.Level
-import ch.qos.logback.classic.Logger
-import ch.qos.logback.classic.spi.ILoggingEvent
-import ch.qos.logback.core.read.ListAppender
 import com.sun.net.httpserver.HttpServer
 import nextflow.SysEnv
 import nextflow.config.RegistryConfig
-import org.slf4j.LoggerFactory
 import spock.lang.Specification
 import spock.lang.Unroll
 /**
@@ -643,34 +638,6 @@ class PluginsFacadeTest extends Specification {
         'https://foo.seqera.io'         | true
         and:
         'https://foo.nf.io'             | false
-    }
-
-    @Unroll
-    def 'should get the plugins registry url' () {
-        given:
-        def logger = (Logger) LoggerFactory.getLogger(PluginsFacade)
-        def appender = new ListAppender<ILoggingEvent>(); appender.start()
-        logger.addAppender(appender)
-        and:
-        def facade = new PluginsFacade(env: ENV)
-
-        when:
-        def url = facade.getPluginsRegistryUrl()
-        def warnings = appender.list.findAll { it.level == Level.WARN }*.formattedMessage
-        then:
-        url == EXPECTED
-        WARNING ? warnings.size() == 1 && warnings[0].contains(WARNING) : warnings.isEmpty()
-
-        cleanup:
-        logger.detachAppender(appender)
-
-        where:
-        ENV                                                                                                              | EXPECTED                           | WARNING
-        [:]                                                                                                              | 'https://registry.nextflow.io/api' | null
-        [NXF_PLUGINS_REGISTRY_URL: 'https://raw.githubusercontent.com/nextflow-io/plugins/main/plugins.json']            | 'https://registry.nextflow.io/api' | 'using the default plugin registry instead'
-        [NXF_PLUGINS_REGISTRY_URL: 'https://raw.githubusercontent.com/nextflow-io/plugins/refs/heads/main/plugins.json'] | 'https://registry.nextflow.io/api' | 'using the default plugin registry instead'
-        [NXF_PLUGINS_REGISTRY_URL: ' https://raw.githubusercontent.com/nextflow-io/plugins/main/plugins.json\n']         | 'https://registry.nextflow.io/api' | 'using the default plugin registry instead'
-        [NXF_PLUGINS_REGISTRY_URL: 'https://registry.example.com/api']                                                   | 'https://registry.example.com/api' | 'unofficial plugins registry'
     }
 
     @Unroll
