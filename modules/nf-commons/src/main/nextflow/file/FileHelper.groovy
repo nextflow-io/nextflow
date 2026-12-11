@@ -931,6 +931,9 @@ class FileHelper {
         final relative = options.relative == true
 
         final matcher = getPathMatcherFor("$syntax:${filePattern}", folder.fileSystem)
+        final prefixMatchers = getPrefixMatchers(syntax.toString(), filePattern, folder)
+        // a plain N-segment glob cannot match below depth N, so cap any deeper user maxDepth at N-1
+        final int effectiveMaxDepth = prefixMatchers ? Math.min(maxDepth, prefixMatchers.size()) : maxDepth
         final singleParam = action.getMaximumNumberOfParameters() == 1
 
         Files.walkFileTree(folder, walkOptions, Integer.MAX_VALUE, new SimpleFileVisitor<Path>() {
@@ -950,7 +953,14 @@ class FileHelper {
                     singleParam ? action.call(result) : action.call(result,attrs)
                 }
 
-                return depth > maxDepth ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE
+                if( depth > effectiveMaxDepth )
+                    return FileVisitResult.SKIP_SUBTREE
+
+                // skip directories whose relative path cannot match the pattern prefix at this depth
+                if( prefixMatchers && depth>0 && !prefixMatchers.get(depth-1).matches(path) )
+                    return FileVisitResult.SKIP_SUBTREE
+
+                return FileVisitResult.CONTINUE
             }
 
             @Override
@@ -1033,6 +1043,44 @@ class FileHelper {
         // note: fileName can be null for root path
         def fileName = path.getFileName()
         return fileName ? fileName.toString()?.startsWith('.') : null
+    }
+
+    /**
+     * Build one matcher per intermediate directory level of a plain multi-segment glob
+     * (e.g. {@code a/b?/c/*.txt} -> {@code [a, a/b?, a/b?/c]}), so that {@link #visitFiles}
+     * can skip directories that cannot contain a match
+     *
+     * @return The prefix matchers, or {@code null} when the pattern cannot be pruned safely
+     */
+    @PackageScope
+    static List<PathMatcher> getPrefixMatchers(String syntax, String filePattern, Path folder) {
+        if( syntax != 'glob' || !folder.isAbsolute() )
+            return null
+        final fs = folder.fileSystem
+        if( fs.separator != '/' )
+            return null
+        if( filePattern.contains('**') || filePattern.contains('{') || filePattern.contains('\\') )
+            return null
+        if( filePattern.startsWith('/') || filePattern.endsWith('/') || filePattern.contains('//') )
+            return null
+
+        final String[] segments = filePattern.split('/', -1)
+        if( segments.length < 2 )
+            return null
+        for( String seg : segments ) {
+            if( seg == '.' || seg == '..' )
+                return null
+        }
+
+        final List<PathMatcher> matchers = new ArrayList<>(segments.length - 1)
+        final StringBuilder prefix = new StringBuilder()
+        for( int i = 0; i < segments.length - 1; i++ ) {
+            if( i > 0 )
+                prefix.append('/')
+            prefix.append(segments[i])
+            matchers.add(getPathMatcherFor("glob:${prefix}", fs))
+        }
+        return matchers
     }
 
     @PackageScope
