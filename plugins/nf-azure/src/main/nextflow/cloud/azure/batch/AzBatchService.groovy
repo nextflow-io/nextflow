@@ -535,8 +535,10 @@ class AzBatchService implements Closeable {
         assert jobId, 'Missing Azure Batch jobId argument'
         assert task, 'Missing Azure Batch task argument'
 
+        // Fusion with a node managed identity reads and writes the work dir itself, so no SAS is needed
+        final sasless = useNodeIdentity()
         final sas = config.storage().sasToken
-        if( !sas )
+        if( !sas && !sasless )
             throw new IllegalArgumentException("Missing Azure Blob storage SAS token")
 
         final container = task.getContainer()
@@ -612,8 +614,8 @@ class AzBatchService implements Closeable {
         return new BatchTaskCreateParameters(taskId, cmd)
                 .setUserIdentity(userIdentity(pool.opts.privileged, pool.opts.runAs, AutoUserScope.TASK))
                 .setContainerSettings(containerOpts)
-                .setResourceFiles(resourceFileUrls(task, sas))
-                .setOutputFiles(outputFileUrls(task, sas))
+                .setResourceFiles(sasless ? List.<ResourceFile>of() : resourceFileUrls(task, sas))
+                .setOutputFiles(sasless ? List.<OutputFile>of() : outputFileUrls(task, sas))
                 .setRequiredSlots(slots)
                 .setConstraints(constraints)
     }
@@ -653,6 +655,14 @@ class AzBatchService implements Closeable {
             result.add("-v ${mountPath}/${it.key}:${it.value.mountPath}:rw")
         }
         return result
+    }
+
+    /**
+     * Whether Fusion runs with a node managed identity, so tasks need no SAS token
+     */
+    protected boolean useNodeIdentity() {
+        return FusionHelper.isFusionEnabled((Session)Global.session)
+            && (config.storage().nodeIdentity || config.batch().poolIdentityClientId)
     }
 
     protected List<ResourceFile> resourceFileUrls(TaskRun task, String sas) {

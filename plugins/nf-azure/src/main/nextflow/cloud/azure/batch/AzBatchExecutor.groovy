@@ -101,8 +101,9 @@ class AzBatchExecutor extends Executor implements ExtensionPoint {
         azConfig = AzConfig.getConfig(session)
         batchService = new AzBatchService(this)
 
-        // Generate an account SAS token using either activeDirectory configs or storage account keys
-        if (!azConfig.storage().sasToken) {
+        // Generate an account SAS token using either activeDirectory configs or storage account keys.
+        // Not needed when Fusion uses a node managed identity, e.g. OneLake, which rejects container SAS tokens.
+        if (!azConfig.storage().sasToken && !batchService.useNodeIdentity()) {
             azConfig.storage().sasToken = azConfig.activeDirectory().isConfigured() || azConfig.managedIdentity().isConfigured()
                     ? AzHelper.generateContainerSasWithActiveDirectory(workDir, azConfig.storage().tokenDuration)
                     : AzHelper.generateAccountSasWithAccountKey(workDir, azConfig.storage().tokenDuration)

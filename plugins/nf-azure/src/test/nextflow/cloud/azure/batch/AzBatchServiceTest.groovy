@@ -957,6 +957,46 @@ class AzBatchServiceTest extends Specification {
         result.containerSettings.containerRunOptions == '-v /etc/ssl/certs:/etc/ssl/certs:ro -v /etc/pki:/etc/pki:ro --privileged -e FUSION_WORK=/fusion/az/foo/work/dir -e FUSION_TAGS=[.command.*|.exitcode|.fusion.*](nextflow.io/metadata=true),[*](nextflow.io/temporary=true) -e AZURE_STORAGE_ACCOUNT=my-account -e AZURE_STORAGE_SAS_TOKEN=1234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890 '
     }
 
+    def 'should not use SAS resource or output files for fusion with a node identity' () {
+        given:
+        // the SAS token is only needed to create the az file system in the test
+        def SAS = '1234567890' * 10
+        def AZURE = [storage: [sasToken: SAS, accountName: 'my-account', nodeIdentity: 'node-mi']]
+        Global.session = Mock(Session) { getConfig()>>[fusion:[enabled:true], azure: AZURE] }
+        def WORKDIR = FileSystemPathFactory.parse('az://foo/work/dir')
+        and:
+        def POOL_ID = 'my-pool'
+        def exec = createExecutor(new AzConfig(AZURE))
+        AzBatchService azure = Spy(new AzBatchService(exec))
+        and:
+        def TASK = Mock(TaskRun) {
+            getHash() >> HashCode.fromInt(1)
+            getContainer() >> 'ubuntu:latest'
+            getConfig() >> Mock(TaskConfig)
+            getWorkDir() >> WORKDIR
+            toTaskBean() >> Mock(TaskBean) {
+                getWorkDir() >> WORKDIR
+                getInputFiles() >> [:]
+            }
+        }
+        and:
+        def SPEC = new AzVmPoolSpec(poolId: POOL_ID, vmType: Mock(AzVmType), opts: new AzPoolOpts([:]))
+
+        when:
+        def result = azure.createTask(POOL_ID, 'salmon', TASK)
+        then:
+        1 * azure.getPoolSpec(POOL_ID) >> SPEC
+        1 * azure.computeSlots(TASK, SPEC) >> 1
+        0 * azure.resourceFileUrls(_, _)
+        0 * azure.outputFileUrls(_, _)
+        and:
+        azure.useNodeIdentity()
+        result.resourceFiles.isEmpty()
+        result.outputFiles.isEmpty()
+        result.commandLine == "/usr/bin/fusion bash /fusion/az/foo/work/dir/.command.run"
+        !result.containerSettings.containerRunOptions.contains('AZURE_STORAGE_SAS_TOKEN')
+    }
+
     @Unroll
     def 'should create task resource files' () {
         given:
