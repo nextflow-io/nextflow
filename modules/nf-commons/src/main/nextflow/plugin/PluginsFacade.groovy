@@ -46,7 +46,6 @@ class PluginsFacade implements PluginStateListener {
 
     final static String NEXTFLOW_PLUGINS_REPO = 'https://registry.nextflow.io/api'
 
-
     private static final String DEV_MODE = 'dev'
     private static final String PROD_MODE = 'prod'
     private Map<String,String> env = SysEnv.get()
@@ -128,7 +127,7 @@ class PluginsFacade implements PluginStateListener {
 
     static protected boolean isPublicLegacyIndex(String url) {
         final uri = URI.create(url)
-        return uri.host == 'raw.githubusercontent.com'
+        return 'raw.githubusercontent.com'.equalsIgnoreCase(uri.host)
             && uri.path?.startsWith('/nextflow-io/plugins/')
             && uri.path.endsWith('.json')
     }
@@ -262,12 +261,14 @@ class PluginsFacade implements PluginStateListener {
     }
 
     protected PluginUpdater createUpdater(Path root, CustomPluginManager manager) {
-        if( !offline && PluginUpdater.isLegacyIndex(indexUrl) )
-            throw new AbortOperationException("NXF_PLUGINS_REGISTRY_URL points to a legacy plugin index, which is no longer supported: ${indexUrl} -- unset it to use the default plugin registry, or set it to a plugin registry URL")
         // in dev mode, plugins that are not built locally (e.g. third-party plugins)
         // are downloaded into the user plugins store instead of the dev plugins root
         final store = mode==DEV_MODE ? devPluginsStore() : root
-        return new PluginUpdater(manager, store, new URL(indexUrl), offline)
+        final result = new PluginUpdater(manager, store, new URL(indexUrl), offline)
+        // rejected on first use, so that `registry.url` can still replace it
+        if( !offline && PluginUpdater.isLegacyIndex(indexUrl) )
+            result.rejectedIndexUrl = indexUrl
+        return result
     }
 
     private static Path devPluginsStore() {

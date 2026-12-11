@@ -868,6 +868,13 @@ class PluginUpdaterTest extends Specification {
         def e = thrown(AbortOperationException)
         e.message.contains('https://example.com/plugins.json')
 
+        // the rejected config is not marked as applied
+        when:
+        updater.addRegistryRepos(new RegistryConfig([url: 'https://example.com/plugins.json']))
+        then:
+        thrown(AbortOperationException)
+        updater.getRepositories()*.id == ['registry']
+
         cleanup:
         folder?.deleteDir()
     }
