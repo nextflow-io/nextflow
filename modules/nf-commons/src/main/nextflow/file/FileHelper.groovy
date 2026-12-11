@@ -1046,28 +1046,20 @@ class FileHelper {
     }
 
     /**
-     * Build prefix {@link PathMatcher}s for each intermediate directory depth of a plain relative
-     * glob pattern (e.g. {@code out-busco/sub?/run_[0-9]/full_table.tsv} ->
-     * {@code [out-busco, out-busco/sub?, out-busco/sub?/run_[0-9]]}), so {@link #visitFiles}
-     * can prune subdirectories that cannot contain any match.
+     * Build one matcher per intermediate directory level of a plain multi-segment glob
+     * (e.g. {@code a/b?/c/*.txt} -> {@code [a, a/b?, a/b?/c]}), so that {@link #visitFiles}
+     * can skip directories that cannot contain a match
      *
-     * <p>Matchers are evaluated against {@link #relativize0(Path, Path)}, the same path value
-     * used by the full pattern matcher, ensuring compatibility with remote file systems whose
-     * directory paths may preserve trailing slashes or rely on fallback glob matching.
-     *
-     * @return One matcher per intermediate directory level ({@code 1..N-1}), or {@code null} when
-     *         the pattern cannot be safely pruned by prefix (non-glob syntax, relative start folder,
-     *         non-Unix separator, single-segment pattern, {@code **}, {@code {}}, escapes, empty
-     *         segments, or {@code .}/{@code ..}).
+     * @return The prefix matchers, or {@code null} when the pattern cannot be pruned safely
      */
     @PackageScope
     static List<PathMatcher> getPrefixMatchers(String syntax, String filePattern, Path folder) {
-        if( syntax != 'glob' || !filePattern || !folder.isAbsolute() )
+        if( syntax != 'glob' || !folder.isAbsolute() )
             return null
         final fs = folder.fileSystem
         if( fs.separator != '/' )
             return null
-        if( filePattern.contains('**') || filePattern.contains('{') || filePattern.contains('}') || filePattern.contains('\\') )
+        if( filePattern.contains('**') || filePattern.contains('{') || filePattern.contains('\\') )
             return null
         if( filePattern.startsWith('/') || filePattern.endsWith('/') || filePattern.contains('//') )
             return null

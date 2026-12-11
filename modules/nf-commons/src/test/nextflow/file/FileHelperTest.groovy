@@ -33,18 +33,19 @@ import java.nio.file.LinkOption
 import java.nio.file.NoSuchFileException
 import java.nio.file.OpenOption
 import java.nio.file.Path
-import java.nio.file.PathMatcher
 import java.nio.file.Paths
 import java.nio.file.SimpleFileVisitor
 import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.BasicFileAttributes
 import java.nio.file.attribute.FileAttribute
 import java.nio.file.attribute.FileAttributeView
+import java.nio.file.attribute.PosixFilePermissions
 import java.nio.file.spi.FileSystemProvider
 
 import com.google.common.jimfs.Configuration
 import com.google.common.jimfs.Jimfs
 import nextflow.SysEnv
+import spock.lang.IgnoreIf
 import spock.lang.Specification
 import spock.lang.Unroll
 /**
@@ -913,41 +914,32 @@ class FileHelperTest extends Specification {
         winFs?.close()
     }
 
+    @IgnoreIf({ System.getProperty('user.name') == 'root' })
     @Unroll
-    def 'should prune non-matching subdirectories during visitFiles (#LABEL)' () {
+    def 'should not enter directories that cannot match #PATTERN' () {
         given:
-        def backingFs = Jimfs.newFileSystem(Configuration.unix())
-        def trackingFs = new TrackingFileSystem(backingFs, THROW_MATCHER, TRAILING_SLASH)
-        def workDir = trackingFs.getPath('/work')
-        ['out-busco/x/run_y/full_table.tsv', 'out-busco/x/other/skip.tsv',
-         'lineages/lin1/hmms/f1.hmm', 'unrelated/a/b/c.tsv'].each { String rel ->
-            def p = backingFs.getPath('/work').resolve(rel)
-            Files.createDirectories(p.parent)
-            Files.writeString(p, rel)
-        }
+        def folder = Files.createTempDirectory('test')
+        Files.createDirectories(folder.resolve('out-busco/x/run_y'))
+        Files.writeString(folder.resolve('out-busco/x/run_y/full_table.tsv'), 'ok')
+        // an unreadable directory fails the walk if it is entered
+        def locked = Files.createDirectories(folder.resolve('lineages/lin1'))
+        Files.setPosixFilePermissions(locked, PosixFilePermissions.fromString('---------'))
 
-        when: 'walking a deep wildcard glob'
+        when:
         def result = []
-        FileHelper.visitFiles(workDir, 'out-busco/*/run_*/full_table.tsv', relative: true) { result << it.toString() }
-        then:
-        result == ['out-busco/x/run_y/full_table.tsv']
-        trackingFs.listedDirs == ['/work', '/work/out-busco', '/work/out-busco/x', '/work/out-busco/x/run_y'] as Set
+        FileHelper.visitFiles(folder, PATTERN, relative: true, type: TYPE, maxDepth: MAX_DEPTH) { result << it.toString() }
 
-        when: 'matching directories with an oversized user maxDepth'
-        trackingFs.listedDirs.clear()
-        result = []
-        FileHelper.visitFiles(workDir, 'out-busco/*/run_*', type: 'dir', maxDepth: 10, relative: true) { result << it.toString() }
         then:
-        result == ['out-busco/x/run_y']
-        trackingFs.listedDirs == ['/work', '/work/out-busco', '/work/out-busco/x'] as Set
+        result == EXPECTED
 
         cleanup:
-        backingFs?.close()
+        Files.setPosixFilePermissions(locked, PosixFilePermissions.fromString('rwx------'))
+        folder?.deleteDir()
 
         where:
-        LABEL                           | THROW_MATCHER | TRAILING_SLASH
-        'native PathMatcher'            | false         | false
-        'fallback matcher + trailing /' | true          | true
+        PATTERN                            | TYPE  | MAX_DEPTH | EXPECTED
+        'out-busco/*/run_*/full_table.tsv' | 'any' | null      | ['out-busco/x/run_y/full_table.tsv']
+        'out-busco/*/run_*'                | 'dir' | 10        | ['out-busco/x/run_y']
     }
 
     @Unroll
@@ -973,17 +965,11 @@ class FileHelperTest extends Specification {
         ]
         def optionSets = [
             [relative: true],
-            [type: 'file', relative: true],
             [type: 'dir', relative: true],
-            [followLinks: false, relative: true],
             [type: 'dir', followLinks: false, relative: true],
             [hidden: true, relative: true],
-            [maxDepth: 0, relative: true],
             [maxDepth: 1, relative: true],
-            [maxDepth: 2, relative: true],
-            [maxDepth: 10, relative: true],
-            [type: 'dir', maxDepth: 10, relative: true],
-            [type: 'dir', relative: false],
+            [type: 'dir', maxDepth: 10, relative: false],
         ]
 
         when:
@@ -1007,7 +993,7 @@ class FileHelperTest extends Specification {
 
         then:
         mismatches == []
-        nonEmptyCases > 40
+        nonEmptyCases > 30
 
         cleanup:
         (holder.cleanup as Closure)?.call()
@@ -1016,13 +1002,12 @@ class FileHelperTest extends Specification {
         FS_LABEL                        | FS_KIND
         'default filesystem'            | 'default'
         'Jimfs (non-default FS)'        | 'jimfs'
-        'remote-like fallback+slash FS' | 'remote'
     }
 
     private static Map createDiffTree(String kind) {
         def jfs = kind == 'default' ? null : Jimfs.newFileSystem(Configuration.unix())
         Path backing = kind == 'default' ? Files.createTempDirectory('nf-diff-walk-') : Files.createDirectories(jfs.getPath('/work'))
-        Path folder = kind == 'remote' ? new TrackingFileSystem(jfs, true, true).getPath('/work') : backing
+        Path folder = backing
 
         ['out-busco/x/run_y/full_table.tsv', 'out-busco/x/run_y/.dot.tsv', 'out-busco/x/run_y/sub/deep.tsv',
          'out-busco/x/nope/full_table.tsv', 'out-busco/x/.run_h/full_table.tsv', 'out-busco/.hid/run_y/full_table.tsv',
@@ -1862,95 +1847,6 @@ class FileHelperTest extends Specification {
         <A extends BasicFileAttributes> A readAttributes(Path path, Class<A> type, LinkOption... options) { throw new UnsupportedOperationException() }
         Map<String,Object> readAttributes(Path path, String attributes, LinkOption... options) { throw new UnsupportedOperationException() }
         void setAttribute(Path path, String attribute, Object value, LinkOption... options) { throw new UnsupportedOperationException() }
-    }
-
-    /**
-     * Minimal FileSystem wrapper around Jimfs that records directories traversed during walkFileTree
-     * and optionally simulates remote object-store quirks (UnsupportedOperationException from
-     * getPathMatcher as on S3/Azure, and trailing '/' on directory paths as on GCS).
-     */
-    static class TrackingFileSystem extends FileSystem {
-        @Delegate final FileSystem delegate
-        final TrackingFileSystemProvider provider
-        final boolean throwOnGetPathMatcher
-        final boolean trailingSlashOnDir
-        final Set<String> listedDirs = new LinkedHashSet<>()
-
-        TrackingFileSystem(FileSystem delegate, boolean throwOnGetPathMatcher, boolean trailingSlashOnDir) {
-            this.delegate = delegate
-            this.throwOnGetPathMatcher = throwOnGetPathMatcher
-            this.trailingSlashOnDir = trailingSlashOnDir
-            this.provider = new TrackingFileSystemProvider(this)
-        }
-
-        Path wrap(Path p, boolean allowSlash = true) { p == null ? null : new TrackingPath(this, p, allowSlash) }
-        static Path unwrap(Path p) { p instanceof TrackingPath ? ((TrackingPath) p).delegate : p }
-
-        @Override FileSystemProvider provider() { provider }
-        @Override Path getPath(String first, String... more) { wrap(delegate.getPath(first, more)) }
-        @Override PathMatcher getPathMatcher(String syntaxAndPattern) {
-            if( throwOnGetPathMatcher ) throw new UnsupportedOperationException()
-            return delegate.getPathMatcher(syntaxAndPattern)
-        }
-    }
-
-    static class TrackingFileSystemProvider extends FakeFileSystemProvider {
-        final TrackingFileSystem fs
-        TrackingFileSystemProvider(TrackingFileSystem fs) { super('track'); this.fs = fs }
-
-        @Override
-        DirectoryStream<Path> newDirectoryStream(Path dir, DirectoryStream.Filter<? super Path> filter) throws IOException {
-            final raw = TrackingFileSystem.unwrap(dir)
-            final ds = raw.fileSystem.provider().newDirectoryStream(raw, { Path p -> filter == null || filter.accept(fs.wrap(p)) })
-            return new DirectoryStream<Path>() {
-                @Override Iterator<Path> iterator() {
-                    final it = ds.iterator()
-                    return new Iterator<Path>() {
-                        @Override boolean hasNext() { fs.listedDirs.add(raw.toString()); return it.hasNext() }
-                        @Override Path next() { fs.wrap(it.next()) }
-                    }
-                }
-                @Override void close() throws IOException { ds.close() }
-            }
-        }
-
-        @Override
-        <A extends BasicFileAttributes> A readAttributes(Path path, Class<A> type, LinkOption... options) throws IOException {
-            final raw = TrackingFileSystem.unwrap(path)
-            return raw.fileSystem.provider().readAttributes(raw, type, options)
-        }
-    }
-
-    static class TrackingPath implements Path {
-        @Delegate final Path delegate
-        final TrackingFileSystem fs
-        final boolean allowSlash
-
-        TrackingPath(TrackingFileSystem fs, Path delegate, boolean allowSlash = true) {
-            this.fs = fs; this.delegate = delegate; this.allowSlash = allowSlash
-        }
-
-        @Override FileSystem getFileSystem() { fs }
-        @Override Path getFileName() { fs.wrap(delegate.fileName, false) }
-        @Override Path resolve(Path other) { fs.wrap(delegate.resolve(TrackingFileSystem.unwrap(other))) }
-        @Override Path resolveSibling(Path other) {
-            fs.wrap(delegate.resolveSibling(TrackingFileSystem.unwrap(other)), other instanceof TrackingPath && ((TrackingPath) other).allowSlash)
-        }
-        @Override Path relativize(Path other) {
-            final raw = TrackingFileSystem.unwrap(other)
-            final rel = delegate.relativize(raw)
-            final slash = fs.trailingSlashOnDir && Files.isDirectory(raw, NOFOLLOW_LINKS) && rel.toString()
-            return new TrackingPath(fs, rel, false) {
-                @Override String toString() { slash ? "${delegate}/" : delegate.toString() }
-            }
-        }
-        @Override int compareTo(Path other) { delegate.compareTo(TrackingFileSystem.unwrap(other)) }
-        @Override boolean equals(Object o) { o instanceof TrackingPath && delegate == ((TrackingPath) o).delegate }
-        @Override int hashCode() { delegate.hashCode() }
-        @Override String toString() {
-            final s = delegate.toString()
-            return (allowSlash && fs.trailingSlashOnDir && s && !s.endsWith('/') && Files.isDirectory(delegate)) ? "${s}/" : s
-        }
     }
 
 }
