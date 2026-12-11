@@ -429,6 +429,10 @@ class SeqeraTaskHandler extends TaskHandler implements FusionAwareTask {
             log.trace "[SEQERA] Skip cancel - taskId not yet assigned"
             return
         }
+        if( executor.terminateRunOnAbort() ) {
+            log.trace "[SEQERA] Skip cancel taskId=${taskId} - run terminated"
+            return
+        }
         log.debug "[SEQERA] Cancel taskId=${taskId}"
         try {
             client.cancelTask(taskId)

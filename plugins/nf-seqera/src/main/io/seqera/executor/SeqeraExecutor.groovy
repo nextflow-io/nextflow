@@ -77,6 +77,13 @@ class SeqeraExecutor extends Executor implements ExtensionPoint {
 
     private SeqeraBatchSubmitter batchSubmitter
 
+    private volatile boolean runTerminated
+
+    /**
+     * Outcome of the run termination on abort: {@code null} until attempted. See {@link #terminateRunOnAbort()}
+     */
+    private Boolean abortTerminated
+
     @Override
     protected void register() {
         if( !isFusionEnabled() )
@@ -191,14 +198,42 @@ class SeqeraExecutor extends Executor implements ExtensionPoint {
         this.batchSubmitter.start()
     }
 
-    protected void terminateRun() {
-        if (!runId) {
+    protected synchronized void terminateRun() {
+        if (!runId || runTerminated) {
             return
         }
         final stopReason = truncate(session.fault?.report, 10_000)
         log.debug "[SEQERA] Terminating run: ${runId}; stopReason: ${stopReason}"
         client.terminateRun(runId, new TerminateRunRequest().stopReason(stopReason))
+        runTerminated = true
         log.debug "[SEQERA] Run terminated"
+    }
+
+    /**
+     * Terminate the run when the session is aborted, so that the scheduler cancels all its
+     * tasks with a single request.
+     *
+     * On abort Nextflow kills the running tasks one at a time, and cancelling each with its own
+     * request can take longer than the process has before it is killed (e.g. a Platform cancel),
+     * leaving the tasks not reached yet running. Terminating the run cancels them all at once.
+     * Only the first call sends the request; when it fails the tasks are cancelled one by one.
+     *
+     * @return {@code true} when the run is terminated, so a task needs no cancel request of its own
+     */
+    synchronized boolean terminateRunOnAbort() {
+        if( !session.isAborted() )
+            return false
+        if( abortTerminated == null ) {
+            try {
+                terminateRun()
+                abortTerminated = true
+            }
+            catch (Throwable t) {
+                log.warn "[SEQERA] Failed to terminate run ${runId} -- tasks are cancelled one by one", t
+                abortTerminated = false
+            }
+        }
+        return abortTerminated
     }
 
     @Override
