@@ -19,6 +19,7 @@ package nextflow.script.dsl
 import spock.lang.Specification
 import spock.lang.Unroll
 
+import nextflow.script.BaseScript
 import nextflow.script.ProcessConfig
 /**
  *
@@ -209,6 +210,42 @@ class ProcessConfigBuilderTest extends Specification {
         config.maxRetries == 10
     }
 
+
+    def 'should not override explicit settings equal to the built-in defaults' () {
+        given:
+        def settings = [
+                maxRetries: 3,
+                maxErrors: 10,
+                debug: true,
+                'withName:foo': [ maxRetries: 1, maxErrors: -1, debug: false ]
+        ]
+
+        when:
+        def config = new ProcessConfig(Mock(BaseScript), 'foo')
+        new ProcessConfigBuilder(config).applyConfig(settings, 'foo', 'foo', 'foo')
+        then:
+        config.maxRetries == 1
+        config.maxErrors == -1
+        config.debug == false
+
+        when:
+        config = new ProcessConfig(Mock(BaseScript), 'bar')
+        def builder = new ProcessConfigBuilder(config)
+        builder.maxRetries 1
+        builder.applyConfig(settings, 'bar', 'bar', 'bar')
+        then:
+        config.maxRetries == 1
+        config.maxErrors == 10
+        config.debug == true
+
+        when:
+        config = new ProcessConfig(Mock(BaseScript), 'bar').clone()
+        new ProcessConfigBuilder(config).applyConfig(settings, 'bar', 'bar', 'bar')
+        then:
+        config.maxRetries == 3
+        config.maxErrors == 10
+        config.debug == true
+    }
 
     def 'should apply pod configs' () {
 
