@@ -23,3 +23,25 @@
 /nextflow/azure                    /nextflow/reference/executor/azure-batch         301
 /nextflow/google                   /nextflow/reference/executor/google-batch        301
 /nextflow/kubernetes               /nextflow/reference/executor/kubernetes          301
+
+# Migration guides: the pages use hyphenated slugs (/nextflow/migrations/26-10), but
+# 404s show visitors and AI agents requesting dotted and "migrating-to-" forms.
+# Trailing-slash twins are added at deploy by seqeralabs/docs.
+/nextflow/migrations/24.04                         /nextflow/migrations/24-04               301
+/nextflow/migrations/migrating-to-24.04            /nextflow/migrations/24-04               301
+/nextflow/migrations/migrating-to-24-04            /nextflow/migrations/24-04               301
+/nextflow/migrations/24.10                         /nextflow/migrations/24-10               301
+/nextflow/migrations/migrating-to-24.10            /nextflow/migrations/24-10               301
+/nextflow/migrations/migrating-to-24-10            /nextflow/migrations/24-10               301
+/nextflow/migrations/25.04                         /nextflow/migrations/25-04               301
+/nextflow/migrations/migrating-to-25.04            /nextflow/migrations/25-04               301
+/nextflow/migrations/migrating-to-25-04            /nextflow/migrations/25-04               301
+/nextflow/migrations/25.10                         /nextflow/migrations/25-10               301
+/nextflow/migrations/migrating-to-25.10            /nextflow/migrations/25-10               301
+/nextflow/migrations/migrating-to-25-10            /nextflow/migrations/25-10               301
+/nextflow/migrations/26.04                         /nextflow/migrations/26-04               301
+/nextflow/migrations/migrating-to-26.04            /nextflow/migrations/26-04               301
+/nextflow/migrations/migrating-to-26-04            /nextflow/migrations/26-04               301
+/nextflow/migrations/26.10                         /nextflow/migrations/26-10               301
+/nextflow/migrations/migrating-to-26.10            /nextflow/migrations/26-10               301
+/nextflow/migrations/migrating-to-26-10            /nextflow/migrations/26-10               301
