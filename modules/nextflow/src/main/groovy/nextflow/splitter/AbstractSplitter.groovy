@@ -107,7 +107,7 @@ abstract class AbstractSplitter<T> implements SplitterStrategy {
     protected Object getTargetObj() { targetObj }
 
     /**
-     * @return The target object that receives the splitted chunks. It can be a {@link groovyx.gpars.dataflow.DataflowChannel} or a {@code List}
+     * @return The target object that receives the splitted chunks. It can be a {@link groovyx.gpars.dataflow.DataflowWriteChannel} or a {@code List}
      */
     def getInto() { into }
 
@@ -136,7 +136,7 @@ abstract class AbstractSplitter<T> implements SplitterStrategy {
      * Apply the splitting operation on the given object
      *
      * @param index the current split count
-     * @return Either {@link groovyx.gpars.dataflow.DataflowChannel} or a {@code List} which holds the splitted chunks
+     * @return Either {@link groovyx.gpars.dataflow.DataflowWriteChannel} or a {@code List} which holds the splitted chunks
      */
     final apply() {
 
@@ -259,7 +259,7 @@ abstract class AbstractSplitter<T> implements SplitterStrategy {
      *
      * @param targetObject The actual object to be splitted
      * @param index the current split count
-     * @return Either {@link groovyx.gpars.dataflow.DataflowChannel} or a {@code List} which holds the splitted chunks
+     * @return Either {@link groovyx.gpars.dataflow.DataflowWriteChannel} or a {@code List} which holds the splitted chunks
      */
     abstract protected process( T targetObject )
 
@@ -458,7 +458,8 @@ abstract class AbstractSplitter<T> implements SplitterStrategy {
 
     /**
      * Given a {@link Path} return a new {@link InputStream} associated to it.
-     * When the file name ends with {@code .gz} the stream is filtered by a {@link GZIPInputStream}
+     * The {@code decompress} option controls gzip decompression if set. Otherwise, a
+     * {@link GZIPInputStream} is used when the file name ends with {@code .gz}.
      *
      * @param path An path for an existing file
      * @return The {@link InputStream} object for the given file
@@ -467,10 +468,8 @@ abstract class AbstractSplitter<T> implements SplitterStrategy {
 
         def result = Files.newInputStream(path)
 
-        if( decompress == null && path.name.endsWith('.gz') )
-            decompress = true
-
-        if( decompress ) {
+        final shouldDecompress = decompress != null ? decompress : path.name.endsWith('.gz')
+        if( shouldDecompress ) {
             log.debug "Creating gzip splitter for: $path"
             return new GZIPInputStream(result)
         }

@@ -17,7 +17,6 @@
 package nextflow.cli
 
 import java.lang.management.ManagementFactory
-import java.nio.file.spi.FileSystemProvider
 
 import com.beust.jcommander.Parameter
 import com.beust.jcommander.Parameters
@@ -28,6 +27,7 @@ import groovy.util.logging.Slf4j
 import nextflow.BuildInfo
 import nextflow.SysEnv
 import nextflow.exception.AbortOperationException
+import nextflow.file.FileHelper
 import nextflow.plugin.DefaultPlugins
 import nextflow.plugin.Plugins
 import nextflow.scm.AssetManager
@@ -77,7 +77,9 @@ class CmdInfo extends CmdBase {
         }
 
         Plugins.init()
-        try (final manager = new AssetManager(args[0])) {
+        // a registry pipeline is cached under its registry name
+        final name = RegistrySupport.registryAddress(args[0], null) { RegistrySupport.registryConfig(this) }?.name
+        try (final manager = new AssetManager(name ?: args[0], null, null, null, name)) {
             if( manager.isNotInitialized() ) {
                 throw new AbortOperationException("Unknown project `${args[0]}`")
             }
@@ -233,7 +235,7 @@ class CmdInfo extends CmdBase {
 
         // file system
         result << BLANK << "File systems: "
-        result << FileSystemProvider.installedProviders().collect { it.scheme }.join(', ')
+        result << FileHelper.getProviderSchemes().join(', ')
         result << NEWLINE
 
         // plugins

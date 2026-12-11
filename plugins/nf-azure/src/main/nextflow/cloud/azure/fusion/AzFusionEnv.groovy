@@ -53,7 +53,7 @@ class AzFusionEnv implements FusionEnv {
         }
 
         final cfg = AzConfig.config
-        final managedIdentityId = cfg.batch().poolIdentityClientId
+        final managedIdentityId = cfg.storage().nodeIdentity ?: cfg.batch().poolIdentityClientId
         final result = new LinkedHashMap(10)
 
         if (!cfg.storage().accountName) {
@@ -74,6 +74,10 @@ class AzFusionEnv implements FusionEnv {
             // However if set to 'true' it will use whichever is available.
             // This can be helpful if the pools have different managed identities.
             if (managedIdentityId != 'auto') {
+                // Fusion 2.6.17 renamed FUSION_AZ_MSI_CLIENT_ID to FUSION_AZURE_MSI_CLIENT_ID.
+                // Set both so that older Fusion releases, which only read the old name, keep working;
+                // newer ones apply the new name and ignore the deprecated one.
+                result.FUSION_AZURE_MSI_CLIENT_ID = managedIdentityId
                 result.FUSION_AZ_MSI_CLIENT_ID = managedIdentityId
             }
             // No SAS token is added or generated
@@ -82,7 +86,7 @@ class AzFusionEnv implements FusionEnv {
 
         // OneLake only accepts Entra tokens, so a SAS token cannot be used
         if( AzFileSystemProvider.isOneLake(endpoint) )
-            throw new IllegalArgumentException("Fusion with OneLake requires a managed identity -- set `azure.batch.poolIdentityClientId`")
+            throw new IllegalArgumentException("Fusion with OneLake requires a managed identity -- set `azure.storage.nodeIdentity` or `azure.batch.poolIdentityClientId`")
 
         // If no managed identity, use the standard environment with SAS token
         result.AZURE_STORAGE_SAS_TOKEN = getOrCreateSasToken()
