@@ -97,7 +97,8 @@ so an agent's runtime is pinned as reproducibly as its model. `push` therefore p
 only if the tag does not exist yet: an already published tag is a no-op that exits 0, so
 a failed release can be re-run, and overwriting one takes an explicit -f. "Already
 published" means its manifest carries every requested platform - a tag that exists but is
-single-arch is a failure, not a skip.
+single-arch is a failure, not a skip - and every layer of each platform can be pulled. A tag
+whose layers have gone missing from the registry is rebuilt and pushed again to repair it.
 TXT
   exit "${1:-0}"
 }
@@ -277,6 +278,34 @@ verify_manifest() {
   echo "$manifest" | grep -E '^(Name|Digest):|Platform:'
 }
 
+# Assert that every layer of every requested platform published under $REF can be fetched, by
+# pulling each platform's image by digest. A manifest can outlive the layers it references - a
+# registry cleanup that deletes blobs but not the tag leaves an image that inspects as complete and
+# fails every pull - so verify_manifest alone cannot tell a published image from a broken one.
+# Pulling by digest leaves the local tag alone, so an arm64 pull on an amd64 host cannot shadow
+# the runnable image. Returns 1 when a layer is missing from the registry, which the caller
+# repairs by pushing again; dies on any other pull failure, since overwriting a published tag
+# is not an answer to an unreachable or unauthenticated registry.
+verify_layers() {
+  local entries digest out p wanted
+  entries=$(docker buildx imagetools inspect "$REF" \
+    --format '{{range .Manifest.Manifests}}{{.Digest}} {{.Platform.OS}}/{{.Platform.Architecture}}{{with .Platform.Variant}}/{{.}}{{end}}{{"\n"}}{{end}}') \
+    || die "cannot inspect $REF"
+  IFS=',' read -ra wanted <<< "$PLATFORMS"
+  for p in "${wanted[@]}"; do
+    digest=$(awk -v p="$p" '$2 == p || index($2, p "/v") == 1 { print $1; exit }' <<< "$entries")
+    [[ -n $digest ]] || die "no $p manifest in $REF"
+    echo "==> pulling the $p image of $REF to check its layers"
+    if ! out=$(docker pull -q --platform "$p" "${REGISTRY%/}/$IMAGE@$digest" 2>&1); then
+      if grep -Eqi 'not found|blob unknown|unknown blob|manifest unknown' <<< "$out"; then
+        echo "$out" >&2
+        return 1
+      fi
+      die "cannot pull the $p image of $REF: $out"
+    fi
+  done
+}
+
 cmd_push() {
   echo "==> building $PLATFORMS and pushing $REF"
   # naming the registry, because an authentication failure surfaces here as a build failure and
@@ -287,6 +316,7 @@ cmd_push() {
 
   echo "==> verifying the pushed manifest"
   verify_manifest || die "cannot inspect $REF after push"
+  verify_layers || die "$REF was pushed but some of its layers cannot be pulled"
   echo "==> OK - $REF carries every requested platform"
   echo "    point the examples at it:  agent.container = '$REF'"
 }
@@ -300,9 +330,14 @@ if [[ $CMD == push ]] && (( ! FORCE )); then
   # An unreadable manifest ("absent", "unreachable" and "unauthenticated" are all non-zero and
   # indistinguishable) falls through to build-and-push and fails at the push, where the error is
   # accurate. The push, not this probe, is the authority on what is published.
+  # A complete manifest whose layers cannot all be pulled is broken, not published: the tag never
+  # pulls again until it is pushed, so it is repaired by rebuilding it rather than skipped.
   if verify_manifest >/dev/null; then
-    echo "==> $REF is already published with every requested platform - nothing to do (-f rebuilds and overwrites it)"
-    exit 0
+    if verify_layers; then
+      echo "==> $REF is already published with every requested platform - nothing to do (-f rebuilds and overwrites it)"
+      exit 0
+    fi
+    echo "==> $REF is published but some of its layers are missing from the registry - rebuilding and pushing it to repair it"
   fi
 fi
 
