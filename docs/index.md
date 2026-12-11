@@ -188,6 +188,7 @@ tutorials/data-lineage
 tutorials/workflow-outputs
 tutorials/static-types
 tutorials/static-types-operators
+tutorials/domain-errors
 tutorials/metrics
 tutorials/flux
 ```
