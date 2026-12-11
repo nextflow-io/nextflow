@@ -23,6 +23,7 @@ import groovy.transform.PackageScope
 import groovy.util.logging.Slf4j
 import nextflow.Global
 import nextflow.cloud.azure.config.AzConfig
+import nextflow.cloud.azure.nio.AzFileSystemProvider
 import nextflow.cloud.azure.nio.AzPath
 import nextflow.exception.AbortOperationException
 import nextflow.executor.Executor
@@ -101,8 +102,13 @@ class AzBatchExecutor extends Executor implements ExtensionPoint {
         azConfig = AzConfig.getConfig(session)
         batchService = new AzBatchService(this)
 
-        // Generate an account SAS token using either activeDirectory configs or storage account keys
-        if (!azConfig.storage().sasToken) {
+        // OneLake rejects SAS tokens, so tasks can only access it through Fusion with a node identity
+        if( AzFileSystemProvider.isOneLake(azConfig.storage().endpoint) && !batchService.useNodeIdentity() )
+            throw new AbortOperationException("Azure Batch with OneLake requires Fusion with a node managed identity -- enable `fusion.enabled` and set `azure.storage.nodeIdentity` or `azure.batch.poolIdentityClientId`")
+
+        // Generate an account SAS token using either activeDirectory configs or storage account keys.
+        // Not needed when Fusion uses a node managed identity, e.g. OneLake, which rejects container SAS tokens.
+        if (!azConfig.storage().sasToken && !batchService.useNodeIdentity()) {
             azConfig.storage().sasToken = azConfig.activeDirectory().isConfigured() || azConfig.managedIdentity().isConfigured()
                     ? AzHelper.generateContainerSasWithActiveDirectory(workDir, azConfig.storage().tokenDuration)
                     : AzHelper.generateAccountSasWithAccountKey(workDir, azConfig.storage().tokenDuration)
