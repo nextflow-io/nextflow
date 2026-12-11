@@ -10,7 +10,7 @@ A great way to contribute to Nextflow is to answer user questions on the [commun
 
 ## Documentation Changes
 
-Propose changes to the [Nextflow documentation](https://docs.seqera.io/nextflow/) by editing the source files in the [.docusaurus_site](https://github.com/nextflow-io/nextflow/tree/master/.docusaurus_site) directory. The `README.md` in that directory describes how to build and preview the docs locally. Finally, open a pull request with the proposed changes.
+Propose changes to the [Nextflow documentation](https://docs.seqera.io/nextflow/) by editing the source files in the [docs](https://github.com/nextflow-io/nextflow/tree/master/docs) directory. The [`.docusaurus_site/README.md`](https://github.com/nextflow-io/nextflow/blob/master/.docusaurus_site/README.md) describes how to build and preview the docs locally. Finally, open a pull request with the proposed changes.
 
 ## Bug Reports
 
