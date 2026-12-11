@@ -45,3 +45,7 @@
 /nextflow/migrations/26.10                         /nextflow/migrations/26-10               301
 /nextflow/migrations/migrating-to-26.10            /nextflow/migrations/26-10               301
 /nextflow/migrations/migrating-to-26-10            /nextflow/migrations/26-10               301
+
+# Old "preparing-for" slugs of the strict syntax and static typing pages.
+/nextflow/preparing-for-strict-syntax              /nextflow/strict-syntax                  301
+/nextflow/preparing-for-static-typing              /nextflow/static-typing-prep             301
