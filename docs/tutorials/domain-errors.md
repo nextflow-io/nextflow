@@ -141,10 +141,6 @@ Some tools do not fail at all on bad data. For example, [STAR](https://github.co
 ```nextflow
 nextflow.enable.types = true
 
-params {
-    min_mapped_reads: Float = 5
-}
-
 process STAR_ALIGN {
     tag id
     conda 'bioconda::star=2.7.11b'
@@ -186,6 +182,10 @@ The helper function extracts the percentage of uniquely mapped reads from the ST
 The workflow separates the results in the same way as before:
 
 ```nextflow
+params {
+    min_mapped_reads: Float = 5
+}
+
 workflow {
     samples = channel.of(
         record(id: 'yeast', reads: file('yeast.fastq.gz')),
