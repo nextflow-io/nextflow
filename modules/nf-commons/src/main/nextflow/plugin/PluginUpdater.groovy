@@ -90,7 +90,12 @@ class PluginUpdater extends UpdateManager {
     }
 
     PluginUpdater(CustomPluginManager pluginManager, Path pluginsRoot, URL repo, boolean offline) {
-        super(pluginManager, wrap(repo, pluginsRoot, offline))
+        this(pluginManager, wrap(repo, pluginsRoot, offline), pluginsRoot, offline)
+    }
+
+    @PackageScope
+    PluginUpdater(CustomPluginManager pluginManager, List<UpdateRepository> repos, Path pluginsRoot, boolean offline) {
+        super(pluginManager, repos)
         this.offline = offline
         this.pluginsStore = pluginsRoot
         this.pluginManager = pluginManager
@@ -166,10 +171,7 @@ class PluginUpdater extends UpdateManager {
             result.add(new LocalUpdateRepository('downloaded', local))
         }
         else {
-            def remoteRepo = remote.path.endsWith('.json')
-                ? new DefaultUpdateRepository('nextflow.io', remote)
-                : new HttpPluginRepository('registry', remote.toURI())
-
+            final remoteRepo = new HttpPluginRepository('registry', remote.toURI())
             log.debug "Using plugin repository: ${remoteRepo.getClass().getSimpleName()} [${remoteRepo.id}]; url=${remote}"
             result.add(remoteRepo)
             result.addAll(customRepos())
@@ -177,8 +179,8 @@ class PluginUpdater extends UpdateManager {
         return result
     }
 
-    /** Ids of the default registry repositories created by {@link #wrap} */
-    private static final List<String> DEFAULT_REGISTRY_REPO_IDS = ['registry', 'nextflow.io']
+    /** Id of the default registry repository created by {@link #wrap} */
+    private static final List<String> DEFAULT_REGISTRY_REPO_IDS = ['registry']
 
     /**
      * Apply the plugin registry endpoints declared in the {@code registry} config scope.

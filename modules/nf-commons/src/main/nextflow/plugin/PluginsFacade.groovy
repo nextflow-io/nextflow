@@ -22,7 +22,6 @@ import java.util.concurrent.ConcurrentHashMap
 
 import groovy.transform.CompileStatic
 import groovy.transform.Memoized
-import groovy.transform.PackageScope
 import groovy.util.logging.Slf4j
 import nextflow.Const
 import nextflow.SysEnv
@@ -44,9 +43,6 @@ import org.pf4j.PluginWrapper
 @Slf4j
 @CompileStatic
 class PluginsFacade implements PluginStateListener {
-
-    @PackageScope
-    final static String LEGACY_PLUGINS_REPO = 'https://raw.githubusercontent.com/nextflow-io/plugins/main/plugins.json'
 
     final static String NEXTFLOW_PLUGINS_REPO = 'https://registry.nextflow.io/api'
 
@@ -82,7 +78,7 @@ class PluginsFacade implements PluginStateListener {
     }
 
     PluginsFacade(Path root, String mode=PROD_MODE, boolean offline=false,
-                  String indexUrl=LEGACY_PLUGINS_REPO) {
+                  String indexUrl=NEXTFLOW_PLUGINS_REPO) {
         this.mode = mode
         this.root = root
         this.offline = offline
@@ -123,13 +119,14 @@ class PluginsFacade implements PluginStateListener {
         if( !url.startsWith('https://') && !url.startsWith('http://') ) {
             throw new IllegalArgumentException("Plugins registry URL must start with 'http://' or 'https://': $url")
         }
-        if( url == LEGACY_PLUGINS_REPO ) {
-            return true
-        }
         final hostname = URI.create(url).authority
         return hostname.endsWith('.nextflow.io')
             || hostname.endsWith('.nextflow.com')
             || hostname.endsWith('.seqera.io')
+    }
+
+    static protected boolean isLegacyIndex(String url) {
+        return URI.create(url).path?.endsWith('.json')
     }
 
     protected String getPluginsRegistryUrl() {
@@ -139,7 +136,7 @@ class PluginsFacade implements PluginStateListener {
             return NEXTFLOW_PLUGINS_REPO
         }
         log.debug "Detected NXF_PLUGINS_REGISTRY_URL=$url"
-        if( !isSupportedIndex(url) ) {
+        if( !isSupportedIndex(url) && !isLegacyIndex(url) ) {
             // warn that this is experimental behaviour
             log.warn """\
                 =======================================================================
@@ -256,6 +253,8 @@ class PluginsFacade implements PluginStateListener {
     }
 
     protected PluginUpdater createUpdater(Path root, CustomPluginManager manager) {
+        if( !offline && isLegacyIndex(indexUrl) )
+            throw new AbortOperationException("The legacy plugin index is no longer supported -- set NXF_PLUGINS_REGISTRY_URL to a plugin registry URL (e.g. ${NEXTFLOW_PLUGINS_REPO}) or unset it to use the default registry: ${indexUrl}")
         // in dev mode, plugins that are not built locally (e.g. third-party plugins)
         // are downloaded into the user plugins store instead of the dev plugins root
         final store = mode==DEV_MODE ? devPluginsStore() : root

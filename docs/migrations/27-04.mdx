@@ -61,6 +61,8 @@ Use `nextflow self-update -clean` to delete every installed Nextflow version exc
 
 - The `kuberun` command was removed. Use the [nf-kuberun](https://github.com/nextflow-io/nf-kuberun) plugin (`nextflow plugin nf-kuberun:run`) or launch the pipeline in a pod with Fusion instead.
 
+- The [legacy plugin index](https://github.com/nextflow-io/plugins) is no longer supported. Nextflow fails if [`NXF_PLUGINS_REGISTRY_URL`][env-vars-NXF_PLUGINS_REGISTRY_URL] is set to a `plugins.json` URL. Unset it to use the default [plugin registry][plugin-registry-page], or set it to the URL of another registry.
+
 - The Nextflow launcher can no longer run Nextflow versions older than 24.07.0-edge, e.g. with `NXF_VER`. To run an older version, use the launcher script from that version.
 
 - Process [`env` inputs][process-env-inputs] are exported verbatim. Shell syntax in the value, such as `$VAR`, `$(...)`, and backticks, is no longer expanded. To reference another environment variable, set it in the task script instead. Variables in the `env` config scope are still expanded.
@@ -98,7 +100,9 @@ Use `nextflow self-update -clean` to delete every installed Nextflow version exc
 [config-mail-smtp-timeout]: ../reference/config/mail#mailsmtptimeout
 [config-mail-smtp-writetimeout]: ../reference/config/mail#mailsmtpwritetimeout
 [env-vars-NXF_OPTS]: ../reference/env-vars#nxf_opts
+[env-vars-NXF_PLUGINS_REGISTRY_URL]: ../reference/env-vars#nxf_plugins_registry_url
 [pipeline-composition]: ../workflow-typed#pipeline-composition
+[plugin-registry-page]: ../plugins/plugin-registry
 [process-env-inputs]: ../process#input-environment-variables-env
 [stdlib-types]: ../reference/stdlib-types
 [workflow-typed-registry]: ../workflow-typed#including-a-pipeline-from-the-registry

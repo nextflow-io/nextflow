@@ -23,6 +23,7 @@ import java.nio.file.Paths
 import com.sun.net.httpserver.HttpServer
 import nextflow.SysEnv
 import nextflow.config.RegistryConfig
+import nextflow.exception.AbortOperationException
 import spock.lang.Specification
 import spock.lang.Unroll
 /**
@@ -41,7 +42,7 @@ class PluginsFacadeTest extends Specification {
         def folder = Files.createTempDirectory('test')
         def plugins = new PluginsFacade(folder)
         plugins.env = [:]
-        plugins.indexUrl = "http://localhost:${port}/plugins.json"
+        plugins.indexUrl = "http://localhost:${port}/"
 
         when:
         plugins.init()
@@ -638,6 +639,40 @@ class PluginsFacadeTest extends Specification {
         'https://foo.seqera.io'         | true
         and:
         'https://foo.nf.io'             | false
+    }
+
+    @Unroll
+    def 'check is a legacy plugins index' () {
+        expect:
+        PluginsFacade.isLegacyIndex(INDEX) == EXPECTED
+
+        where:
+        INDEX                                                                     | EXPECTED
+        'https://raw.githubusercontent.com/nextflow-io/plugins/main/plugins.json' | true
+        'http://localhost:8080/plugins.json?ref=main'                             | true
+        'https://registry.nextflow.io/api'                                        | false
+        'https://registry.nextflow.io/api/'                                       | false
+    }
+
+    def 'should reject the legacy plugins index' () {
+        given:
+        def folder = Files.createTempDirectory('test')
+        def url = 'https://raw.githubusercontent.com/nextflow-io/plugins/main/plugins.json'
+
+        when:
+        new PluginsFacade(folder, 'prod', false, url).createUpdater(folder, new LocalPluginManager(folder))
+        then:
+        def e = thrown(AbortOperationException)
+        e.message.contains('legacy plugin index is no longer supported')
+        e.message.contains(url)
+
+        when:
+        def updater = new PluginsFacade(folder, 'prod', true, url).createUpdater(folder, new LocalPluginManager(folder))
+        then:
+        updater.getRepositories()*.id == ['downloaded']
+
+        cleanup:
+        folder?.deleteDir()
     }
 
     @Unroll
