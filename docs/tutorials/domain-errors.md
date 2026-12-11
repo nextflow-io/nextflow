@@ -156,6 +156,7 @@ process STAR_ALIGN {
     )
     index: Path
     gtf: Path
+    min_mapped_reads: Float
 
     output:
     record(
@@ -163,7 +164,7 @@ process STAR_ALIGN {
         bam: file("${id}.Aligned.out.bam"),
         log: file("${id}.Log.final.out"),
         percent_mapped: percentMapped(file("${id}.Log.final.out")),
-        failed: percentMapped(file("${id}.Log.final.out")) < params.min_mapped_reads,
+        failed: percentMapped(file("${id}.Log.final.out")) < min_mapped_reads,
     )
 
     script:
@@ -180,7 +181,7 @@ def percentMapped(log: Path) -> Float {
 }
 ```
 
-The helper function extracts the percentage of uniquely mapped reads from the STAR log, and the `failed` flag compares it against a threshold that can be configured with a pipeline parameter.
+The helper function extracts the percentage of uniquely mapped reads from the STAR log, and the `failed` flag compares it against a minimum threshold. The threshold is provided as a process input, so that it can be controlled by the pipeline (e.g. with a pipeline parameter).
 
 The workflow separates the results in the same way as before:
 
@@ -191,7 +192,7 @@ workflow {
         record(id: 'sarscov2', reads: file('sarscov2.fastq.gz')),
     )
 
-    results = STAR_ALIGN(samples, file('star'), file('genes.gtf'))
+    results = STAR_ALIGN(samples, file('star'), file('genes.gtf'), params.min_mapped_reads)
 
     passed = results.filter { r -> !r.failed }
     failed = results.filter { r -> r.failed }
