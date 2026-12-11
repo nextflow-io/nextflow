@@ -436,15 +436,13 @@ class AgentConfigSelectorTest extends Dsl2Spec {
         newAgent().buildAgentTask(['hello']).config.cpus == 1
     }
 
-    def 'a plain value beats a matching selector when the selector value equals the built-in default'() {
-        given: 'the inherited `process` quirk: applyConfigDefaults re-applies a plain value when the'
-        // current value still EQUALS ProcessConfig.DEFAULT_CONFIG (ProcessConfigBuilder.applyConfigDefaults),
-        // and DEFAULT_CONFIG.maxRetries == 1. This is exact `process` parity, deliberately not fixed.
+    def 'a matching selector beats a plain value even when the selector value equals the built-in default'() {
+        given: 'same as `process`: an explicit value equal to ProcessConfig.DEFAULT_CONFIG is not overridden (#8179)'
         AgentRunnerProvider.testRunner = canonicalRunner()
         containerizedSession([agent: [maxRetries: 5, 'withName:qa': [maxRetries: 1]]])
 
         expect:
-        newAgent().buildAgentTask(['hello']).config.maxRetries == 5
+        newAgent().buildAgentTask(['hello']).config.maxRetries == 1
     }
 
     def 'the agent-only axis is selector-resolved end to end'() {
