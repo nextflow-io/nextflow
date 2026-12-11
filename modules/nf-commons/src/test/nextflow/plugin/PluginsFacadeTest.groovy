@@ -460,10 +460,10 @@ class PluginsFacadeTest extends Specification {
         expect:
         facade.getPluginsMode() == EXPECTED
         where:
-        ENV                             | EXPECTED
-        [NXF_PLUGINS_MODE: 'foo']       | 'foo'
-        [NXF_HOME: 'something']         | 'prod'
-        [:]                             | 'dev'
+        ENV                       | EXPECTED
+        [NXF_PLUGINS_MODE: 'foo'] | 'foo'
+        [NXF_HOME: 'something']   | 'prod'
+        [:]                       | 'dev'
     }
 
     @Unroll
@@ -642,28 +642,31 @@ class PluginsFacadeTest extends Specification {
     }
 
     @Unroll
-    def 'check is a legacy plugins index' () {
+    def 'should get the plugins registry url' () {
+        given:
+        def facade = new PluginsFacade(env: ENV)
+
         expect:
-        PluginsFacade.isLegacyIndex(INDEX) == EXPECTED
+        facade.getPluginsRegistryUrl() == EXPECTED
 
         where:
-        INDEX                                                                     | EXPECTED
-        'https://raw.githubusercontent.com/nextflow-io/plugins/main/plugins.json' | true
-        'http://localhost:8080/plugins.json?ref=main'                             | true
-        'https://registry.nextflow.io/api'                                        | false
-        'https://registry.nextflow.io/api/'                                       | false
+        ENV                                                                                           | EXPECTED
+        [:]                                                                                           | 'https://registry.nextflow.io/api'
+        [NXF_PLUGINS_REGISTRY_URL: 'https://raw.githubusercontent.com/nextflow-io/plugins/main/plugins.json'] | 'https://registry.nextflow.io/api'
+        [NXF_PLUGINS_REGISTRY_URL: 'https://example.com/plugins.json']                                | 'https://example.com/plugins.json'
+        [NXF_PLUGINS_REGISTRY_URL: 'https://registry.example.com/api']                                | 'https://registry.example.com/api'
     }
 
-    def 'should reject the legacy plugins index' () {
+    def 'should reject a legacy plugins index' () {
         given:
         def folder = Files.createTempDirectory('test')
-        def url = 'https://raw.githubusercontent.com/nextflow-io/plugins/main/plugins.json'
+        def url = 'https://example.com/plugins.json'
 
         when:
         new PluginsFacade(folder, 'prod', false, url).createUpdater(folder, new LocalPluginManager(folder))
         then:
         def e = thrown(AbortOperationException)
-        e.message.contains('legacy plugin index is no longer supported')
+        e.message.contains('legacy plugin index, which is no longer supported')
         e.message.contains(url)
 
         when:

@@ -36,6 +36,7 @@ import groovy.util.logging.Slf4j
 import nextflow.BuildInfo
 import nextflow.SysEnv
 import nextflow.config.RegistryConfig
+import nextflow.exception.AbortOperationException
 import nextflow.extension.Bolts
 import nextflow.extension.FilesEx
 import nextflow.file.FileHelper
@@ -171,7 +172,7 @@ class PluginUpdater extends UpdateManager {
             result.add(new LocalUpdateRepository('downloaded', local))
         }
         else {
-            final remoteRepo = new HttpPluginRepository('registry', remote.toURI())
+            final remoteRepo = new HttpPluginRepository(DEFAULT_REGISTRY_ID, remote.toURI())
             log.debug "Using plugin repository: ${remoteRepo.getClass().getSimpleName()} [${remoteRepo.id}]; url=${remote}"
             result.add(remoteRepo)
             result.addAll(customRepos())
@@ -180,7 +181,15 @@ class PluginUpdater extends UpdateManager {
     }
 
     /** Id of the default registry repository created by {@link #wrap} */
-    private static final List<String> DEFAULT_REGISTRY_REPO_IDS = ['registry']
+    private static final String DEFAULT_REGISTRY_ID = 'registry'
+
+    /**
+     * Whether the given URL is a pf4j JSON index (e.g. the legacy plugin index)
+     * rather than a plugin registry.
+     */
+    static boolean isLegacyIndex(String url) {
+        return URI.create(url).path?.endsWith('.json')
+    }
 
     /**
      * Apply the plugin registry endpoints declared in the {@code registry} config scope.
@@ -205,10 +214,13 @@ class PluginUpdater extends UpdateManager {
             return
         registryReposApplied = true
         final urls = registryConfig.getAllUrls()
-        // the configured registries take over: drop the default registry repository(ies).
+        final legacy = urls.find { String url -> isLegacyIndex(url) }
+        if( legacy )
+            throw new AbortOperationException("registry.url contains a legacy plugin index, which is not supported: ${legacy} -- use a plugin registry URL instead")
+        // the configured registries take over: drop the default registry repository.
         // Mutate the list directly rather than removeRepository(id): pf4j-update 2.3.0 logs a
         // misleading "Repository with id X not found" warning even on a successful removal.
-        this.@repositories.removeIf { it.id in DEFAULT_REGISTRY_REPO_IDS }
+        this.@repositories.removeIf { it.id == DEFAULT_REGISTRY_ID }
         final existingIds = this.@repositories*.id as Set
         int counter = 0
         for( String url : urls ) {

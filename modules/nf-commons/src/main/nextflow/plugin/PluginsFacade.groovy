@@ -46,6 +46,9 @@ class PluginsFacade implements PluginStateListener {
 
     final static String NEXTFLOW_PLUGINS_REPO = 'https://registry.nextflow.io/api'
 
+    // mirrored by the registry, so it falls back to the default registry
+    final static String LEGACY_PLUGINS_INDEX = 'https://raw.githubusercontent.com/nextflow-io/plugins/main/plugins.json'
+
     private static final String DEV_MODE = 'dev'
     private static final String PROD_MODE = 'prod'
     private Map<String,String> env = SysEnv.get()
@@ -125,10 +128,6 @@ class PluginsFacade implements PluginStateListener {
             || hostname.endsWith('.seqera.io')
     }
 
-    static protected boolean isLegacyIndex(String url) {
-        return URI.create(url).path?.endsWith('.json')
-    }
-
     protected String getPluginsRegistryUrl() {
         final url = env.get('NXF_PLUGINS_REGISTRY_URL')
         if( !url ) {
@@ -136,7 +135,11 @@ class PluginsFacade implements PluginStateListener {
             return NEXTFLOW_PLUGINS_REPO
         }
         log.debug "Detected NXF_PLUGINS_REGISTRY_URL=$url"
-        if( !isSupportedIndex(url) && !isLegacyIndex(url) ) {
+        if( url == LEGACY_PLUGINS_INDEX ) {
+            log.warn "NXF_PLUGINS_REGISTRY_URL points to the legacy plugin index, which is no longer supported -- using the default plugin registry instead (${NEXTFLOW_PLUGINS_REPO})"
+            return NEXTFLOW_PLUGINS_REPO
+        }
+        if( !isSupportedIndex(url) && !PluginUpdater.isLegacyIndex(url) ) {
             // warn that this is experimental behaviour
             log.warn """\
                 =======================================================================
@@ -253,8 +256,8 @@ class PluginsFacade implements PluginStateListener {
     }
 
     protected PluginUpdater createUpdater(Path root, CustomPluginManager manager) {
-        if( !offline && isLegacyIndex(indexUrl) )
-            throw new AbortOperationException("The legacy plugin index is no longer supported -- set NXF_PLUGINS_REGISTRY_URL to a plugin registry URL (e.g. ${NEXTFLOW_PLUGINS_REPO}) or unset it to use the default registry: ${indexUrl}")
+        if( !offline && PluginUpdater.isLegacyIndex(indexUrl) )
+            throw new AbortOperationException("NXF_PLUGINS_REGISTRY_URL points to a legacy plugin index, which is no longer supported: ${indexUrl} -- unset it to use the default plugin registry, or set it to a plugin registry URL")
         // in dev mode, plugins that are not built locally (e.g. third-party plugins)
         // are downloaded into the user plugins store instead of the dev plugins root
         final store = mode==DEV_MODE ? devPluginsStore() : root

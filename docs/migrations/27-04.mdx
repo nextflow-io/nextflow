@@ -61,7 +61,7 @@ Use `nextflow self-update -clean` to delete every installed Nextflow version exc
 
 - The `kuberun` command was removed. Use the [nf-kuberun](https://github.com/nextflow-io/nf-kuberun) plugin (`nextflow plugin nf-kuberun:run`) or launch the pipeline in a pod with Fusion instead.
 
-- The [legacy plugin index](https://github.com/nextflow-io/plugins) is no longer supported. Nextflow fails if [`NXF_PLUGINS_REGISTRY_URL`][env-vars-NXF_PLUGINS_REGISTRY_URL] is set to a `plugins.json` URL. Unset it to use the default [plugin registry][plugin-registry-page], or set it to the URL of another registry.
+- The [legacy plugin index](https://github.com/nextflow-io/plugins) is no longer supported. If [`NXF_PLUGINS_REGISTRY_URL`][env-vars-NXF_PLUGINS_REGISTRY_URL] is set to the legacy plugin index URL, Nextflow prints a warning and uses the default [plugin registry][plugin-registry-page] instead. Any other `plugins.json` URL, in `NXF_PLUGINS_REGISTRY_URL` or `registry.url`, causes Nextflow to fail, even with `-offline` (only the `NXF_OFFLINE` environment variable prevents it). Unset `NXF_PLUGINS_REGISTRY_URL` to use the default plugin registry, or set it to the URL of another registry.
 
 - The Nextflow launcher can no longer run Nextflow versions older than 24.07.0-edge, e.g. with `NXF_VER`. To run an older version, use the launcher script from that version.
 

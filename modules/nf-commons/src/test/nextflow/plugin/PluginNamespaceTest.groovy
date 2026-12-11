@@ -349,7 +349,7 @@ class PluginNamespaceTest extends Specification {
     }
 
     def 'should find a moved plugin by namespaced ID in a repository without canonical IDs' () {
-        given: 'a plugins.json index and a store link'
+        given: 'a pf4j JSON index and a store link'
         def z = zip('nf-foo', '1.0.0')
         def index = repo.resolve('plugins.json')
         index.text = """[{"id":"nf-foo","releases":[{"version":"1.0.0","date":"Jun 25, 2020 9:58:35 PM","url":"file:$z"}]}]"""

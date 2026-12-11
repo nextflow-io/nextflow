@@ -297,7 +297,7 @@ The path where the plugin archives are loaded and stored (default: `$NXF_HOME/pl
 Specifies the URL of the plugin registry used to download and resolve plugins. This allows using custom or private plugin registries instead of the default public registry.
 
 <ChangedInVersion version="27.04">
-The [legacy plugin index](https://github.com/nextflow-io/plugins) (a `plugins.json` URL) is no longer supported.
+The [legacy plugin index](https://github.com/nextflow-io/plugins) is no longer supported. The legacy plugin index URL is replaced by the default plugin registry with a warning. Other `plugins.json` URLs cause an error.
 </ChangedInVersion>
 
 ##### `NXF_PLUGINS_TEST_REPOSITORY`
