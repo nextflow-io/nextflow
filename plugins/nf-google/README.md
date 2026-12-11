@@ -52,16 +52,6 @@ process.executor = 'google-batch'
 workDir = 'gs://my-bucket/work'
 ```
 
-### Using Service Account
-
-```groovy
-google {
-    project = 'my-gcp-project'
-    location = 'us-central1'
-    credentials = '/path/to/service-account.json'
-}
-```
-
 ### Machine Type Configuration
 
 ```groovy
