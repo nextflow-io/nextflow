@@ -602,6 +602,9 @@ class PluginsFacadeTest extends Specification {
 
         @Override
         void addRegistryRepos(RegistryConfig config) { registryConfigs << config }
+
+        @Override
+        void pullPlugins(List<String> plugins) { calls << ['pullPlugins', plugins] }
     }
 
     def 'should prefetch plugin metadata when starting plugins'() {
@@ -701,6 +704,20 @@ class PluginsFacadeTest extends Specification {
 
         where:
         CONFIG << [ [:], [registry: [:]], [registry: [url: []]] ]
+    }
+
+    def 'should apply registry config when pulling plugins' () {
+        given:
+        def updater = new RecordingUpdater()
+        def facade = new PluginsFacade(Paths.get('plugins'), 'prod')
+        facade.@updater = updater
+
+        when:
+        facade.pullPlugins(['nf-hello'], [registry: [url: ['https://reg.example/api']]])
+
+        then:
+        updater.registryConfigs*.allUrls == [['https://reg.example/api']]
+        updater.calls == [['pullPlugins', ['nf-hello']]]
     }
 
     def 'should apply registry config in dev mode' () {
