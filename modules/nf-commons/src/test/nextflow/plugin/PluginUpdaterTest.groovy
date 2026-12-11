@@ -27,6 +27,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 import nextflow.BuildInfo
+import nextflow.SysEnv
 import nextflow.config.RegistryConfig
 import nextflow.exception.AbortOperationException
 import com.github.zafarkhaja.semver.Version
@@ -808,22 +809,6 @@ class PluginUpdaterTest extends Specification {
 
 
     @Unroll
-    def 'should match meta file name' () {
-        when:
-        def matcher = PluginUpdater.META_REGEX.matcher(FILE_NAME)
-        then:
-        matcher.matches() == EXPECTED
-        !EXPECTED || matcher.group(1) == PLUGIN
-
-        where:
-        FILE_NAME                               | EXPECTED  | PLUGIN
-        'foo'                                   | false     | null
-        'foo.json'                              | false     | null
-        'nf-foo-1.0.0-meta.json'                | true      | 'nf-foo'
-        'xpack-google-1.0.0-beta.3-meta.json'   | true      | 'xpack-google'
-    }
-
-    @Unroll
     def 'check is a legacy plugins index' () {
         expect:
         PluginUpdater.isLegacyIndex(INDEX) == EXPECTED
@@ -850,6 +835,23 @@ class PluginUpdaterTest extends Specification {
         repos[0].id == 'registry'
 
         cleanup:
+        folder?.deleteDir()
+    }
+
+    def 'should ignore the plugins test repository' () {
+        given:
+        SysEnv.push(NXF_PLUGINS_TEST_REPOSITORY: 'https://example.com/plugins.json')
+        def folder = Files.createTempDirectory('test')
+        def local = localCache(folder.resolve('plugins'), [])
+
+        when:
+        def repos = new PluginUpdater(new LocalPluginManager(local), local, new URL('https://registry.example.com/api'), false).getRepositories()
+
+        then:
+        repos*.id == ['registry']
+
+        cleanup:
+        SysEnv.pop()
         folder?.deleteDir()
     }
 
@@ -987,7 +989,7 @@ class PluginUpdaterTest extends Specification {
     }
 
     def 'should not let a later repository override the default on a version clash' () {
-        given: 'the default registry (first) plus a second repository, mirroring the NXF_PLUGINS_TEST_REPOSITORY layout [default, extra]'
+        given: 'the default registry (first) plus a second repository'
         def folder = Files.createTempDirectory('test')
         def defaultRepo = remoteRepository(folder.resolve('default'), ['1.0.0'])
         def extraRepo = remoteRepository(folder.resolve('extra'), ['1.0.0', '2.0.0'])

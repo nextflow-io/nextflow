@@ -231,7 +231,7 @@ Order in a run:
 5. Check `NXF_PLUGINS_ALLOWED` against the mapped IDs.
 6. Load the plugins. In the dependency loop, map each `Plugin-Dependencies` entry in memory before pf4j resolves it. The MANIFEST file is not changed.
 
-The metadata of a plugin is kept under both IDs, so a lookup by either ID finds it. This also works when a pf4j JSON index (e.g. `NXF_PLUGINS_TEST_REPOSITORY`) has only the plain ID.
+The metadata of a plugin is kept under both IDs, so a lookup by either ID finds it. This also works when the `plugins.json` index has only the plain ID.
 
 The map applies everywhere Nextflow looks up a plugin by ID: `include ... from 'plugin/nf-foo'`, on-demand starts, CLI commands, updates, and the pinned core plugin versions.
 

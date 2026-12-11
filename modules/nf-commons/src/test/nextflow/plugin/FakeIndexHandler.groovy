@@ -111,7 +111,7 @@ class FakeIndexHandler implements HttpHandler {
             replyWithZip(request, zip2)
         }
         else {
-            new IllegalArgumentException("Invalid request: $path")
+            throw new IllegalArgumentException("Invalid request: $path")
         }
     }
 

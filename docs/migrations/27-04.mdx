@@ -61,7 +61,12 @@ Use `nextflow self-update -clean` to delete every installed Nextflow version exc
 
 - The `kuberun` command was removed. Use the [nf-kuberun](https://github.com/nextflow-io/nf-kuberun) plugin (`nextflow plugin nf-kuberun:run`) or launch the pipeline in a pod with Fusion instead.
 
-- The [legacy plugin index](https://github.com/nextflow-io/plugins) is no longer supported. If [`NXF_PLUGINS_REGISTRY_URL`][env-vars-NXF_PLUGINS_REGISTRY_URL] is set to the legacy plugin index URL, Nextflow prints a warning and uses the default [plugin registry][plugin-registry-page] instead. Any other `plugins.json` URL, in `NXF_PLUGINS_REGISTRY_URL` or `registry.url`, causes Nextflow to fail, even with `-offline` (only the `NXF_OFFLINE` environment variable prevents it). Unset `NXF_PLUGINS_REGISTRY_URL` to use the default plugin registry, or set it to the URL of another registry.
+- JSON plugin indexes, such as the [legacy plugin index](https://github.com/nextflow-io/plugins), are no longer supported. Plugins are downloaded only from [plugin registries][plugin-registry-page].
+
+  - If [`NXF_PLUGINS_REGISTRY_URL`][env-vars-NXF_PLUGINS_REGISTRY_URL] is set to the legacy plugin index URL, Nextflow prints a warning and uses the default plugin registry instead.
+  - Any other URL ending in `.json`, in `NXF_PLUGINS_REGISTRY_URL` or `registry.url`, causes Nextflow to fail. This applies even when `registry.url` is set, since `NXF_PLUGINS_REGISTRY_URL` is checked before the config is loaded. Setting `NXF_OFFLINE=true` skips this check.
+  - If you used a private JSON plugin index, serve a registry-compatible API instead and set `NXF_PLUGINS_REGISTRY_URL` or `registry.url` to its URL.
+  - The `NXF_PLUGINS_TEST_REPOSITORY` environment variable is no longer supported and is ignored with a warning. To test a plugin, install it locally with `./gradlew installPlugin`, or publish it to a plugin registry.
 
 - The Nextflow launcher can no longer run Nextflow versions older than 24.07.0-edge, e.g. with `NXF_VER`. To run an older version, use the launcher script from that version.
 

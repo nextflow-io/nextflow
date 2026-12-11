@@ -46,8 +46,6 @@ class PluginsFacade implements PluginStateListener {
 
     final static String NEXTFLOW_PLUGINS_REPO = 'https://registry.nextflow.io/api'
 
-    // mirrored by the registry, so it falls back to the default registry
-    final static String LEGACY_PLUGINS_INDEX = 'https://raw.githubusercontent.com/nextflow-io/plugins/main/plugins.json'
 
     private static final String DEV_MODE = 'dev'
     private static final String PROD_MODE = 'prod'
@@ -128,14 +126,22 @@ class PluginsFacade implements PluginStateListener {
             || hostname.endsWith('.seqera.io')
     }
 
+    static protected boolean isPublicLegacyIndex(String url) {
+        final uri = URI.create(url)
+        return uri.host == 'raw.githubusercontent.com'
+            && uri.path?.startsWith('/nextflow-io/plugins/')
+            && uri.path.endsWith('.json')
+    }
+
     protected String getPluginsRegistryUrl() {
-        final url = env.get('NXF_PLUGINS_REGISTRY_URL')
+        final url = env.get('NXF_PLUGINS_REGISTRY_URL')?.trim()
         if( !url ) {
             log.trace "Using default plugins url: ${NEXTFLOW_PLUGINS_REPO}"
             return NEXTFLOW_PLUGINS_REPO
         }
         log.debug "Detected NXF_PLUGINS_REGISTRY_URL=$url"
-        if( url == LEGACY_PLUGINS_INDEX ) {
+        // the registry mirrors the public legacy index, so fall back to it
+        if( isPublicLegacyIndex(url) ) {
             log.warn "NXF_PLUGINS_REGISTRY_URL points to the legacy plugin index, which is no longer supported -- using the default plugin registry instead (${NEXTFLOW_PLUGINS_REPO})"
             return NEXTFLOW_PLUGINS_REPO
         }

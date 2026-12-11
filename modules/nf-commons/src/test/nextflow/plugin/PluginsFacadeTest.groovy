@@ -460,10 +460,10 @@ class PluginsFacadeTest extends Specification {
         expect:
         facade.getPluginsMode() == EXPECTED
         where:
-        ENV                       | EXPECTED
-        [NXF_PLUGINS_MODE: 'foo'] | 'foo'
-        [NXF_HOME: 'something']   | 'prod'
-        [:]                       | 'dev'
+        ENV                             | EXPECTED
+        [NXF_PLUGINS_MODE: 'foo']       | 'foo'
+        [NXF_HOME: 'something']         | 'prod'
+        [:]                             | 'dev'
     }
 
     @Unroll
@@ -650,11 +650,13 @@ class PluginsFacadeTest extends Specification {
         facade.getPluginsRegistryUrl() == EXPECTED
 
         where:
-        ENV                                                                                           | EXPECTED
-        [:]                                                                                           | 'https://registry.nextflow.io/api'
-        [NXF_PLUGINS_REGISTRY_URL: 'https://raw.githubusercontent.com/nextflow-io/plugins/main/plugins.json'] | 'https://registry.nextflow.io/api'
-        [NXF_PLUGINS_REGISTRY_URL: 'https://example.com/plugins.json']                                | 'https://example.com/plugins.json'
-        [NXF_PLUGINS_REGISTRY_URL: 'https://registry.example.com/api']                                | 'https://registry.example.com/api'
+        ENV                                                                                                              | EXPECTED
+        [:]                                                                                                              | 'https://registry.nextflow.io/api'
+        [NXF_PLUGINS_REGISTRY_URL: 'https://raw.githubusercontent.com/nextflow-io/plugins/main/plugins.json']            | 'https://registry.nextflow.io/api'
+        [NXF_PLUGINS_REGISTRY_URL: 'https://raw.githubusercontent.com/nextflow-io/plugins/refs/heads/main/plugins.json'] | 'https://registry.nextflow.io/api'
+        [NXF_PLUGINS_REGISTRY_URL: ' https://raw.githubusercontent.com/nextflow-io/plugins/main/plugins.json\n']         | 'https://registry.nextflow.io/api'
+        [NXF_PLUGINS_REGISTRY_URL: 'https://example.com/plugins.json']                                                   | 'https://example.com/plugins.json'
+        [NXF_PLUGINS_REGISTRY_URL: 'https://registry.example.com/api']                                                   | 'https://registry.example.com/api'
     }
 
     def 'should reject a legacy plugins index' () {
