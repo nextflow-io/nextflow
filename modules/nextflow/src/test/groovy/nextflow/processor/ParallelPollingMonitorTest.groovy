@@ -17,14 +17,17 @@
 package nextflow.processor
 
 
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 import nextflow.Session
 import nextflow.exception.ProcessFailedException
 import nextflow.script.BaseScript
 import nextflow.script.ProcessConfig
+import nextflow.util.Barrier
 import nextflow.util.Duration
 import nextflow.util.ThrottlingExecutor
 import spock.lang.Specification
@@ -233,6 +236,68 @@ class ParallelPollingMonitorTest extends Specification {
 
         where:
         SUCCESS << [true, false]
+    }
+
+    def 'should wait for in-flight async submission in pollLoop when session is cancelled' () {
+        given:
+        def enteredSubmit = new CountDownLatch(1)
+        def releaseSubmit = new CountDownLatch(1)
+        def pollWaitedWhileInFlight = new CountDownLatch(1)
+        def pollExited = new CountDownLatch(1)
+        def cancelled = new AtomicBoolean(false)
+        def barrier = Mock(Barrier) {
+            arrive(_) >> { pollExited.countDown() }
+        }
+        def session = Mock(Session) {
+            getBarrier() >> barrier
+            canSubmitTasks() >> { !cancelled.get() }
+            isCancelled() >> { cancelled.get() }
+            isAborted() >> false
+            isTerminated() >> false
+        }
+        def task = new TaskRun()
+        def handler = Mock(TaskHandler) {
+            getTask() >> task
+            submit() >> {
+                enteredSubmit.countDown()
+                assert releaseSubmit.await(5, TimeUnit.SECONDS)
+            }
+            checkIfCompleted() >> true
+        }
+        def exec = ThrottlingExecutor.create(new ThrottlingExecutor.Options().withRateLimit('100/sec'))
+        ParallelPollingMonitor mon
+        mon = Spy(new ParallelPollingMonitor(exec, [session: session, name: 'foo', pollInterval: '20ms', dumpInterval: '5min'])) {
+            await(_ as Long) >> { long t ->
+                if( cancelled.get() )
+                    pollWaitedWhileInFlight.countDown()
+                callRealMethod()
+            }
+            // complete the task without invoking a full TaskProcessor
+            checkTaskStatus(_ as TaskHandler) >> { TaskHandler h -> mon.evict(h) }
+        }
+
+        when: 'a submission is in flight when errorStrategy finish cancels the session'
+        mon.submit(handler)
+        assert enteredSubmit.await(5, TimeUnit.SECONDS)
+        cancelled.set(true)
+        mon.start()
+        assert pollWaitedWhileInFlight.await(5, TimeUnit.SECONDS)
+        // pollLoop must remain alive across poll cycles while the submission is in flight
+        def exitedWhileInFlight = pollExited.await(60, TimeUnit.MILLISECONDS)
+
+        and: 'the in-flight submission finishes and is polled to completion'
+        releaseSubmit.countDown()
+        def exitedAfterComplete = pollExited.await(5, TimeUnit.SECONDS)
+        exec.shutdown()
+        exec.awaitTermination(1, TimeUnit.MINUTES)
+
+        then:
+        !exitedWhileInFlight
+        exitedAfterComplete
+        !mon.hasInFlightSubmissions()
+        1 * session.notifyTaskSubmit(handler)
+        0 * handler.kill()
+        mon.runningQueue.isEmpty()
     }
 
 }

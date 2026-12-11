@@ -17,18 +17,27 @@
 package nextflow.processor
 
 
+import java.nio.file.Path
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.locks.ReentrantLock
 
 import nextflow.Session
 import nextflow.exception.ProcessFailedException
 import nextflow.exception.ProcessUnrecoverableException
+import nextflow.executor.AbstractGridExecutor
 import nextflow.executor.ExecutorConfig
+import nextflow.executor.GridTaskHandler
 import nextflow.script.BaseScript
 import nextflow.script.ProcessConfig
 import nextflow.util.Duration
 import nextflow.util.MemoryUnit
 import nextflow.util.RateUnit
+import nextflow.util.ThrottlingExecutor
 import spock.lang.Specification
 import spock.lang.Unroll
 /**
@@ -99,7 +108,7 @@ class TaskPollingMonitorTest extends Specification {
 
     def 'should cancel running jobs' () {
         given:
-        def session = Mock(Session)
+        def session = Mock(Session) { canSubmitTasks() >> true }
         def monitor = new TaskPollingMonitor(name:'foo', session: session, pollInterval: Duration.of('1min'))
         def spy = Spy(monitor)
         and:
@@ -118,7 +127,7 @@ class TaskPollingMonitorTest extends Specification {
 
     def 'should not cancel running jobs' () {
         given:
-        def session = Mock(Session)
+        def session = Mock(Session) { canSubmitTasks() >> true }
         def monitor = new TaskPollingMonitor(name:'foo', session: session, pollInterval: Duration.of('1min'))
         def spy = Spy(monitor)
         and:
@@ -137,7 +146,7 @@ class TaskPollingMonitorTest extends Specification {
 
     def 'should submit a job array' () {
         given:
-        def session = Mock(Session)
+        def session = Mock(Session) { canSubmitTasks() >> true }
         def monitor = Spy(new TaskPollingMonitor(name: 'foo', session: session, pollInterval: Duration.of('1min')))
         and:
         def handler = Mock(TaskHandler) {
@@ -242,7 +251,7 @@ class TaskPollingMonitorTest extends Specification {
 
     def 'should limit submission by cpus and memory'() {
         given:
-        def session = Mock(Session)
+        def session = Mock(Session) { canSubmitTasks() >> true }
         def tracker = new ResourceTracker(8, MemoryUnit.of('16GB').toBytes())
         def monitor = new TaskPollingMonitor(name: 'foo', session: session, pollInterval: Duration.of('1min'), resourceTracker: tracker)
         def handler = Mock(TaskHandler) {
@@ -285,7 +294,7 @@ class TaskPollingMonitorTest extends Specification {
     def 'should release job array resources as each child completes'() {
         given:
         def tracker = new ResourceTracker(8, MemoryUnit.of('16GB').toBytes())
-        def monitor = new TaskPollingMonitor(name: 'foo', session: Mock(Session), pollInterval: Duration.of('1min'), resourceTracker: tracker)
+        def monitor = new TaskPollingMonitor(name: 'foo', session: Mock(Session) { canSubmitTasks() >> true }, pollInterval: Duration.of('1min'), resourceTracker: tracker)
         def children = (1..3).collect {
             Mock(TaskHandler) {
                 getTask() >> new TaskRun(config: new TaskConfig(cpus: 2, memory: MemoryUnit.of('2GB')))
@@ -622,5 +631,272 @@ class TaskPollingMonitorTest extends Specification {
         and:
         task.errorAction == ErrorStrategy.TERMINATE
         processor.state.val.completed == 1
+    }
+
+    def 'should skip submit if session stops accepting submissions during prepareLauncher' () {
+        given:
+        def accepting = new AtomicBoolean(true)
+        def session = Mock(Session) {
+            canSubmitTasks() >> { accepting.get() }
+        }
+        def monitor = new TaskPollingMonitor(name: 'foo', session: session, pollInterval: Duration.of('1min'))
+        def handler = Mock(TaskHandler) {
+            getTask() >> new TaskRun()
+            prepareLauncher() >> { accepting.set(false) }
+        }
+
+        when:
+        monitor.submit(handler)
+
+        then:
+        0 * handler.submit()
+        0 * handler.kill()
+        0 * session.notifyTaskSubmit(_)
+        monitor.runningQueue.isEmpty()
+    }
+
+    def 'should kill late in-flight submission completed after cleanup even when session is not aborted' () {
+        given:
+        def enteredSubmit = new CountDownLatch(1)
+        def releaseSubmit = new CountDownLatch(1)
+        def accepting = new AtomicBoolean(true)
+        def session = Mock(Session) {
+            canSubmitTasks() >> { accepting.get() }
+            isAborted() >> false
+            disableJobsCancellation >> false
+        }
+        def monitor = new TaskPollingMonitor(name: 'foo', session: session, pollInterval: Duration.of('1min'))
+        def task = new TaskRun()
+        def handler = Mock(TaskHandler) {
+            getTask() >> task
+            submit() >> {
+                enteredSubmit.countDown()
+                assert releaseSubmit.await(5, TimeUnit.SECONDS)
+            }
+        }
+
+        when: 'submit is in flight while cleanup() closes the monitor'
+        def submitter = Thread.start { monitor.submit(handler) }
+        assert enteredSubmit.await(5, TimeUnit.SECONDS)
+        accepting.set(false)
+        monitor.cleanup()
+        releaseSubmit.countDown()
+        submitter.join(5_000)
+
+        then: 'late job is killed once, never admitted to runningQueue, and emits no submit/complete events'
+        !submitter.isAlive()
+        1 * handler.kill()
+        task.aborted
+        monitor.runningQueue.isEmpty()
+        0 * session.notifyTaskSubmit(_)
+        0 * session.notifyTaskComplete(_)
+    }
+
+    def 'should guarantee notifyTaskSubmit completes before cleanup notifies task completion' () {
+        given:
+        def enteredNotify = new CountDownLatch(1)
+        def releaseNotify = new CountDownLatch(1)
+        def events = new CopyOnWriteArrayList<String>()
+        def task = new TaskRun()
+        def handler = Mock(TaskHandler) { getTask() >> task }
+        def session = Mock(Session) {
+            canSubmitTasks() >> true
+            disableJobsCancellation >> false
+            notifyTaskSubmit(_) >> {
+                enteredNotify.countDown()
+                assert releaseNotify.await(5, TimeUnit.SECONDS)
+                events << 'submit'
+            }
+            notifyTaskComplete(_) >> {
+                events << 'complete'
+            }
+        }
+        def monitor = new TaskPollingMonitor(name: 'foo', session: session, pollInterval: Duration.of('1min'))
+
+        when: 'cleanup starts while notifyTaskSubmit is in progress'
+        def submitter = Thread.start { monitor.submit(handler) }
+        assert enteredNotify.await(5, TimeUnit.SECONDS)
+        def cleaner = Thread.start { monitor.cleanup() }
+        // give cleaner a moment to block on admissionLock before releasing notifyTaskSubmit
+        Thread.sleep(50)
+        releaseNotify.countDown()
+        submitter.join(5_000)
+        cleaner.join(5_000)
+
+        then:
+        !submitter.isAlive()
+        !cleaner.isAlive()
+        1 * handler.kill()
+        events == ['submit', 'complete']
+        monitor.runningQueue.isEmpty()
+    }
+
+    def 'should survive concurrent queue drain in cleanup without NPE and still flush batch kill' () {
+        given:
+        def session = Mock(Session) { disableJobsCancellation >> false }
+        def monitor = new TaskPollingMonitor(name: 'foo', session: session, pollInterval: Duration.of('1min'))
+        def executor = Mock(AbstractGridExecutor) {
+            getName() >> 'slurm'
+            getConfig() >> new ExecutorConfig([:])
+        }
+        def h1 = new GridTaskHandler(new TaskRun(workDir: Path.of('/tmp')), executor)
+        h1.jobId = 'job-1'
+        // Simulate another thread emptying runningQueue between a size() check and poll()
+        def racingQueue = new LinkedBlockingQueue<TaskHandler>([h1]) {
+            private boolean simulatedRace = false
+            @Override int size() {
+                final sz = super.size()
+                if( sz == 0 && !simulatedRace ) {
+                    simulatedRace = true
+                    return 1
+                }
+                return sz
+            }
+        }
+        monitor.@runningQueue = racingQueue
+
+        when:
+        monitor.cleanup()
+
+        then:
+        noExceptionThrown()
+        1 * executor.killTask(['job-1'])
+    }
+
+    def 'should kill all array children when cleanup closes monitor during array submit' () {
+        given:
+        def enteredSubmit = new CountDownLatch(1)
+        def releaseSubmit = new CountDownLatch(1)
+        def session = Mock(Session) {
+            canSubmitTasks() >> true
+            disableJobsCancellation >> false
+        }
+        def monitor = new TaskPollingMonitor(name: 'foo', session: session, pollInterval: Duration.of('1min'))
+        def childTasks = (1..3).collect { new TaskRun() }
+        def children = childTasks.collect { t -> Mock(TaskHandler) { getTask() >> t } }
+        def arrayHandler = Mock(TaskHandler) {
+            getTask() >> Mock(TaskArrayRun) { getChildren() >> children }
+            submit() >> {
+                enteredSubmit.countDown()
+                assert releaseSubmit.await(5, TimeUnit.SECONDS)
+            }
+        }
+
+        when:
+        def submitter = Thread.start { monitor.submit(arrayHandler) }
+        assert enteredSubmit.await(5, TimeUnit.SECONDS)
+        monitor.cleanup()
+        releaseSubmit.countDown()
+        submitter.join(5_000)
+
+        then:
+        !submitter.isAlive()
+        children.each { 1 * it.kill() }
+        childTasks.every { it.aborted }
+        monitor.runningQueue.isEmpty()
+        0 * session.notifyTaskSubmit(_)
+    }
+
+    def 'should deliver late kill to ThrottlingExecutor reaper even when submitter thread is interrupted' () {
+        given:
+        def reaper = ThrottlingExecutor.create(new ThrottlingExecutor.Options().withPoolSize(1).withQueueSize(10).withPoolName('test-reaper'))
+        def reaperRan = new CountDownLatch(1)
+        def interruptedAfterSubmit = new AtomicBoolean(false)
+        def session = Mock(Session) {
+            canSubmitTasks() >> true
+            disableJobsCancellation >> false
+        }
+        def monitor = new TaskPollingMonitor(name: 'foo', session: session, pollInterval: Duration.of('1min'))
+        def handler = Mock(TaskHandler) {
+            getTask() >> new TaskRun()
+            submit() >> {
+                monitor.cleanup()
+                Thread.currentThread().interrupt()
+            }
+            kill() >> {
+                reaper.submit({ reaperRan.countDown() } as Runnable)
+            }
+        }
+
+        when:
+        def t = Thread.start {
+            monitor.submit(handler)
+            interruptedAfterSubmit.set(Thread.currentThread().isInterrupted())
+        }
+        t.join(5_000)
+
+        then:
+        reaperRan.await(5, TimeUnit.SECONDS)
+        interruptedAfterSubmit.get()
+
+        cleanup:
+        reaper.shutdownNow()
+    }
+
+    def 'should respect disableJobsCancellation on late in-flight submission' () {
+        given:
+        def session = Mock(Session) {
+            canSubmitTasks() >> true
+            disableJobsCancellation >> true
+        }
+        def monitor = new TaskPollingMonitor(name: 'foo', session: session, pollInterval: Duration.of('1min'))
+        def handler = Mock(TaskHandler) {
+            getTask() >> new TaskRun()
+            submit() >> { monitor.cleanup() }
+        }
+
+        when:
+        monitor.submit(handler)
+
+        then:
+        0 * handler.kill()
+        0 * session.notifyTaskSubmit(_)
+        monitor.runningQueue.isEmpty()
+    }
+
+    def 'should ignore submit error in submitPendingTasks once monitor stops accepting submissions' () {
+        given:
+        def session = Mock(Session) {
+            canSubmitTasks() >> true
+            disableJobsCancellation >> false
+            getExecService() >> Mock(ExecutorService)
+        }
+        def processor = new TaskProcessorTest.DummyProcessor('foo', session, Mock(BaseScript), new ProcessConfig([maxForks: 1]))
+        processor.createStateObj()
+        def task1 = new TaskRun(processor: processor, context: new TaskContext(processor), config: new TaskConfig())
+        def task2 = new TaskRun(processor: processor, context: new TaskContext(processor), config: new TaskConfig())
+        def handler1 = Mock(TaskHandler, constructorArgs: [task1]) {
+            getTask() >> task1
+            canForkProcess() >> true
+            isReady() >> true
+        }
+        def handler2 = Mock(TaskHandler, constructorArgs: [task2]) {
+            getTask() >> task2
+            canForkProcess() >> true
+            isReady() >> true
+        }
+        def submitAttempted = new AtomicBoolean(false)
+        TaskPollingMonitor monitor
+        monitor = Spy(new TaskPollingMonitor(name: 'foo', session: session, pollInterval: Duration.of('1min'))) {
+            submit(handler1) >> {
+                submitAttempted.set(true)
+                monitor.cleanup()
+                throw new java.util.concurrent.RejectedExecutionException('pool shutting down')
+            }
+        }
+        monitor.@pendingQueue.addAll([handler1, handler2])
+
+        when:
+        monitor.submitPendingTasks()
+
+        then:
+        submitAttempted.get()
+        0 * monitor.notifyTaskComplete(_)
+        0 * session.notifyTaskComplete(_)
+        0 * monitor.submit(handler2)
+        processor.forksCount.sum() == 0
+        processor.state.val.completed == 0
+        monitor.@pendingQueue.size() == 1
+        monitor.@pendingQueue.peek().is(handler2)
     }
 }

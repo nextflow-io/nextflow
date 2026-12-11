@@ -20,7 +20,6 @@ import static nextflow.cloud.google.batch.GoogleBatchScriptLauncher.*
 
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
 
 import com.google.api.gax.rpc.ResourceExhaustedException
 import com.google.cloud.storage.contrib.nio.CloudStoragePath
@@ -196,9 +195,8 @@ class GoogleBatchExecutor extends Executor implements ExtensionPoint, TaskArrayE
     @Override
     void shutdown() {
         // shutdown the submitter executor
-        def tasks = submitter.shutdownNow()
+        def tasks = submitter.shutdownGracefully(Duration.of('30 sec'), Duration.of('5 min'))
         if( tasks ) log.warn "Execution interrupted -- cleaning up execution pool"
-        submitter.awaitTermination(5, TimeUnit.MINUTES)
 
         // shutdown the reaper executor
         reaper.shutdown()

@@ -38,7 +38,7 @@ class LocalPollingMonitorTest extends Specification {
         given:
         def memory = MemoryUnit.of('26GB')
         def monitor = new LocalPollingMonitor(cpus: 8, memory: memory.toBytes(),
-                capacity: 8, session: Stub(Session), name: 'local', pollInterval: 100)
+                capacity: 8, session: Stub(Session) { canSubmitTasks() >> true }, name: 'local', pollInterval: 100)
         def testThread = Thread.currentThread()
         def entered = new CountDownLatch(1)
         def released = new CountDownLatch(1)
@@ -106,7 +106,7 @@ class LocalPollingMonitorTest extends Specification {
 
         given:
         def _20_GB = MemoryUnit.of('20GB').toBytes()
-        def session = Mock(Session)
+        def session = Mock(Session) { canSubmitTasks() >> true }
         def monitor = new LocalPollingMonitor(
                 cpus: 10,
                 capacity: 20,
@@ -154,7 +154,7 @@ class LocalPollingMonitorTest extends Specification {
 
         given:
         def _20_GB = MemoryUnit.of('20GB').toBytes()
-        def session = Mock(Session)
+        def session = Mock(Session) { canSubmitTasks() >> true }
         def monitor = new LocalPollingMonitor(
                 cpus: 10,
                 capacity: 10,
@@ -200,7 +200,7 @@ class LocalPollingMonitorTest extends Specification {
 
         given:
         def _20_GB = MemoryUnit.of('20GB').toBytes()
-        def session = Mock(Session)
+        def session = Mock(Session) { canSubmitTasks() >> true }
         def monitor = new LocalPollingMonitor(
                 cpus: 1,
                 capacity: 1,

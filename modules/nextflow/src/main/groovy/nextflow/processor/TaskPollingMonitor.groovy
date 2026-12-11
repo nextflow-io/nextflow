@@ -123,6 +123,23 @@ class TaskPollingMonitor implements TaskMonitor {
     private int capacity
 
     /**
+     * Serialises task admission into {@link #runningQueue} (including
+     * {@link Session#notifyTaskSubmit}) against {@link #cleanup()} so an
+     * in-flight submission either joins the queue before cleanup drains it
+     * (with submit notification preceding complete notification), or observes
+     * {@link #closed} and kills its own late job immediately. Reentrant so an
+     * observer that triggers {@code session.abort()} during submit notification
+     * does not self-deadlock.
+     */
+    private final ReentrantLock admissionLock = new ReentrantLock()
+
+    /**
+     * Set to {@code true} when {@link #cleanup()} begins so no late in-flight
+     * submission can enter {@link #runningQueue} after the shutdown kill sweep.
+     */
+    private volatile boolean closed
+
+    /**
      * Tracks the cpus and memory of running tasks when the executor
      * limits them, {@code null} otherwise. Resources must be acquired in
      * the same thread as {@link #canSubmit}, i.e. not asynchronously as in
@@ -268,34 +285,60 @@ class TaskPollingMonitor implements TaskMonitor {
     }
 
     /**
+     * Whether this monitor is still accepting new task submissions.
+     */
+    protected boolean canAcceptSubmissions() {
+        return !closed && session.canSubmitTasks()
+    }
+
+    /**
+     * Whether any asynchronous task submissions are still in flight (not yet
+     * admitted to {@link #runningQueue} or discarded).
+     */
+    protected boolean hasInFlightSubmissions() {
+        return false
+    }
+
+    /**
      * Submits the specified task for execution adding it to the queue of scheduled tasks
      *
      * @param handler
      *      A {@link TaskHandler} instance representing the task to be submitted for execution
      */
     protected void submit(TaskHandler handler) {
-        if( handler.task instanceof TaskArrayRun ) {
-            // submit task array
-            handler.prepareLauncher()
-            handler.submit()
-            resourceTracker?.acquire(handler)
-            // add each child task to the running queue before notifying,
-            // so that every child releases its resources on completion
-            final task = handler.task as TaskArrayRun
-            runningQueue.addAll(task.children)
-            for( TaskHandler it : task.children )
-                session.notifyTaskSubmit(it)
+        // submit the job execution -- throws a ProcessException when submit operation fails
+        handler.prepareLauncher()
+        if( !canAcceptSubmissions() ) {
+            // consistent with ParallelPollingMonitor (#7482): once the monitor stops
+            // accepting submissions, fork/permit cleanup is not needed for skipped tasks
+            log.debug "Skipping task submission after prepare -- monitor no longer accepting submissions > $handler"
+            return
         }
-        else {
-            // submit the job execution -- throws a ProcessException when submit operation fail
-            handler.prepareLauncher()
-            handler.submit()
-            // note: add the 'handler' into the polling queue *after* the submit operation,
-            // this guarantees that in the queue are only jobs successfully submitted
-            resourceTracker?.acquire(handler)
-            runningQueue.add(handler)
-            // notify task submission
-            session.notifyTaskSubmit(handler)
+        handler.submit()
+        final List<TaskHandler> admitted = handler.task instanceof TaskArrayRun
+            ? (handler.task as TaskArrayRun).children
+            : List.of(handler)
+        boolean late = false
+        admissionLock.lock()
+        try {
+            if( closed ) {
+                late = true
+            }
+            else {
+                // note: add the handler(s) into the polling queue *after* the submit operation,
+                // this guarantees that in the queue are only jobs successfully submitted, and
+                // notify submit under the same lock so cleanup() cannot emit complete before submit
+                resourceTracker?.acquire(handler)
+                runningQueue.addAll(admitted)
+                for( TaskHandler it : admitted )
+                    session.notifyTaskSubmit(it)
+            }
+        }
+        finally {
+            admissionLock.unlock()
+        }
+        if( late ) {
+            killLateTasks(admitted)
         }
     }
 
@@ -518,9 +561,13 @@ class TaskPollingMonitor implements TaskMonitor {
             // check all running tasks for termination
             checkAllTasks(tasks)
 
+            // Check !hasInFlightSubmissions() BEFORE runningQueue.size()==0: submissions
+            // move from inFlight -> runningQueue in the opposite order (addAll then
+            // releaseInFlight), so reading inFlight first prevents exiting while a
+            // newly admitted task is transitioning into runningQueue.
             final shouldBreak
-                    =  (session.isTerminated() && runningQueue.size()==0 && pendingQueue.size()==0)
-                    || (session.isCancelled() && runningQueue.size()==0) // cancel is set when error 'finish' is set, therefore tasks in the pending queue should not be taken in consideration
+                    =  (session.isTerminated() && !hasInFlightSubmissions() && runningQueue.size()==0 && pendingQueue.size()==0)
+                    || (session.isCancelled() && !hasInFlightSubmissions() && runningQueue.size()==0) // cancel is set when error 'finish' is set, therefore tasks in the pending queue should not be taken in consideration
                     || session.isAborted()
             if( shouldBreak ) {
                 break
@@ -611,7 +658,7 @@ class TaskPollingMonitor implements TaskMonitor {
      */
     @Override
     void signal() {
-        taskCompleteLock.withLock {
+        taskCompleteLock?.withLock {
             taskComplete.signal()
         }
     }
@@ -668,7 +715,7 @@ class TaskPollingMonitor implements TaskMonitor {
 
         int count = 0
         def itr = pendingQueue.iterator()
-        while( itr.hasNext() && session.canSubmitTasks() ) {
+        while( itr.hasNext() && canAcceptSubmissions() ) {
             final handler = itr.next()
             submitRateLimit?.acquire()
             boolean forked = false
@@ -682,6 +729,15 @@ class TaskPollingMonitor implements TaskMonitor {
                 submit(handler)
             }
             catch ( Throwable e ) {
+                if( !canAcceptSubmissions() ) {
+                    log.debug "Ignoring task submission error -- monitor no longer accepting submissions > $handler -- cause: ${e.message}"
+                    if( forked ) {
+                        evict(handler)
+                        handler.decProcessForks()
+                    }
+                    itr.remove()
+                    break
+                }
                 handleSubmitException(handler, e, forked)
             }
             // remove processed handler either on successful submit or failed one (managed by catch section)
@@ -829,9 +885,59 @@ class TaskPollingMonitor implements TaskMonitor {
     }
 
     /**
+     * Kill tasks whose in-flight submission completed after {@link #cleanup()}
+     * closed the monitor. Notifications are intentionally omitted because
+     * shutdown observers may already have completed.
+     */
+    private void killLateTasks(List<TaskHandler> handlers) {
+        if( session.disableJobsCancellation ) {
+            log.debug "Late in-flight tasks were not cancelled as requested (${handlers.size()})"
+            return
+        }
+        log.warn "Killing late in-flight task submission (${handlers.size()})"
+        // Clear any interrupt set by executor shutdown so handler.kill() (such as
+        // submitting to a ThrottlingExecutor reaper) is not aborted by InterruptedException
+        final interrupted = Thread.interrupted()
+        final batch = new BatchCleanup()
+        try {
+            for( TaskHandler handler : handlers ) {
+                try {
+                    if( handler instanceof GridTaskHandler ) {
+                        ((GridTaskHandler)handler).batch = batch
+                    }
+                    handler.kill()
+                }
+                catch( Throwable e ) {
+                    log.warn "Failed to kill late in-flight task ${handler} -- cause: ${e.message}"
+                }
+                if( handler.task )
+                    handler.task.aborted = true
+            }
+            try {
+                batch.kill()
+            }
+            catch( Throwable e ) {
+                log.warn "Failed to kill late in-flight tasks ${batch} -- cause: ${e.message}"
+            }
+        }
+        finally {
+            if( interrupted )
+                Thread.currentThread().interrupt()
+        }
+    }
+
+    /**
      * Kill all pending jobs when current execution session is aborted
      */
     protected void cleanup() {
+        admissionLock.lock()
+        try {
+            closed = true
+        }
+        finally {
+            admissionLock.unlock()
+        }
+
         if( !runningQueue.size() )
             return
         if( session.disableJobsCancellation ) {
@@ -842,9 +948,8 @@ class TaskPollingMonitor implements TaskMonitor {
         log.warn "Killing running tasks (${runningQueue.size()})"
 
         def batch = new BatchCleanup()
-        while( runningQueue.size() ) {
-
-            TaskHandler handler = runningQueue.poll()
+        TaskHandler handler
+        while( (handler = runningQueue.poll()) != null ) {
             try {
                 if( handler instanceof GridTaskHandler ) {
                     ((GridTaskHandler)handler).batch = batch
