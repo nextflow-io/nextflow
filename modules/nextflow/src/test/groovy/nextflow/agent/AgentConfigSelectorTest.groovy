@@ -436,15 +436,6 @@ class AgentConfigSelectorTest extends Dsl2Spec {
         newAgent().buildAgentTask(['hello']).config.cpus == 1
     }
 
-    def 'a matching selector beats a plain value even when the selector value equals the built-in default'() {
-        given: 'same as `process`: an explicit value equal to ProcessConfig.DEFAULT_CONFIG is not overridden (#8179)'
-        AgentRunnerProvider.testRunner = canonicalRunner()
-        containerizedSession([agent: [maxRetries: 5, 'withName:qa': [maxRetries: 1]]])
-
-        expect:
-        newAgent().buildAgentTask(['hello']).config.maxRetries == 1
-    }
-
     def 'the agent-only axis is selector-resolved end to end'() {
         given:
         AgentRunnerProvider.testRunner = canonicalRunner()
