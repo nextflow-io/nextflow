@@ -35,7 +35,8 @@ class AutoLabelsTest extends Specification {
         AutoLabels.VALID_NAMES as List == [
             'projectName', 'userName', 'runName', 'sessionId', 'resume',
             'revision', 'commitId', 'repository', 'manifestName',
-            'runtimeVersion', 'workflowId', 'workspaceId', 'computeEnvId'
+            'runtimeVersion', 'workflowId', 'workspaceId', 'computeEnvId',
+            'process', 'tag', 'hash'
         ]
     }
 
@@ -47,7 +48,8 @@ class AutoLabelsTest extends Specification {
 
     def 'should parse a true value as all names'() {
         expect:
-        AutoLabels.parse(true) == AutoLabels.VALID_NAMES
+        AutoLabels.parse(true) == AutoLabels.DEFAULT_NAMES
+        AutoLabels.DEFAULT_NAMES == AutoLabels.VALID_NAMES - AutoLabels.TASK_NAMES
     }
 
     @Unroll
@@ -234,6 +236,16 @@ class AutoLabelsTest extends Specification {
         AutoLabels.labelsFor(workflow, [] as Set) == [:]
         AutoLabels.labelsFor(workflow, null) == [:]
         AutoLabels.labelsFor(null, AutoLabels.VALID_NAMES) == [:]
+    }
+
+    def 'should map the task metadata to labels'() {
+        expect:
+        AutoLabels.taskLabelsFor('FOO:BAR', 'sample 1', 'abc', AutoLabels.TASK_NAMES) == [
+            'nextflow.io/process': 'FOO:BAR', 'nextflow.io/tag': 'sample 1', 'nextflow.io/hash': 'abc' ]
+        AutoLabels.taskLabelsFor('FOO', null, null, AutoLabels.TASK_NAMES) == ['nextflow.io/process': 'FOO']
+        AutoLabels.taskLabelsFor('FOO', 'x', 'abc', ['hash'] as Set) == ['nextflow.io/hash': 'abc']
+        AutoLabels.taskLabelsFor('FOO', 'x', 'abc', [] as Set) == [:]
+        AutoLabels.parse('process,hash') == ['process', 'hash'] as Set
     }
 
 }

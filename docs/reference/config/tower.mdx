@@ -19,14 +19,16 @@ Your `accessToken` can be obtained from your Seqera Platform instance in the [To
 
 Derive [resource labels][process-resource-labels] from the workflow metadata and attach them to the compute resources that the executor creates (default: `false`). Accepted values:
 
-- `true`: attach all available metadata labels.
+- `true`: attach all available metadata labels, except `process`, `tag`, and `hash`.
 - `false`: attach no labels.
 - A list or comma-separated string of short names: attach only the named labels. For example, `['runName', 'projectName']` or `'runName,projectName'`.
 
 Valid short names, by label prefix:
 
-- `nextflow.io/`: `projectName`, `userName`, `runName`, `sessionId`, `resume`, `revision`, `commitId`, `repository`, `manifestName`, `runtimeVersion`
+- `nextflow.io/`: `projectName`, `userName`, `runName`, `sessionId`, `resume`, `revision`, `commitId`, `repository`, `manifestName`, `runtimeVersion`, `process`, `tag`, `hash`
 - `seqera.io/platform/`: `workflowId`, `workspaceId`, `computeEnvId`
+
+The `process`, `tag`, and `hash` labels are resolved for each task. They must be selected by name, since `true` does not include them. See [Resource labels][process-resource-labels] for the executors that support them.
 
 The `userName` label reports the Seqera Platform user who submitted the run. When no Platform identity is available, the label reports the OS user that runs the Nextflow launcher.
 

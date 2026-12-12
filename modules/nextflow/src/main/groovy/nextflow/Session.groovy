@@ -1460,6 +1460,15 @@ class Session implements ISession {
     }
 
     /**
+     * The task-level short names selected by the auto-labels option, resolved by each task
+     * at submission -- see {@link nextflow.processor.TaskConfig#getResourceLabels}.
+     */
+    @Memoized
+    Set<String> getAutoTaskLabelNames() {
+        return Collections.unmodifiableSet(resolveAutoResourceLabelNames().findAll { it in AutoLabels.TASK_NAMES } as LinkedHashSet<String>)
+    }
+
+    /**
      * Resolve and validate the auto-labels option, returning the selected workflow metadata
      * short names. Unlike {@link #getAutoResourceLabels()} this does not read the Platform
      * metadata, so it can be invoked at config-check time (see {@link #checkConfig()}) to fail
