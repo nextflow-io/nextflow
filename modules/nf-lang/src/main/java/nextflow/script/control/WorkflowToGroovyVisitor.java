@@ -129,23 +129,24 @@ public class WorkflowToGroovyVisitor {
     }
 
     private void visitWorkflowEmits(Statement emits, BlockStatement main) {
+        var scope = main.getVariableScope();
         for( var stmt : asBlockStatements(emits) ) {
             var es = (ExpressionStatement)stmt;
             var emit = es.getExpression();
             if( emit instanceof VariableExpression ve ) {
+                if( scope != null && scope.getDeclaredVariable(ve.getName()) != null )
+                    main.addStatement(stmt(callThisX("setVariable", args(constX(ve.getName()), varX(ve.getName())))));
                 es.setExpression(callThisX("_emit_", args(constX(ve.getName()), constX(isNullable(ve)))));
             }
             else if( emit instanceof AssignmentExpression ae ) {
                 var target = (VariableExpression)ae.getLeftExpression();
-                main.addStatement(assignS(target, emit));
+                main.addStatement(stmt(callThisX("setVariable", args(constX(target.getName()), ae.getRightExpression()))));
                 es.setExpression(callThisX("_emit_", args(constX(target.getName()), constX(isNullable(target)))));
-                main.addStatement(es);
             }
             else {
                 var target = varX("$out");
-                main.addStatement(assignS(target, emit));
+                main.addStatement(stmt(callThisX("setVariable", args(constX(target.getName()), emit))));
                 es.setExpression(callThisX("_emit_", args(constX(target.getName()))));
-                main.addStatement(es);
             }
         }
     }
