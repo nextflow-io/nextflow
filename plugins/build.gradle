@@ -19,6 +19,10 @@ subprojects {
     group = 'io.nextflow'
     version = project.file('VERSION').text.trim()
 
+    plugins.withId('io.nextflow.nextflow-plugin') {
+        nextflowPlugin.namespace = 'nextflow-io'
+    }
+
     tasks.withType(GenerateModuleMetadata) {
         enabled = false
     }

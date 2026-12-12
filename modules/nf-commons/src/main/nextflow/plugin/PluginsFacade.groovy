@@ -482,7 +482,7 @@ class PluginsFacade implements PluginStateListener {
 
     // no updater before init
     private String canonical(String pluginId) {
-        return updater ? updater.canonical(pluginId) : pluginId
+        return updater ? updater.canonical(pluginId) : defaultPlugins.canonical(pluginId)
     }
 
     /**
@@ -511,14 +511,14 @@ class PluginsFacade implements PluginStateListener {
         }
 
         // add tower plugin when config contains tower options
-        if( (Bolts.navigate(config,'tower.enabled') || Bolts.navigate(config,'fusion.enabled') || env.TOWER_ACCESS_TOKEN ) && !specs.find {it.id == 'nf-tower' } ) {
-            specs << defaultPlugins.getPlugin('nf-tower')
+        if( (Bolts.navigate(config,'tower.enabled') || Bolts.navigate(config,'fusion.enabled') || env.TOWER_ACCESS_TOKEN ) && !specs.find { canonical(it.id) == 'nextflow-io/nf-tower' } ) {
+            specs << defaultPlugins.getPlugin('nextflow-io/nf-tower')
         }
-        if( (Bolts.navigate(config,'wave.enabled') || Bolts.navigate(config,'fusion.enabled')) && !specs.find {it.id == 'nf-wave' } ) {
-            specs << defaultPlugins.getPlugin('nf-wave')
+        if( (Bolts.navigate(config,'wave.enabled') || Bolts.navigate(config,'fusion.enabled')) && !specs.find { canonical(it.id) == 'nextflow-io/nf-wave' } ) {
+            specs << defaultPlugins.getPlugin('nextflow-io/nf-wave')
         }
         if( 'seqera' in configuredExecutors(config) ) {
-            specs << defaultPlugins.getPlugin('nf-seqera')
+            specs << defaultPlugins.getPlugin('nextflow-io/nf-seqera')
         }
 
         // the `agent` scope names the RUNNER; the plugin providing it is loaded automatically, as an
@@ -532,13 +532,13 @@ class PluginsFacade implements PluginStateListener {
         final agentPlugin = agentScope
                 ? agentRunnerPlugin(Bolts.navigate(config,'agent.runner') as String)
                 : null
-        if( agentPlugin && !specs.find { it.id in AGENT_RUNNER_PLUGINS.values() } ) {
+        if( agentPlugin && !specs.find { canonical(it.id) in AGENT_RUNNER_PLUGINS.values() } ) {
             specs << defaultPlugins.getPlugin(agentPlugin)
         }
 
         // add cloudcache plugin when cloudcache is enabled in the config
         if( Bolts.navigate(config, 'cloudcache.enabled')==true ) {
-            specs << defaultPlugins.getPlugin('nf-cloudcache')
+            specs << defaultPlugins.getPlugin('nextflow-io/nf-cloudcache')
         }
 
         log.debug "Plugins resolved requirement=$specs"
@@ -552,7 +552,7 @@ class PluginsFacade implements PluginStateListener {
      * require declaring {@code nf-k8s}.
      */
     private static final Map<String,String> AGENT_RUNNER_PLUGINS = Collections.unmodifiableMap(
-            [ 'pi': 'nf-agent-pi', 'langchain4j': 'nf-agent' ] as Map<String,String> )
+            [ 'pi': 'nextflow-io/nf-agent-pi', 'langchain4j': 'nextflow-io/nf-agent' ] as Map<String,String> )
 
     /**
      * The plugin to load for the configured agent runner: the mapped one when the name is known,
@@ -565,7 +565,7 @@ class PluginsFacade implements PluginStateListener {
      * "Unknown agent runner" error with a confusing download failure.
      */
     protected static String agentRunnerPlugin(String runner) {
-        return runner ? AGENT_RUNNER_PLUGINS.get(runner) : 'nf-agent'
+        return runner ? AGENT_RUNNER_PLUGINS.get(runner) : 'nextflow-io/nf-agent'
     }
 
     /**
@@ -597,16 +597,16 @@ class PluginsFacade implements PluginStateListener {
         final executors = configuredExecutors(config)
 
         if( 'awsbatch' in executors || workDir?.startsWith('s3://') || bucketDir?.startsWith('s3://') || env.containsKey('NXF_ENABLE_AWS_SES') )
-            plugins << defaultPlugins.getPlugin('nf-amazon')
+            plugins << defaultPlugins.getPlugin('nextflow-io/nf-amazon')
 
         if( 'google-lifesciences' in executors || 'google-batch' in executors || workDir?.startsWith('gs://') || bucketDir?.startsWith('gs://')  )
-            plugins << defaultPlugins.getPlugin('nf-google')
+            plugins << defaultPlugins.getPlugin('nextflow-io/nf-google')
 
         if( 'azurebatch' in executors || workDir?.startsWith('az://') || bucketDir?.startsWith('az://') )
-            plugins << defaultPlugins.getPlugin('nf-azure')
+            plugins << defaultPlugins.getPlugin('nextflow-io/nf-azure')
 
         if( 'k8s' in executors )
-            plugins << defaultPlugins.getPlugin('nf-k8s')
+            plugins << defaultPlugins.getPlugin('nextflow-io/nf-k8s')
 
         return plugins
     }

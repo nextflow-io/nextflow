@@ -277,7 +277,7 @@ task releaseInfo {
     def plugins = []
     new File(rootProject.rootDir, 'plugins')
             .eachDir { if(it.name.startsWith('nf-')) plugins << project(":plugins:${it.name}") }
-    def meta = plugins.collect { "$it.name@$it.version" }
+    def meta = plugins.collect { "nextflow-io/$it.name@$it.version" }
     file('modules/nextflow/src/main/resources/META-INF/plugins-info.txt').text = meta.toSorted().join('\n')
 }}
 
@@ -425,7 +425,7 @@ task validatePluginVersions {
         def expected = []
         new File(rootProject.rootDir, 'plugins')
             .eachDir { if(it.name.startsWith('nf-')) expected << project(":plugins:${it.name}") }
-        def expectedVersions = expected.collect { "$it.name@$it.version" }.toSorted()
+        def expectedVersions = expected.collect { "nextflow-io/$it.name@$it.version" }.toSorted()
 
         // Get actual versions from plugins-info.txt
         def actualVersions = file('modules/nextflow/src/main/resources/META-INF/plugins-info.txt').readLines()
