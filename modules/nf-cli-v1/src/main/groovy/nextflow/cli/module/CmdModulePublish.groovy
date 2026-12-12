@@ -20,9 +20,15 @@ import com.beust.jcommander.Parameter
 import com.beust.jcommander.Parameters
 import groovy.transform.CompileStatic
 import groovy.util.logging.Slf4j
+import io.seqera.npr.api.schema.v1.CreatePipelineReleaseRequest
 import io.seqera.npr.client.RegistryClient
+import io.seqera.npr.client.RegistryException
+import nextflow.Const
 import nextflow.cli.CmdBase
+import nextflow.config.ConfigBuilder
 import nextflow.config.ConfigCmdAdapter
+import nextflow.config.ConfigMap
+import nextflow.config.Manifest
 import nextflow.config.RegistryConfig
 import nextflow.exception.AbortOperationException
 import nextflow.module.ModuleChecksum
@@ -33,9 +39,14 @@ import nextflow.module.ModuleSpecFactory
 import nextflow.module.ModuleReference
 import nextflow.module.ModuleResolver
 import nextflow.module.ModuleValidator
+import nextflow.module.PipelineBundle
+import nextflow.module.PipelineSource
 import nextflow.module.RegistryClientFactory
 import nextflow.module.ModuleStorage
+import nextflow.script.ast.ScriptNode
 import nextflow.script.control.ModuleResolver as ScriptModuleResolver
+import nextflow.script.control.ScriptParser
+import nextflow.util.MemoryUnit
 import nextflow.util.TestOnly
 
 import java.nio.file.Files
@@ -49,8 +60,13 @@ import java.nio.file.Paths
  */
 @Slf4j
 @CompileStatic
-@Parameters(commandDescription = "Publish a module to the registry")
+@Parameters(commandDescription = "Publish a module or pipeline to the registry")
 class CmdModulePublish extends CmdBase {
+
+    // same rule as the registry server
+    private static final String SEMVER = /^\d{1,9}\.\d{1,9}\.\d{1,9}(-[a-zA-Z0-9.]+)?(\+[a-zA-Z0-9.]+)?$/
+
+    private static final MemoryUnit MAX_PIPELINE_BUNDLE_SIZE = MemoryUnit.of('50 MB')
 
     @Parameter(names = ["-dry-run"], description = "Validate without uploading", arity=0)
     boolean dryRun = false
@@ -61,7 +77,7 @@ class CmdModulePublish extends CmdBase {
     @Parameter(names = ["-schema"], description = "URL or local path of the JSON schema used to validate meta.yml")
     String schema
 
-    @Parameter(description = "Module directory path or scope/name")
+    @Parameter(description = "Module or pipeline directory path, or module scope/name")
     List<String> args
 
     @TestOnly
@@ -85,6 +101,11 @@ class CmdModulePublish extends CmdBase {
         }
 
         Path moduleDir = determineModuleDir(args[0])
+        // a pipeline has no meta.yml: its metadata is in the manifest
+        if( !Files.exists(moduleDir.resolve(ModuleStorage.MODULE_MANIFEST_FILE)) && Files.exists(moduleDir.resolve('nextflow.config')) ) {
+            publishPipeline(moduleDir)
+            return
+        }
 
         log.info "Publishing module from: ${moduleDir}"
 
@@ -102,10 +123,7 @@ class CmdModulePublish extends CmdBase {
         def spec = ModuleSpecFactory.fromYaml(manifestPath)
 
         // Config / registry access (needed to verify dependencies and to publish)
-        def config = new ConfigCmdAdapter()
-            .setOptions(launcher.options)
-            .setBaseDir(moduleDir)
-            .build()
+        def config = projectConfig(moduleDir)
         def registryConfig = config.navigate('registry') as RegistryConfig ?: new RegistryConfig()
 
         // Step 3: Verify declared dependencies resolve in the registry. Dependencies are not
@@ -185,6 +203,91 @@ class CmdModulePublish extends CmdBase {
                     log.warn "Failed to clean up temporary bundle file: ${e.message}"
                 }
             }
+        }
+    }
+
+    private ConfigMap projectConfig(Path dir) {
+        return new ConfigCmdAdapter()
+            .setOptions(launcher.options)
+            .setBaseDir(dir)
+            .build()
+    }
+
+    private void publishPipeline(Path dir) {
+        log.info "Publishing pipeline from: ${dir}"
+        // only the pipeline's own config, so the metadata matches the manifest in the bundle
+        final manifest = new Manifest(new ConfigBuilder().setBaseDir(dir).build([dir.resolve('nextflow.config')]).manifest as Map)
+        if( !PipelineSource.isValidName(manifest.name) )
+            throw new AbortOperationException("Pipeline name must be set in `manifest.name` in the form `scope/name` (found: ${manifest.name ?: 'none'})")
+        if( !(manifest.version ==~ SEMVER) )
+            throw new AbortOperationException("Pipeline version must be set in `manifest.version` as a semantic version, e.g. `1.0.0` (found: ${manifest.version ?: 'none'})")
+        final files = PipelineBundle.files(dir)
+        // the registry rejects a bundle without it, and an include always uses it
+        final main = dir.resolve(Const.DEFAULT_MAIN_FILE_NAME)
+        if( !files.contains(dir.fileSystem.getPath(Const.DEFAULT_MAIN_FILE_NAME)) || !hasEntryWorkflow(main) )
+            throw new AbortOperationException("Pipeline `${Const.DEFAULT_MAIN_FILE_NAME}` is missing, ignored by Git, or has no entry workflow")
+
+        final bundle = Files.createTempFile("nf-pipeline-publish-", ".tar.gz")
+        try {
+            final checksum = PipelineBundle.create(dir, bundle)
+            final size = MemoryUnit.of(Files.size(bundle))
+            if( size > MAX_PIPELINE_BUNDLE_SIZE )
+                throw new AbortOperationException("The pipeline bundle is ${size}, over the ${MAX_PIPELINE_BUNDLE_SIZE} limit")
+            final request = new CreatePipelineReleaseRequest()
+                .version(manifest.version)
+                .checksum(checksum)
+                .size(size.toBytes())
+                .description(manifest.description)
+                .homePage(manifest.homePage)
+            if( dryRun ) {
+                println "Pipeline details:"
+                println "  Name: ${manifest.name}"
+                println "  Version: ${manifest.version}"
+                println "  Files: ${files.size()}"
+                println "  Size: ${size}"
+                println "  Checksum: ${checksum}"
+                println ""
+                println "Dry run complete. Run without -dry-run to publish to the registry."
+                return
+            }
+            final registryConfig = projectConfig(dir).navigate('registry') as RegistryConfig ?: new RegistryConfig()
+            final registry = client ?: RegistryClientFactory.forConfig(registryUrl ? new RegistryConfig(url: registryUrl, apiKey: registryConfig.apiKey) : registryConfig)
+            final ref = "${manifest.name}@${manifest.version}"
+            println "Publishing pipeline ${ref}..."
+            final long releaseId
+            try {
+                releaseId = registry.createPipelineRelease(manifest.name, request).releaseId
+            }
+            catch( RegistryException e ) {
+                throw new AbortOperationException("Cannot publish pipeline ${ref}: ${e.message}", e)
+            }
+            try {
+                upload(registry, releaseId, bundle)
+            }
+            catch( RegistryException e ) {
+                throw new AbortOperationException("Upload of pipeline ${ref} failed: ${e.message} -- this version can be published again after the draft expires (1 hour)", e)
+            }
+            println "Published pipeline ${ref}"
+        }
+        finally {
+            Files.deleteIfExists(bundle)
+        }
+    }
+
+    private static boolean hasEntryWorkflow(Path main) {
+        final source = new ScriptParser().parse(main.toFile())
+        return !source.errorCollector.hasErrors() && (source.AST as ScriptNode)?.entry != null
+    }
+
+    // the draft still accepts an upload after a server or network error
+    private static void upload(RegistryClient registry, long releaseId, Path bundle) {
+        try {
+            registry.uploadPipelineRelease(releaseId, bundle)
+        }
+        catch( RegistryException e ) {
+            if( e.statusCode in 1..499 )
+                throw e
+            registry.uploadPipelineRelease(releaseId, bundle)
         }
     }
 
