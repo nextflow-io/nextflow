@@ -45,7 +45,7 @@ You can also use the `GOOGLE_APPLICATION_CREDENTIALS` environment variable to sp
 export GOOGLE_APPLICATION_CREDENTIALS="/path/your/file/creds.json"
 ```
 
-When using a key file, Nextflow uses the project ID in the key file as the default value of `google.project`. If `google.project` is also specified in the Nextflow configuration, it must match the project ID in the key file.
+When using a key file, Nextflow uses the project ID in the key file as the default value of `google.project`. If `google.project` is also specified in the Nextflow configuration, it must match the project ID in the key file. If the credentials file has no project ID, as with [workload identity federation](https://cloud.google.com/iam/docs/workload-identity-federation), you must set `google.project` in the Nextflow configuration.
 
 See the [Application Default Credentials](https://docs.cloud.google.com/java/getting-started/getting-started-with-google-auth-library#application_default_credentials) documentation for how to enable other use cases.
 
