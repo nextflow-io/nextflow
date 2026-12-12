@@ -34,8 +34,6 @@ import nextflow.util.Duration
 @CompileStatic
 class ExecutorOpts implements ConfigScope {
 
-    static final List<String> FUSION_MODES = ['wave', 'native']
-
     final RetryOpts retryPolicy
 
     @Description("""
@@ -49,30 +47,36 @@ class ExecutorOpts implements ConfigScope {
     """)
     final String endpoint
 
+    @Deprecated
     @ConfigOption
     @Description("""
-        The compute backend provider type (e.g. `aws`, `local`).
+        DEPRECATED: use `seqera.executor.backend.type` instead.
+
+        The compute backend provider: `aws`, `gcp`, `azure` or `local`.
         When specified, used together with region to select the matching compute environment.
     """)
     final String provider
 
     @ConfigOption
     @Description("""
-        Execution strategy within the chosen provider.
-        Narrows compute-environment selection when a provider offers multiple strategies
-        (e.g. AWS supports `ecs` and `vm`). When omitted, the provider's canonical default
-        strategy is used (AWS → `ecs`).
+        Deprecated: ignored. The scheduler runs tasks on VMs only; the backend is selected by `provider`.
     """)
     final String strategy
 
+    @Deprecated
     @ConfigOption
     @Description("""
+        DEPRECATED: use `seqera.executor.backend.region` instead.
+
         The AWS region for task execution (default: `eu-central-1`).
     """)
     final String region
 
+    @Deprecated
     @ConfigOption(types=[String])
     @Description("""
+        DEPRECATED: use `seqera.executor.backend.additionalRegions` instead.
+
         Additional cloud regions the scheduler can use for task execution, besides `region`.
         Each entry is either a region name or a map with the `region` and, optionally, the
         `network` to run tasks in (`vpcId`, `subnetIds`, `securityGroups`). For example:
@@ -96,8 +100,9 @@ class ExecutorOpts implements ConfigScope {
     """)
     final Duration batchFlushInterval
 
+    @Deprecated
     @Description("""
-        Machine/infrastructure requirements for session tasks.
+        DEPRECATED: use the `seqera.executor.machine` and `seqera.executor.scheduling` scopes instead.
     """)
     final MachineRequirementOpts machineRequirement
 
@@ -120,18 +125,47 @@ class ExecutorOpts implements ConfigScope {
     """)
     final Set<String> autoLabels
 
+    @Deprecated
     @ConfigOption
     @Description("""
+        DEPRECATED: use `seqera.executor.scheduling.predictionModel` instead.
+
         The resource prediction model to use for estimating task resource requirements
-        based on historical execution metrics. Supported values: `qr/v1`, `qr/v2` (quantile regression).
+        based on historical execution metrics. Supported values: `qr/v3` (quantile regression), `none`.
         When not set, no resource estimation is applied.
     """)
     final String predictionModel
 
+    @Deprecated
     @Description("""
-        Scheduling requirements applied to this run by the Seqera scheduler.
+        DEPRECATED: use the `seqera.executor.scheduling` scope instead.
     """)
     final SchedulingRequirementOpts schedulingRequirement
+
+    @Description("""
+        Where the run executes: backend type, region, compute environment and additional regions.
+    """)
+    final BackendOpts backend
+
+    @Description("""
+        The machines the run's tasks execute on: machine types and disk.
+    """)
+    final MachineOpts machine
+
+    @Description("""
+        How machines are provisioned and how task resources are estimated.
+    """)
+    final SchedulingOpts scheduling
+
+    @Description("""
+        How the run's tasks get the Fusion client.
+    """)
+    final FusionOpts fusion
+
+    @Description("""
+        Interactive access to the run's tasks.
+    """)
+    final AccessOpts access
 
     @ConfigOption
     @Description("""
@@ -140,24 +174,33 @@ class ExecutorOpts implements ConfigScope {
     """)
     final Map<String, String> taskEnvironment
 
+    @Deprecated
     @ConfigOption
     @Description("""
+        DEPRECATED: use `seqera.executor.backend.config` instead.
+
         Backend-specific provider configuration merged into the compute cluster's backend
         properties (for cluster isolation). When omitted, the backend falls back to its
         environment variable configuration.
     """)
     final Map<String, String> providerConfig
 
+    @Deprecated
     @ConfigOption
     @Description("""
+        DEPRECATED: use `seqera.executor.backend.computeEnvId` instead.
+
         The Seqera Platform compute environment ID. When specified, the scheduler resolves
         the compute environment directly by this ID instead of listing all workspace CEs.
         Used as a fallback when the workflow launch does not include a CE reference.
     """)
     final String computeEnvId
 
+    @Deprecated
     @ConfigOption
     @Description("""
+        DEPRECATED: use `seqera.executor.access.shell` instead.
+
         Enable on-demand interactive shell access (e.g. SSH) to this run's task containers
         (VM and local backends). When `true`, a running task can be reached with
         `sched task ssh <task-id>` (or a plain `ssh <task-id>@<scheduler>`), and the
@@ -165,8 +208,11 @@ class ExecutorOpts implements ConfigScope {
     """)
     final boolean shellEnabled
 
+    @Deprecated
     @ConfigOption
     @Description("""
+        DEPRECATED: use `seqera.executor.fusion.mode` instead.
+
         *Experimental: may change in a future release.*
 
         How the task containers get the Fusion client. Supported values:
@@ -179,48 +225,30 @@ class ExecutorOpts implements ConfigScope {
 
     ExecutorOpts() {}
 
-    ExecutorOpts(Map opts) {
+    ExecutorOpts(Map config) {
+        // the deprecated v1a1-style names are moved to the scopes that replace them
+        final opts = LegacyOptions.normalize(config)
         this.retryPolicy = new RetryOpts(opts.retryPolicy as Map ?: Map.of())
         this.httpClient = new HttpClientOpts(opts.httpClient as Map ?: Map.of())
         this.endpoint = opts.endpoint as String
         if (!endpoint)
             throw new IllegalArgumentException("Missing Seqera endpoint - make sure to specify 'seqera.executor.endpoint' settings")
 
-        this.provider = opts.provider as String
         this.strategy = opts.strategy as String
-        this.region = opts.region as String
-        this.additionalRegions = AdditionalRegionOpts.parse(opts.additionalRegions)
         this.keyPairName = opts.keyPairName as String
         this.batchFlushInterval = opts.batchFlushInterval
             ? Duration.of(opts.batchFlushInterval as String)
             : Duration.of('5 sec')
-        // machine requirement settings
-        this.machineRequirement = new MachineRequirementOpts(opts.machineRequirement as Map ?: Map.of())
         // note the labels are resolved session-wide by `Session#getAutoResourceLabels` -- parsing
         // them here still validates the setting and rejects an unknown name at config load time
         this.autoLabels = AutoLabels.parse(opts.get('autoLabels'), 'seqera.executor.autoLabels')
-        // prediction model
-        this.predictionModel = opts.predictionModel as String ?: null
-        // scheduling requirements (e.g. per-user vCPU cap)
-        this.schedulingRequirement = new SchedulingRequirementOpts(opts.schedulingRequirement as Map ?: Map.of())
         // custom task environment variables
         this.taskEnvironment = opts.taskEnvironment as Map<String, String>
-        // backend-specific provider configuration
-        this.providerConfig = opts.providerConfig as Map<String, String>
-        // compute environment ID
-        this.computeEnvId = opts.computeEnvId as String
-        // on-demand shell access to task containers (default false)
-        this.shellEnabled = opts.shellEnabled as boolean
-        // how the task containers get the Fusion client (default wave)
-        this.fusionMode = parseFusionMode(opts.fusionMode as String)
-    }
-
-    private static String parseFusionMode(String value) {
-        if( !value )
-            return null
-        if( value !in FUSION_MODES )
-            throw new IllegalArgumentException("Invalid 'seqera.executor.fusionMode' value: '$value' - valid values: ${FUSION_MODES.join(', ')}")
-        return value
+        this.backend = new BackendOpts(opts.backend as Map ?: Map.of())
+        this.machine = new MachineOpts(opts.machine as Map ?: Map.of())
+        this.scheduling = new SchedulingOpts(opts.scheduling as Map ?: Map.of())
+        this.fusion = new FusionOpts(opts.fusion as Map ?: Map.of())
+        this.access = new AccessOpts(opts.access as Map ?: Map.of())
     }
 
     RetryOpts retryOpts() {
@@ -235,20 +263,8 @@ class ExecutorOpts implements ConfigScope {
         return endpoint
     }
 
-    String getProvider() {
-        return provider
-    }
-
     String getStrategy() {
         return strategy
-    }
-
-    String getRegion() {
-        return region
-    }
-
-    List<AdditionalRegionOpts> getAdditionalRegions() {
-        return additionalRegions as List<AdditionalRegionOpts>
     }
 
     String getKeyPairName() {
@@ -259,39 +275,31 @@ class ExecutorOpts implements ConfigScope {
         return batchFlushInterval
     }
 
-    MachineRequirementOpts getMachineRequirement() {
-        return machineRequirement
-    }
-
     Set<String> getAutoLabels() {
         return autoLabels
-    }
-
-    String getPredictionModel() {
-        return predictionModel
-    }
-
-    SchedulingRequirementOpts getSchedulingRequirement() {
-        return schedulingRequirement
     }
 
     Map<String, String> getTaskEnvironment() {
         return taskEnvironment
     }
 
-    Map<String, String> getProviderConfig() {
-        return providerConfig
+    BackendOpts getBackend() {
+        return backend
     }
 
-    String getComputeEnvId() {
-        return computeEnvId
+    MachineOpts getMachine() {
+        return machine
     }
 
-    boolean getShellEnabled() {
-        return shellEnabled
+    SchedulingOpts getScheduling() {
+        return scheduling
     }
 
-    String getFusionMode() {
-        return fusionMode
+    FusionOpts getFusion() {
+        return fusion
+    }
+
+    AccessOpts getAccess() {
+        return access
     }
 }

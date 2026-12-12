@@ -22,7 +22,7 @@ On Azure, set `azure.storage.nodeIdentity = 'auto'` to let Fusion authenticate t
 :::warning{title="Experimental: may change in a future release."}
 :::
 
-Set `seqera.executor.fusionMode = 'native'` to have the compute hosts provide the Fusion client instead. In this mode Wave is optional. When Wave is enabled, it works as usual, including the Fusion layer, which the compute hosts override with their own Fusion client. When Wave is disabled, tasks run with their container image as-is, and the project `bin` directory is not made available to them.
+Set `seqera.executor.fusion.mode = 'native'` to have the compute hosts provide the Fusion client instead. In this mode Wave is optional. When Wave is enabled, it works as usual, including the Fusion layer, which the compute hosts override with their own Fusion client. When Wave is disabled, tasks run with their container image as-is, and the project `bin` directory is not made available to them.
 
 Use the following process directives to control resource requests and other job characteristics:
 
@@ -38,27 +38,24 @@ Use the following process directives to control resource requests and other job 
 
 The following [hints][process-hints] are supported:
 
-- `machineRequirement.capacityMode`
-- `machineRequirement.diskAllocation`
-- `machineRequirement.diskEncrypted`
-- `machineRequirement.diskIops`
-- `machineRequirement.diskMountPath`
-- `machineRequirement.diskSize`
-- `machineRequirement.diskThroughputMiBps`
-- `machineRequirement.diskType`
-- `machineRequirement.machineTypes`
-- `machineRequirement.maxSpotAttempts`
-- `machineRequirement.onDemandCostRatio`
-- `machineRequirement.provisioning`
-- `predictionModel`
+- `machine.disk.allocation`
+- `machine.disk.mountPath`
+- `machine.disk.size`
+- `machine.types`
+- `scheduling.maxSpotAttempts`
+- `scheduling.onDemandCostRatio`
+- `scheduling.predictionModel`
+- `scheduling.provisioning`
 
-The `machineRequirement.*` hints override the corresponding field of the `seqera.executor.machineRequirement` config scope on a per-process basis. The `predictionModel` hint overrides the run-level `seqera.executor.predictionModel` for a single process. Set it to `qr/v1` or `qr/v2` to select a model, or to `none` to disable resource prediction for that process even when the run enables a model. When omitted, the process inherits the run-level prediction model. Use keys as-is, or with the `seqera/` prefix to restrict them to this executor.
+Each hint overrides the config option of the same name in the `seqera.executor` scope for a single process, for example `scheduling.provisioning` overrides `seqera.executor.scheduling.provisioning`. The `scheduling.predictionModel` hint selects a model (`qr/v3`), or disables resource prediction for that process with `none`, even when the run enables a model. When omitted, the process inherits the run-level prediction model. Use keys as-is, or with the `seqera/` prefix to restrict them to this executor.
+
+The deprecated hints `machineRequirement.*` and `predictionModel` are still accepted, under the names of the [deprecated config options][config-seqera-deprecated] they replace, for example `machineRequirement.provisioning` for `scheduling.provisioning`.
 
 For example, to override the provisioning mode for a single process:
 
 ```nextflow
 process hello {
-    hints 'seqera/machineRequirement.provisioning': 'spotFirst'
+    hints 'seqera/scheduling.provisioning': 'spotFirst'
 
     script:
     """
@@ -71,7 +68,7 @@ To disable resource prediction for a single process when the run sets a model:
 
 ```nextflow
 process hello {
-    hints 'seqera/predictionModel': 'none'
+    hints 'seqera/scheduling.predictionModel': 'none'
 
     script:
     """
@@ -93,7 +90,7 @@ The scheduler applies a default limit for each cloud provider. To set a differen
 ```groovy
 seqera {
     executor {
-        machineRequirement {
+        scheduling {
             provisioning = 'spotFirst'
             onDemandCostRatio = 2.5    // fall back only while on-demand costs at most 2.5x spot
         }
@@ -115,7 +112,7 @@ To override the limit for a single process, use a hint, as with `provisioning`. 
 
 ```nextflow
 process align {
-    hints 'seqera/machineRequirement.onDemandCostRatio': 0
+    hints 'seqera/scheduling.onDemandCostRatio': 0
 
     script:
     """
@@ -228,54 +225,31 @@ process {
 
 ## Disk support
 
-When a process specifies the [disk][process-disk] directive, the Seqera executor provisions storage for the task container. It supports two disk allocation strategies:
+When a process specifies the [disk][process-disk] directive, or `seqera.executor.machine.disk.size` is set, the Seqera executor attaches a disk to the task machine and mounts it into the task container (default mount path: `/tmp`). It supports two disk allocation strategies:
 
-- `task` (default): Nextflow creates a dedicated EBS volume for each task at launch time. This provides isolated storage with configurable volume type, IOPS, throughput, and encryption.
+- `node` (default): a disk attached when the instance is launched, of the requested size. Tasks running on the same instance share it.
 
-- `node`: Uses the instance storage attached at the cluster level. Tasks running on the same node share this storage, which does not support EBS-specific options.
+- `ssd`: the instance local SSD (NVMe instance store). Only instance types with local storage are selected, and the disk size is fixed by the instance type, so no size is required.
 
-### Task allocation (EBS volumes)
-
-By default, Nextflow uses a gp3 volume with 325 MiB/s throughput, the recommended settings for Fusion. You can customize the EBS volume configuration:
+For example, to run tasks on the instance local SSD, mounted at `/data`:
 
 ```groovy
 seqera {
     executor {
-        machineRequirement {
-            diskAllocation = 'task'    // Per-task EBS volume (default)
-            diskType = 'ebs/io1'       // Use provisioned IOPS SSD
-            diskIops = 10000           // Required for io1/io2
-            diskThroughputMiBps = 500  // Throughput for gp3 volumes
-            diskEncrypted = true       // Enable KMS encryption
-            diskMountPath = '/data'    // Container mount path (default: /tmp)
+        machine {
+            disk {
+                allocation = 'ssd'
+                mountPath = '/data'
+            }
         }
     }
 }
 ```
-
-Supported volume types: `ebs/gp3` (default), `ebs/gp2`, `ebs/io1`, `ebs/io2`, `ebs/st1`, `ebs/sc1`.
-
-### Node allocation (instance storage)
-
-To use instance storage instead of per-task EBS volumes:
-
-```groovy
-seqera {
-    executor {
-        machineRequirement {
-            diskAllocation = 'node'    // Use instance storage
-        }
-    }
-}
-```
-
-:::note
-The EBS-specific options (`diskType`, `diskIops`, `diskThroughputMiBps`, `diskEncrypted`) do not apply to `node` allocation. Specifying them causes an error.
-:::
 
 [amazons3-page]: ../../amazons3
 [process-accelerator]: ../process/directives/accelerator
 [config-seqera]: ../config/seqera
+[config-seqera-deprecated]: ../config/seqera#deprecated-options
 [process-arch]: ../process/directives/arch
 [process-container]: ../process/directives/container
 [process-containeroptions]: ../process/directives/container-options

@@ -79,11 +79,17 @@ Use `nextflow self-update -clean` to delete every installed Nextflow version exc
 
 - The `manifest.defaultBranch` config option is ignored. Nextflow runs the default branch of the remote repository when no revision is specified, and prints a warning if it differs from `manifest.defaultBranch`. To run a different branch, specify it with `-r` or change the default branch of the repository.
 
+- The [Seqera executor][executor-seqera] uses the version `v1b1` of the Seqera scheduler API, and the scheduler no longer supports ECS. The ECS-only options `seqera.executor.machineRequirement.capacityMode`, `diskEncrypted`, `diskIops`, `diskThroughputMiBps` and `diskType`, the `'task'` disk allocation, and the matching process hints were removed. The `seqera.executor.strategy` option is ignored. The prediction models `qr/v1` and `qr/v2` are no longer supported; use `qr/v3`.
+
 ### Cache-breaking changes
 
 - Java types that are not [standard types][stdlib-types], such as `Optional` or `AtomicInteger`, can no longer be stored in the task cache. A task whose inputs or outputs hold such a value is not cached and re-executes when you resume, with a warning.
 
 - Every attempt of a retried task uses the same task hash, and attempt N runs in `<hash>-N`. A retried task that previously could not be resumed re-executes once when you resume. Examples are retries that followed a work directory left over from an earlier run, and retries whose failed attempt was removed with `nextflow clean`.
+
+## Deprecations
+
+- The `seqera.executor` config options are reorganized into the `backend`, `machine`, `scheduling`, `fusion` and `access` scopes, following the layout of the Seqera scheduler API. For example, `seqera.executor.provider` is now [`seqera.executor.backend.type`][config-seqera-executor-backend-type], and `seqera.executor.machineRequirement.provisioning` is now [`seqera.executor.scheduling.provisioning`][config-seqera-executor-scheduling-provisioning]. The previous options and the matching `machineRequirement.*` and `predictionModel` process hints still work. See [Deprecated options][config-seqera-deprecated] for the full list.
 
 ## Miscellaneous
 
@@ -94,9 +100,13 @@ Use `nextflow self-update -clean` to delete every installed Nextflow version exc
 
 [cli-run-registry]: ../reference/cli/run#registry-pipelines
 [cli-self-update-clean]: ../reference/cli/self-update#-clean
+[config-seqera-deprecated]: ../reference/config/seqera#deprecated-options
+[config-seqera-executor-backend-type]: ../reference/config/seqera#seqeraexecutorbackendtype
+[config-seqera-executor-scheduling-provisioning]: ../reference/config/seqera#seqeraexecutorschedulingprovisioning
 [config-mail-smtp-connectiontimeout]: ../reference/config/mail#mailsmtpconnectiontimeout
 [config-mail-smtp-timeout]: ../reference/config/mail#mailsmtptimeout
 [config-mail-smtp-writetimeout]: ../reference/config/mail#mailsmtpwritetimeout
+[executor-seqera]: ../reference/executor/seqera
 [env-vars-NXF_OPTS]: ../reference/env-vars#nxf_opts
 [pipeline-composition]: ../workflow-typed#pipeline-composition
 [process-env-inputs]: ../process#input-environment-variables-env
