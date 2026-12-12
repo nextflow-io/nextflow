@@ -88,7 +88,7 @@ class TowerObserver implements TraceObserverV2 {
 
     private LinkedBlockingQueue<ProcessEvent> events = new LinkedBlockingQueue()
 
-    private Thread sender
+    private volatile Thread sender
 
     private Duration requestInterval = REQUEST_INTERVAL
 
@@ -241,8 +241,9 @@ class TowerObserver implements TraceObserverV2 {
 
     @Override
     void onFlowBegin() {
-        // configure error retry
-
+        // onFlowComplete reports an aborted run, sending /begin itself
+        if( session.isAborted() )
+            return
         final payload = client.traceBegin(makeBeginReq(session), workspaceId, workflowId)
         this.watchUrl ?= payload.watchUrl
         session.workflowMetadata.platform.workflowUrl ?= watchUrl
@@ -259,7 +260,8 @@ class TowerObserver implements TraceObserverV2 {
         // publish runtime reports
         reports.publishRuntimeReports()
         // submit the completion record
-        if( sender ) {
+        // the sender thread calls this via session.abort(); joining itself would hang
+        if( sender && sender != Thread.currentThread() ) {
             events << new ProcessEvent(completed: true)
             // wait the submission of pending events
             sender.join()
@@ -267,9 +269,16 @@ class TowerObserver implements TraceObserverV2 {
         // wait and flush reports content
         reports.flowComplete()
         // notify the workflow completion
-        // note: only send complete if onFlowBegin was invoked (sender is set there)
-        if( workflowId && sender ) {
-            client.traceComplete(makeCompleteReq(session), workspaceId, workflowId)
+        if( workflowId ) {
+            try {
+                // Platform rejects /complete for a run that never began
+                if( !sender )
+                    client.traceBegin(makeBeginReq(session), workspaceId, workflowId)
+                client.traceComplete(makeCompleteReq(session), workspaceId, workflowId)
+            }
+            catch( Exception e ) {
+                log.warn("Failed to send the workflow completion to Seqera Platform - ${e.message}")
+            }
         }
     }
 
@@ -383,6 +392,8 @@ class TowerObserver implements TraceObserverV2 {
         workflow.params = session.getParams().toPlainMap()
         workflow.id = getWorkflowId()
         workflow.remove('stats')
+        // set when the run failed before it began; Platform rejects it in a begin request
+        workflow.remove('complete')
 
         // render as a string
         workflow.container = mapToString(workflow.container)
@@ -642,7 +653,6 @@ class TowerObserver implements TraceObserverV2 {
             }
         }
         catch( Exception e ) {
-            this.sender = null
             log.error("Aborting session due to Seqera Platform telemetry exception - $e.message", e)
             session.abort(e)
         }
