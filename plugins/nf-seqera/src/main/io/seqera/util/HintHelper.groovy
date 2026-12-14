@@ -42,13 +42,22 @@ class HintHelper {
     /** Hint keys overriding the {@code seqera.executor.scheduling} settings */
     static final Set<String> SCHEDULING_KEYS = Set.of('scheduling.provisioning', 'scheduling.maxSpotAttempts', 'scheduling.onDemandCostRatio', PREDICTION_MODEL_KEY)
 
+    /**
+     * Hint key turning Fusion snapshots on or off for a single process. It overrides the run-level
+     * {@code fusion.snapshots} setting: there is no {@code seqera.executor} config option for it.
+     */
+    static final String FUSION_SNAPSHOT_KEY = 'fusion.snapshot'
+
+    /** Hint keys overriding the run-level {@code fusion} settings */
+    static final Set<String> FUSION_KEYS = Set.of(FUSION_SNAPSHOT_KEY)
+
     /** Every recognized hint key: the current ones and the deprecated ones, see {@link LegacyOptions#HINTS} */
     static final Set<String> KNOWN_KEYS = Collections.unmodifiableSet(
-        (MACHINE_KEYS + SCHEDULING_KEYS + LegacyOptions.HINTS.keySet()) as Set<String>
+        (MACHINE_KEYS + SCHEDULING_KEYS + FUSION_KEYS + LegacyOptions.HINTS.keySet()) as Set<String>
     )
 
     private static final String SUPPORTED_KEYS_MSG =
-        (MACHINE_KEYS + SCHEDULING_KEYS).collect { PREFIX + it }.sort().join(', ')
+        (MACHINE_KEYS + SCHEDULING_KEYS + FUSION_KEYS).collect { PREFIX + it }.sort().join(', ')
 
     /**
      * Extract hints consumed by the Seqera executor and validate them.
@@ -166,6 +175,26 @@ class HintHelper {
     static String resolvePredictionModel(Map<String, Object> hints) {
         final value = extractSeqeraHints(hints).get(PREDICTION_MODEL_KEY)
         return value != null ? value.toString() : null
+    }
+
+    /**
+     * Resolve the per-task {@code seqera/fusion.snapshot} hint.
+     *
+     * @param hints the full hints map from task config
+     * @return {@code true} or {@code false} when the hint is set, or {@code null} when it is not,
+     *      in which case the task follows the run-level {@code fusion.snapshots} setting
+     * @throws IllegalArgumentException when the value is not a boolean
+     */
+    static Boolean resolveFusionSnapshot(Map<String, Object> hints) {
+        final value = extractSeqeraHints(hints).get(FUSION_SNAPSHOT_KEY)
+        if( value == null )
+            return null
+        if( value instanceof Boolean )
+            return (Boolean) value
+        final str = value.toString().trim().toLowerCase()
+        if( str == 'true' || str == 'false' )
+            return str == 'true'
+        throw new IllegalArgumentException("Invalid Seqera Platform hint '${PREFIX}${FUSION_SNAPSHOT_KEY}' value: '${value}' -- it must be either true or false")
     }
 
 }

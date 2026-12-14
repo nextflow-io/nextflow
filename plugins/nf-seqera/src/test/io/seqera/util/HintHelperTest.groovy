@@ -21,6 +21,7 @@ import io.seqera.config.MachineOpts
 import io.seqera.config.SchedulingOpts
 import nextflow.util.MemoryUnit
 import spock.lang.Specification
+import spock.lang.Unroll
 
 /**
  * Tests for {@link HintHelper}
@@ -200,6 +201,40 @@ class HintHelperTest extends Specification {
         [:]                                             | null
         ['seqera/scheduling.predictionModel': 'qr/v3']  | 'qr/v3'
         ['seqera/predictionModel': 'none']              | 'none'
+    }
+
+    @Unroll
+    def 'should resolve fusion.snapshot hint'() {
+        expect:
+        HintHelper.resolveFusionSnapshot(HINTS) == EXPECTED
+
+        where:
+        HINTS                                   | EXPECTED
+        null                                    | null
+        [:]                                     | null
+        ['seqera/fusion.snapshot': false]       | false
+        ['seqera/fusion.snapshot': true]        | true
+        ['fusion.snapshot': 'False']            | false
+        ['awsbatch/fusion.snapshot': true]      | null
+    }
+
+    def 'should reject a non boolean fusion.snapshot hint'() {
+        when:
+        HintHelper.resolveFusionSnapshot(['seqera/fusion.snapshot': 'off'])
+        then:
+        def e = thrown(IllegalArgumentException)
+        e.message.contains('seqera/fusion.snapshot')
+        e.message.contains('off')
+    }
+
+    def 'should not overlay fusion.snapshot hint onto machine and scheduling settings'() {
+        given:
+        def machine = new MachineOpts([types: ['m5.large']])
+        def scheduling = new SchedulingOpts([provisioning: 'spot'])
+        def hints = ['seqera/fusion.snapshot': false]
+        expect:
+        HintHelper.overlayMachine(machine, hints).is(machine)
+        HintHelper.overlayScheduling(scheduling, hints).is(scheduling)
     }
 
 }
