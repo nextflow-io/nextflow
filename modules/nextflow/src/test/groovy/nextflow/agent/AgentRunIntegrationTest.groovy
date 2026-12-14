@@ -46,7 +46,7 @@ class AgentRunIntegrationTest extends Dsl2Spec {
             record Answer { answer: String; confidence: Float }
 
             agent eval_agent {
-                model 'openai/gpt-5-mini'
+                model 'openai/gpt-6-luna'
                 instruction 'You are helpful.'
                 tools()
                 maxIterations 7
@@ -75,7 +75,7 @@ class AgentRunIntegrationTest extends Dsl2Spec {
         out.answer == 'ok'
         out.confidence == 0.9f
         and:
-        captured.model == 'openai/gpt-5-mini'
+        captured.model == 'openai/gpt-6-luna'
         captured.instruction == 'You are helpful.'
         captured.maxIterations == 7
         captured.prompt.contains('Question: analyze my reads')
@@ -100,7 +100,7 @@ class AgentRunIntegrationTest extends Dsl2Spec {
             nextflow.enable.types = true
 
             agent qa {
-                model 'openai/gpt-5-mini'
+                model 'openai/gpt-6-luna'
                 instruction 'You are helpful.'
                 tools()
 
@@ -194,7 +194,7 @@ class AgentRunIntegrationTest extends Dsl2Spec {
             nextflow.enable.types = true
 
             agent summarise {
-                model 'openai/gpt-5-mini'
+                model 'openai/gpt-6-luna'
                 goal 'do the thing'
                 tools()
 
@@ -219,7 +219,7 @@ class AgentRunIntegrationTest extends Dsl2Spec {
         result.val == 'result'
         and:
         captured.goal == 'do the thing'
-        captured.model == 'openai/gpt-5-mini'
+        captured.model == 'openai/gpt-6-luna'
         captured.maxIterations == 20
     }
 
@@ -241,7 +241,7 @@ class AgentRunIntegrationTest extends Dsl2Spec {
             nextflow.enable.types = true
 
             agent qa {
-                model 'openai/gpt-5-mini'
+                model 'openai/gpt-6-luna'
                 maxIterations 7
                 instruction 'You are helpful.'
                 tools()
@@ -267,7 +267,7 @@ class AgentRunIntegrationTest extends Dsl2Spec {
         result.val == 'hello world'
         and:
         // the agent's own directives win over the config defaults ...
-        captured.model == 'openai/gpt-5-mini'
+        captured.model == 'openai/gpt-6-luna'
         captured.maxIterations == 7
         and:
         // ... while requestTimeout (no directive) still comes from the config scope

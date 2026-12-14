@@ -48,7 +48,7 @@ process ENA_FETCH {
 
 // MAP: one run's messy ENA metadata -> one clean candidate. Structured output, no tools.
 agent normalize {
-    model 'openai/gpt-5-mini'
+    model 'openai/gpt-6-luna'
     instruction '''\
         You convert ONE sequencing run's raw ENA metadata into a single normalized
         FASTQ samplesheet entry. The input is JSON from the ENA "filereport" API
@@ -84,7 +84,7 @@ agent normalize {
 
 // REDUCE: all candidates -> one reconciled samplesheet. Structured output, no tools.
 agent consolidate {
-    model 'openai/gpt-5-mini'
+    model 'openai/gpt-6-luna'
     instruction '''\
         You assemble a set of normalized run entries into ONE valid nf-core-style
         FASTQ samplesheet. Produce CSV with the exact header `sample,fastq_1,fastq_2`
