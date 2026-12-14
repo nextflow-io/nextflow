@@ -740,7 +740,7 @@ class AgentRpcBrokerTest extends Specification {
     def 'should carry the resolved credential beside the spec, not inside it'() {
         given: 'the default broker, i.e. transport security on'
         def registration = broker.register(new AgentRunnerRequest(
-            model: 'openai/gpt-5-mini',
+            model: 'openai/gpt-6-luna',
             prompt: 'p',
             requestTimeoutSeconds: 30,
             apiKey: 'sk-in-band-7d41',
@@ -772,7 +772,7 @@ class AgentRpcBrokerTest extends Specification {
         // environment), so sending the placeholder here would SHADOW a credential an `env`/`secret`
         // channel had already delivered to the container and turn a working run into a 401.
         def request = new AgentRunnerRequest(
-            model: 'openai/gpt-5-mini',
+            model: 'openai/gpt-6-luna',
             prompt: 'p',
             requestTimeoutSeconds: 30,
             apiKey: null,
@@ -799,7 +799,7 @@ class AgentRpcBrokerTest extends Specification {
         broker = rebuild([tls: false])
         final secret = 'sk-must-not-cross-2e88'
         def newRequest = { String prompt -> new AgentRunnerRequest(
-            model: 'openai/gpt-5-mini', prompt: prompt, requestTimeoutSeconds: 30, apiKey: secret) }
+            model: 'openai/gpt-6-luna', prompt: prompt, requestTimeoutSeconds: 30, apiKey: secret) }
 
         when: 'two agent tasks connect over it'
         def first = broker.register(newRequest('one'), false)

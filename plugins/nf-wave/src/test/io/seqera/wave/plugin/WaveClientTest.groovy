@@ -1084,6 +1084,18 @@ class WaveClientTest extends Specification {
         [ wave:[containerConfigUrl: 'http://localhost:9901/foo.json'], \
           fusion: [enabled: true, containerConfigUrl: 'http://localhost:9901/bar.json']]\
                                                     | CONFIG_RESP.get('combined')
+        and:
+        // native Fusion mode: the compute hosts provide the Fusion client, Wave adds no Fusion layer
+        [ wave:[containerConfigUrl: 'http://localhost:9901/foo.json'], \
+          fusion: [enabled: true, containerConfigUrl: 'http://localhost:9901/bar.json'], \
+          process: [executor: 'seqera'], seqera: [executor: [fusion: [mode: 'native']]]] \
+                                                    | CONFIG_RESP.get('/foo.json')
+        and:
+        // same, with the deprecated `seqera.executor.fusionMode` name
+        [ wave:[containerConfigUrl: 'http://localhost:9901/foo.json'], \
+          fusion: [enabled: true, containerConfigUrl: 'http://localhost:9901/bar.json'], \
+          process: [executor: 'seqera'], seqera: [executor: [fusionMode: 'native']]] \
+                                                    | CONFIG_RESP.get('/foo.json')
     }
 
     def 'should resolve container config from local file' () {
