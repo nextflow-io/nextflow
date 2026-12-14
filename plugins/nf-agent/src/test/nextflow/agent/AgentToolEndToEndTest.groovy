@@ -58,7 +58,7 @@ class AgentToolEndToEndTest extends Specification {
             UPPERCASE_INPUT_SCHEMA,
             [:])
         def req = new AgentRunnerRequest(
-            'openai/gpt-5-mini',
+            'openai/gpt-6-luna',
             'To uppercase text you MUST call the uppercase tool, then reply with only the tool\'s result.',
             'uppercase the word hello',
             5,

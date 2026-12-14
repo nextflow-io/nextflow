@@ -16,7 +16,7 @@ record Isolate {
 }
 
 agent triage {
-    model 'openai/gpt-5-mini'
+    model 'openai/gpt-6-luna'
     // `goal` = high-level objective, folded into the system message (advisory).
     goal 'Assemble the isolate, QC-gate the assembly, annotate only if it passes, and report a clear PASS/FAIL verdict with a short written summary.'
     instruction '''\
