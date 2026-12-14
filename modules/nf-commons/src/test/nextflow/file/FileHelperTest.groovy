@@ -26,21 +26,26 @@ import java.nio.file.FileAlreadyExistsException
 import java.nio.file.FileStore
 import java.nio.file.FileSystem
 import java.nio.file.FileSystemLoopException
+import java.nio.file.FileVisitOption
+import java.nio.file.FileVisitResult
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.NoSuchFileException
 import java.nio.file.OpenOption
 import java.nio.file.Path
 import java.nio.file.Paths
+import java.nio.file.SimpleFileVisitor
 import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.BasicFileAttributes
 import java.nio.file.attribute.FileAttribute
 import java.nio.file.attribute.FileAttributeView
+import java.nio.file.attribute.PosixFilePermissions
 import java.nio.file.spi.FileSystemProvider
 
 import com.google.common.jimfs.Configuration
 import com.google.common.jimfs.Jimfs
 import nextflow.SysEnv
+import spock.lang.IgnoreIf
 import spock.lang.Specification
 import spock.lang.Unroll
 /**
@@ -862,6 +867,201 @@ class FileHelperTest extends Specification {
         FileHelper.getMaxDepth(null,'a/b/c/d') == 3
         FileHelper.getMaxDepth(null,'/a/b/c/d') == 3
         FileHelper.getMaxDepth(null,'a/**') == Integer.MAX_VALUE
+    }
+
+    @Unroll
+    def 'should build prefix matchers for #SYNTAX:#PATTERN' () {
+        expect:
+        FileHelper.getPrefixMatchers(SYNTAX, PATTERN, Paths.get('/work/ab/cdef'))?.size() == EXPECTED
+
+        where:
+        SYNTAX  | PATTERN                              | EXPECTED
+        'glob'  | 'a/b'                                | 1
+        'glob'  | 'out-busco/*/run_*/full_table.tsv'   | 3
+        'glob'  | 'dir?/sub[a-z]/file.txt'             | 2
+        'glob'  | '.hidden/sub/*'                      | 2
+        'regex' | 'a/b'                                | null
+        'glob'  | '*.txt'                              | null
+        'glob'  | 'a/**/b'                             | null
+        'glob'  | '{a,b}/c'                            | null
+        'glob'  | 'a\\/b'                              | null
+        'glob'  | '/a/b'                               | null
+        'glob'  | 'a/b/'                               | null
+        'glob'  | 'a//b'                               | null
+        'glob'  | './a/b'                              | null
+        'glob'  | 'a/../b'                             | null
+    }
+
+    def 'should disable prefix pruning for relative folders and non-unix file systems' () {
+        given:
+        def unixFs = Jimfs.newFileSystem(Configuration.unix())
+        def winFs = Jimfs.newFileSystem(Configuration.windows())
+        Files.createDirectories(unixFs.getPath('/work/rel/sub'))
+        Files.writeString(unixFs.getPath('/work/rel/sub/a.txt'), 'ok')
+        def relFolder = unixFs.getPath('rel')
+
+        when:
+        def result = []
+        FileHelper.visitFiles(relFolder, 'rel/sub/*.txt') { result << it.toString() }
+
+        then:
+        FileHelper.getPrefixMatchers('glob', 'a/b', relFolder) == null
+        FileHelper.getPrefixMatchers('glob', 'a/b', winFs.getPath('C:\\work')) == null
+        result == ['rel/sub/a.txt']
+
+        cleanup:
+        unixFs?.close()
+        winFs?.close()
+    }
+
+    @IgnoreIf({ System.getProperty('user.name') == 'root' })
+    @Unroll
+    def 'should not enter directories that cannot match #PATTERN' () {
+        given:
+        def folder = Files.createTempDirectory('test')
+        Files.createDirectories(folder.resolve('out-busco/x/run_y'))
+        Files.writeString(folder.resolve('out-busco/x/run_y/full_table.tsv'), 'ok')
+        // an unreadable directory fails the walk if it is entered
+        def locked = Files.createDirectories(folder.resolve('lineages/lin1'))
+        Files.setPosixFilePermissions(locked, PosixFilePermissions.fromString('---------'))
+
+        when:
+        def result = []
+        FileHelper.visitFiles(folder, PATTERN, relative: true, type: TYPE, maxDepth: MAX_DEPTH) { result << it.toString() }
+
+        then:
+        result == EXPECTED
+
+        cleanup:
+        Files.setPosixFilePermissions(locked, PosixFilePermissions.fromString('rwx------'))
+        folder?.deleteDir()
+
+        where:
+        PATTERN                            | TYPE  | MAX_DEPTH | EXPECTED
+        'out-busco/*/run_*/full_table.tsv' | 'any' | null      | ['out-busco/x/run_y/full_table.tsv']
+        'out-busco/*/run_*'                | 'dir' | 10        | ['out-busco/x/run_y']
+    }
+
+    @Unroll
+    def 'should match unpruned walk across patterns and options on #FS_LABEL' () {
+        given:
+        def holder = createDiffTree(FS_KIND)
+        Path folder = holder.folder as Path
+        def patterns = [
+            'out-busco/*/run_*/full_table.tsv',
+            'out-busco/?/run_?/full_table.tsv',
+            'out-busco/*/run_*',
+            'dir[12]/*.txt',
+            'dir[!1]/*.txt',
+            'dir[.-0]/*.txt',
+            'dir1/*/*.txt',
+            '.hidden/sub/*',
+            'out-busco/.*/run_*/*',
+            'out-busco/*/.run_*/*',
+            '*.txt',
+            '**/full_table.tsv',
+            '{out-busco,dir1}/*/*',
+            'dir\\[x\\]/*',
+        ]
+        def optionSets = [
+            [relative: true],
+            [type: 'dir', relative: true],
+            [type: 'dir', followLinks: false, relative: true],
+            [hidden: true, relative: true],
+            [maxDepth: 1, relative: true],
+            [type: 'dir', maxDepth: 10, relative: false],
+        ]
+
+        when:
+        int nonEmptyCases = 0
+        def mismatches = []
+        for( String pattern : patterns ) {
+            for( Map opts : optionSets ) {
+                def actual = []
+                FileHelper.visitFiles(opts, folder, pattern) { Path p -> actual << p.toString() }
+                def expected = visitFilesUnpruned(opts, folder, pattern)
+                if( expected ) nonEmptyCases++
+                if( actual.sort() != expected.sort() )
+                    mismatches << "pattern='$pattern' opts=$opts -> actual=$actual expected=$expected"
+            }
+        }
+        def regexOpts = [syntax: 'regex', type: 'file', relative: true]
+        def actualRx = []
+        FileHelper.visitFiles(regexOpts, folder, /out-busco\/[^\/]+\/run_[^\/]+\/full_table\.tsv/) { Path p -> actualRx << p.toString() }
+        if( actualRx.sort() != visitFilesUnpruned(regexOpts, folder, /out-busco\/[^\/]+\/run_[^\/]+\/full_table\.tsv/).sort() )
+            mismatches << "regex mismatch -> actual=$actualRx"
+
+        then:
+        mismatches == []
+        nonEmptyCases > 30
+
+        cleanup:
+        (holder.cleanup as Closure)?.call()
+
+        where:
+        FS_LABEL                        | FS_KIND
+        'default filesystem'            | 'default'
+        'Jimfs (non-default FS)'        | 'jimfs'
+    }
+
+    private static Map createDiffTree(String kind) {
+        def jfs = kind == 'default' ? null : Jimfs.newFileSystem(Configuration.unix())
+        Path backing = kind == 'default' ? Files.createTempDirectory('nf-diff-walk-') : Files.createDirectories(jfs.getPath('/work'))
+        Path folder = backing
+
+        ['out-busco/x/run_y/full_table.tsv', 'out-busco/x/run_y/.dot.tsv', 'out-busco/x/run_y/sub/deep.tsv',
+         'out-busco/x/nope/full_table.tsv', 'out-busco/x/.run_h/full_table.tsv', 'out-busco/.hid/run_y/full_table.tsv',
+         'out-busco/ab/run_1/full_table.tsv', 'lineages/lin1/hmms/f1.hmm',
+         'dir1/a.txt', 'dir2/b.txt', 'dir./d.txt', 'dir0/e.txt', 'dir[x]/g.txt',
+         '.hidden/sub/file.txt', 'root.txt', '.root_hidden.txt'].each { String rel ->
+            def target = backing.resolve(rel)
+            Files.createDirectories(target.parent)
+            Files.writeString(target, rel)
+        }
+        Files.createSymbolicLink(backing.resolve('lineages_link'), backing.resolve('lineages'))
+        Files.createSymbolicLink(backing.resolve('out-busco/x/run_y/link_table.tsv'), backing.resolve('out-busco/x/run_y/full_table.tsv'))
+        Files.createSymbolicLink(backing.resolve('dir1/dir_link'), backing.resolve('dir2'))
+
+        return [folder: folder, cleanup: { jfs ? jfs.close() : backing.deleteDir() }]
+    }
+
+    // frozen pre-#8132 visitFiles reference used by the differential walk test
+    private static List<String> visitFilesUnpruned(Map options, Path folder, String filePattern) {
+        final type = options.type ?: 'any'
+        final walkOptions = options.followLinks == false ? EnumSet.noneOf(FileVisitOption.class) : EnumSet.of(FileVisitOption.FOLLOW_LINKS)
+        final int maxDepth = FileHelper.getMaxDepth(options.maxDepth, filePattern)
+        final syntax = options.syntax ?: 'glob'
+        final isGlob = syntax == 'glob'
+        final includeHidden = options.hidden as Boolean ?: (isGlob ? FileHelper.hasHiddenComponent(filePattern) : filePattern.startsWith('.'))
+        final includeDir = type in ['dir','any']
+        final includeFile = type in ['file','any']
+        final relative = options.relative == true
+        final matcher = FileHelper.getPathMatcherFor("$syntax:${filePattern}", folder.fileSystem)
+        final result = []
+
+        Files.walkFileTree(folder, walkOptions, Integer.MAX_VALUE, new SimpleFileVisitor<Path>() {
+            @Override
+            FileVisitResult preVisitDirectory(Path fullPath, BasicFileAttributes attrs) throws IOException {
+                final int depth = fullPath.nameCount - folder.nameCount
+                final path = FileHelper.relativize0(folder, fullPath)
+                final hidden = fullPath.getFileName()?.toString()?.startsWith('.')
+                if( depth>0 && isGlob && !includeHidden && hidden )
+                    return FileVisitResult.SKIP_SUBTREE
+                if( depth>0 && includeDir && matcher.matches(path) && attrs.isDirectory() && (includeHidden || !hidden) )
+                    result << (relative ? path : FileHelper.stripTrailingSlash(fullPath)).toString()
+                return depth > maxDepth ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE
+            }
+
+            @Override
+            FileVisitResult visitFile(Path fullPath, BasicFileAttributes attrs) throws IOException {
+                final path = fullPath.isAbsolute() ? folder.relativize(fullPath) : fullPath
+                final hidden = fullPath.getFileName()?.toString()?.startsWith('.')
+                if( includeFile && matcher.matches(path) && (attrs.isRegularFile() || (options.followLinks == false && attrs.isSymbolicLink())) && (includeHidden || !hidden) )
+                    result << (relative ? path : fullPath).toString()
+                return FileVisitResult.CONTINUE
+            }
+        })
+        return result
     }
 
 
