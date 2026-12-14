@@ -25,7 +25,7 @@ agent planner {
     // Responses API (the only API the Pi runner uses). Pin a dated snapshot here once one
     // is available: the cache key follows the alias, so a server-side model upgrade makes
     // `-resume` replay a generation the current model would not produce.
-    model 'openai/gpt-5-mini'
+    model 'openai/gpt-6-luna'
     instruction '''\
         You decompose a research brief into a small set of INDEPENDENT sub-questions
         ("shards") that can be investigated in parallel without depending on each other.
@@ -47,7 +47,7 @@ agent planner {
 
 // MAP — one shard per invocation -> one TaskRun each (parallel).
 agent mapper {
-    model 'openai/gpt-5-mini'
+    model 'openai/gpt-6-luna'
     instruction 'You are a focused researcher. Answer the single question concisely and factually, and echo the shard id you were given so results can be correlated.'
 
     input:
@@ -66,7 +66,7 @@ agent mapper {
 
 // REDUCE — the whole bag of findings as ONE value input -> fires once (fan-in).
 agent reducer {
-    model 'openai/gpt-5-mini'
+    model 'openai/gpt-6-luna'
     instruction 'You synthesise many independent findings into one coherent, non-redundant report.'
 
     input:

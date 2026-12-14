@@ -24,7 +24,7 @@ class AgentBuilderTest extends Specification {
         def builder = new AgentBuilder(null, 'eval_agent')
 
         when:
-        builder.model('openai/gpt-5-mini')
+        builder.model('openai/gpt-6-luna')
         builder.instruction('You are helpful.')
         builder.tools()
         builder.maxIterations(20)
@@ -36,7 +36,7 @@ class AgentBuilderTest extends Specification {
         then:
         agent instanceof AgentDef
         agent.name == 'eval_agent'
-        agent.model == 'openai/gpt-5-mini'
+        agent.model == 'openai/gpt-6-luna'
         agent.instruction == 'You are helpful.'
         agent.maxIterations == 20
         agent.tools == []

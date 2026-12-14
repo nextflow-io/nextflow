@@ -62,7 +62,7 @@ class LangChainAgentRunnerTest extends Specification {
         }
         def runner = new LangChainAgentRunner(modelFactory: factory)
         def req = new AgentRunnerRequest(
-            'openai/gpt-5-mini',
+            'openai/gpt-6-luna',
             'inst',
             'the prompt',
             5,
@@ -105,7 +105,7 @@ class LangChainAgentRunnerTest extends Specification {
         def runner = new LangChainAgentRunner(modelFactory: Stub(ChatModelFactory) {
             createModel(*_) >> model
         })
-        def req = new AgentRunnerRequest('openai/gpt-5-mini', null, 'just a prompt', 5, [], null, null)
+        def req = new AgentRunnerRequest('openai/gpt-6-luna', null, 'just a prompt', 5, [], null, null)
 
         when:
         def answer = runner.run(req)
@@ -132,7 +132,7 @@ class LangChainAgentRunnerTest extends Specification {
             createModel(*_) >> model
         })
         def req = new AgentRunnerRequest(
-            model: 'openai/gpt-5-mini', instruction: 'Be helpful.', prompt: 'do it',
+            model: 'openai/gpt-6-luna', instruction: 'Be helpful.', prompt: 'do it',
             maxIterations: 5, tools: [], outputSchema: null, inputJson: null,
             toolSpecs: null, dispatch: null, requestTimeoutSeconds: 0,
             goal: 'reach the summit')
@@ -184,7 +184,7 @@ class LangChainAgentRunnerTest extends Specification {
         }
         def runner = new LangChainAgentRunner(modelFactory: factory)
         // 10th positional arg = requestTimeoutSeconds
-        def req = new AgentRunnerRequest('openai/gpt-5-mini', null, 'prompt', 5, [], null, null, null, null, 90)
+        def req = new AgentRunnerRequest('openai/gpt-6-luna', null, 'prompt', 5, [], null, null, null, null, 90)
 
         when:
         runner.run(req)
@@ -211,7 +211,7 @@ class LangChainAgentRunnerTest extends Specification {
         }
         def runner = new LangChainAgentRunner(modelFactory: factory)
         // requestTimeoutSeconds left at the default 0 -> built-in default (120)
-        def req = new AgentRunnerRequest('openai/gpt-5-mini', null, 'prompt', 5, [], null, null)
+        def req = new AgentRunnerRequest('openai/gpt-6-luna', null, 'prompt', 5, [], null, null)
 
         when:
         runner.run(req)
@@ -238,7 +238,7 @@ class LangChainAgentRunnerTest extends Specification {
         }
         def runner = new LangChainAgentRunner(modelFactory: factory)
         // a tool-free single-shot request carrying a pinned temperature (task path pins 0.0)
-        def req = new AgentRunnerRequest(model: 'openai/gpt-5-mini', prompt: 'prompt', temperature: 0.0d)
+        def req = new AgentRunnerRequest(model: 'openai/gpt-6-luna', prompt: 'prompt', temperature: 0.0d)
 
         when:
         runner.run(req)
@@ -289,7 +289,7 @@ class LangChainAgentRunnerTest extends Specification {
         def descriptor = new ToolDescriptor('noop', 'a tool', [type: 'object', properties: [:], required: [], additionalProperties: false], [:])
         def dispatch = { String name, String argsJson -> '{}' } as ToolDispatcher
         def req = new AgentRunnerRequest(
-            model: 'openai/gpt-5-mini', prompt: 'prompt', maxIterations: 3,
+            model: 'openai/gpt-6-luna', prompt: 'prompt', maxIterations: 3,
             toolSpecs: [descriptor], dispatch: dispatch)
 
         when: 'the tool loop is driven (the AiServices call may fail on the bare model stub - irrelevant here)'
@@ -319,7 +319,7 @@ class LangChainAgentRunnerTest extends Specification {
         }
         def runner = new LangChainAgentRunner(modelFactory: factory)
         def req = new AgentRunnerRequest(
-            model: 'openai/gpt-5-mini', prompt: 'prompt',
+            model: 'openai/gpt-6-luna', prompt: 'prompt',
             apiKey: 'sk-from-config', baseUrl: 'http://localhost:8000/v1')
 
         when:
@@ -350,7 +350,7 @@ class LangChainAgentRunnerTest extends Specification {
         def descriptor = new ToolDescriptor('noop', 'a tool', [type: 'object', properties: [:], required: [], additionalProperties: false], [:])
         def dispatch = { String name, String argsJson -> '{}' } as ToolDispatcher
         def req = new AgentRunnerRequest(
-            model: 'openai/gpt-5-mini', prompt: 'prompt', maxIterations: 3,
+            model: 'openai/gpt-6-luna', prompt: 'prompt', maxIterations: 3,
             toolSpecs: [descriptor], dispatch: dispatch,
             apiKey: 'sk-from-config', baseUrl: 'http://localhost:8000/v1')
 
