@@ -32,7 +32,7 @@ Provide the model credential, preferably as a pipeline secret:
 agent {
     runner = 'pi'
     apiKey = secrets.LLM_KEY
-    model = 'openai/gpt-5-mini'
+    model = 'openai/gpt-6-luna'
 }
 ```
 
@@ -44,7 +44,7 @@ A container engine is required, since every agent invocation runs in the runner 
 
 ```nextflow
 agent qa {
-    model 'openai/gpt-5-mini'
+    model 'openai/gpt-6-luna'
     instruction 'You are a concise scientific assistant.'
 
     input:
@@ -70,7 +70,7 @@ workflow {
 
 ```nextflow
 agent inspector {
-    model 'openai/gpt-5-mini'
+    model 'openai/gpt-6-luna'
     tools 'fs:*', 'shell:bash'
 
     input:

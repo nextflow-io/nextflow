@@ -28,8 +28,8 @@ class ChatModelFactoryTest extends Specification {
 
     def 'should split provider and model id'() {
         expect:
-        ChatModelFactory.providerOf('openai/gpt-5-mini') == 'openai'
-        ChatModelFactory.modelOf('openai/gpt-5-mini') == 'gpt-5-mini'
+        ChatModelFactory.providerOf('openai/gpt-6-luna') == 'openai'
+        ChatModelFactory.modelOf('openai/gpt-6-luna') == 'gpt-6-luna'
     }
 
     def 'the prefix this factory reads is the same one core resolves credentials from'() {
@@ -40,7 +40,7 @@ class ChatModelFactoryTest extends Specification {
         ChatModelFactory.providerOf(MODEL) == AgentConfig.providerPrefixOf(MODEL)
 
         where:
-        MODEL << ['openai/gpt-5-mini', 'OpenAI/gpt-4o', 'OPENAI/gpt-4o', 'Anthropic/claude-sonnet-4']
+        MODEL << ['openai/gpt-6-luna', 'OpenAI/gpt-4o', 'OPENAI/gpt-4o', 'Anthropic/claude-sonnet-4']
     }
 
     def 'a mixed-case openai prefix builds a model instead of being refused'() {
@@ -52,7 +52,7 @@ class ChatModelFactoryTest extends Specification {
 
     def 'should fail for a model id without a provider'() {
         when:
-        ChatModelFactory.providerOf('gpt-5-mini')
+        ChatModelFactory.providerOf('gpt-6-luna')
         then:
         thrown(IllegalArgumentException)
     }
@@ -70,7 +70,7 @@ class ChatModelFactoryTest extends Specification {
 
     def 'should fail when neither a credential nor an endpoint resolves'() {
         when:
-        new ChatModelFactory().createModel('openai/gpt-5-mini', 30, null, (Double) null, null, null, null, false)
+        new ChatModelFactory().createModel('openai/gpt-6-luna', 30, null, (Double) null, null, null, null, false)
         then:
         def e = thrown(IllegalArgumentException)
         and: 'the message names the whole resolution ladder, not one variable'
@@ -153,7 +153,7 @@ class ChatModelFactoryTest extends Specification {
         given:
         def factory = new ChatModelFactory()
         when:
-        ChatModel model = factory.createModel('openai/gpt-5-mini', 30, null, (Double) null, 'sk-test', null, null, false)
+        ChatModel model = factory.createModel('openai/gpt-6-luna', 30, null, (Double) null, 'sk-test', null, null, false)
         then:
         model != null
     }
@@ -217,8 +217,8 @@ class ChatModelFactoryTest extends Specification {
         def factory = new ChatModelFactory()
 
         when: 'the SAME factory builds two models with different credentials'
-        factory.createModel('openai/gpt-5-mini', 30, null, (Double) null, 'sk-alpha', endpoint, null, false).chat('ping')
-        factory.createModel('openai/gpt-5-mini', 30, null, (Double) null, 'sk-beta', endpoint, null, false).chat('ping')
+        factory.createModel('openai/gpt-6-luna', 30, null, (Double) null, 'sk-alpha', endpoint, null, false).chat('ping')
+        factory.createModel('openai/gpt-6-luna', 30, null, (Double) null, 'sk-beta', endpoint, null, false).chat('ping')
 
         then: 'each request carried its own key -- no cross-talk, and no placeholder substituted'
         authorizations == ['Bearer sk-alpha', 'Bearer sk-beta']
@@ -300,7 +300,7 @@ class ChatModelFactoryTest extends Specification {
             additionalProperties: false,
         ])
         when:
-        ChatModel model = factory.createModel('openai/gpt-5-mini', 30, schema, (Double) null, 'sk-test', null, null, false)
+        ChatModel model = factory.createModel('openai/gpt-6-luna', 30, schema, (Double) null, 'sk-test', null, null, false)
         then:
         model != null
     }

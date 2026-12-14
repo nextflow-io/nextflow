@@ -85,8 +85,8 @@ class AgentRunnerRequest {
      * provider default. Left UNSET (null) on BOTH the tool-free task path and the
      * legacy tool/skill path; an explicit value is applied only when a caller opts in
      * ({@link ChatModelFactory} calls {@code .temperature(...)} only when non-null).
-     * It is deliberately NOT pinned to {@code 0.0}: reasoning models (e.g. gpt-5-mini,
-     * used by every committed example) reject an explicit temperature with HTTP 400,
+     * It is deliberately NOT pinned to {@code 0.0}: reasoning models (e.g. the gpt-5
+     * family) reject an explicit temperature with HTTP 400,
      * and resume is pure input-keyed memoization (a hit replays the stored generation
      * without calling the model), so replay correctness does not depend on temperature=0.
      * Declared LAST to preserve the positional {@code @Canonical} constructor order

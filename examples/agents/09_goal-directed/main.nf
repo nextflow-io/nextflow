@@ -18,7 +18,7 @@ include { ASSEMBLYSCAN } from 'nf-core/assemblyscan'
 // tool and refining until a metric converges — see `convergence-loop` /
 // `contig-filter`. See README.md.
 agent qc {
-    model 'openai/gpt-5-mini'
+    model 'openai/gpt-6-luna'
 
     // `instruction` = the role + constraints (HOW the agent may act). It does
     // NOT list the steps and does NOT name any tool's input fields — those come

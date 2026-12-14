@@ -60,7 +60,7 @@ process assembly_stats {
 }
 
 agent optimizer {
-    model 'openai/gpt-5-mini'
+    model 'openai/gpt-6-luna'
 
     // role/constraints only — no tool-field structure, no fixed step list.
     instruction '''\

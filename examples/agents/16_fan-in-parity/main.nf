@@ -24,7 +24,7 @@ process reduce_with_process {
 
 // Agent reducer: SAME input shape (Bag<Finding>) -> also runs ONCE (same isSingleton rule).
 agent reduce_with_agent {
-    model 'openai/gpt-5-mini'
+    model 'openai/gpt-6-luna'
     instruction 'You synthesise a set of findings into ONE short summary sentence.'
     input:
     findings: Bag<Finding>
