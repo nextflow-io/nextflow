@@ -22,6 +22,10 @@ import io.seqera.sched.api.schema.v1b1.BackendTypeV1b1
 import io.seqera.sched.api.schema.v1b1.CreateRunRequestV1b1
 import io.seqera.sched.api.schema.v1b1.CreateRunResponseV1b1
 import io.seqera.sched.api.schema.v1b1.FusionModeV1b1
+import io.seqera.sched.api.schema.v1b1.GetRunResponseV1b1
+import io.seqera.sched.api.schema.v1b1.PredictionModelV1b1
+import io.seqera.sched.api.schema.v1b1.RunV1b1
+import io.seqera.sched.api.schema.v1b1.SchedulingV1b1
 import io.seqera.sched.client.SchedClient
 import io.seqera.sched.client.SchedClientConfig
 import nextflow.Session
@@ -496,7 +500,7 @@ class SeqeraExecutorTest extends Specification {
         executor.batchSubmitter?.shutdown()
     }
 
-    def 'createRun omits the scheduling, fusion and access blocks when not set'() {
+    def 'createRun omits the scheduling and access blocks when not set'() {
         given:
         SysEnv.push([:])
         CreateRunRequestV1b1 captured = null
@@ -529,8 +533,132 @@ class SeqeraExecutorTest extends Specification {
         then:
         captured != null
         captured.getScheduling() == null
-        captured.getFusion() == null
+        // the fusion snapshot is always sent, so the compute environment default does not apply
+        captured.getFusion().getMode() == null
+        captured.getFusion().getSnapshot() == false
         captured.getAccess() == null
+
+        cleanup:
+        executor.batchSubmitter?.shutdown()
+    }
+
+    def 'createRun sends the fusion snapshot setting explicitly'() {
+        given:
+        SysEnv.push([:])
+        CreateRunRequestV1b1 captured = null
+        def mockClient = Mock(SchedClient) {
+            createRun(_) >> { args ->
+                captured = args[0] as CreateRunRequestV1b1
+                new CreateRunResponseV1b1().id('run-1')
+            }
+        }
+        def workflowMeta = Mock(WorkflowMetadata) {
+            getPlatform() >> null
+        }
+        def session = Mock(Session) {
+            getConfig() >> [tower: [:], fusion: FUSION]
+            getWorkflowMetadata() >> workflowMeta
+            getWorkDir() >> java.nio.file.Paths.get('/work')
+            getRunName() >> 'test-run'
+        }
+        def seqeraOpts = new ExecutorOpts(
+            endpoint: 'https://sched.example.com', batchFlushInterval: '100ms', fusion: [mode: 'native']
+        )
+        def executor = new SeqeraExecutor()
+        executor.session = session
+        executor.@seqeraConfig = seqeraOpts
+        executor.@client = mockClient
+
+        when:
+        executor.createRun()
+
+        then:
+        captured.getFusion().getMode() == FusionModeV1b1.NATIVE
+        captured.getFusion().getSnapshot() == EXPECTED
+
+        cleanup:
+        executor.batchSubmitter?.shutdown()
+
+        where:
+        FUSION                              | EXPECTED
+        [enabled: true, snapshots: true]    | true
+        [enabled: true, snapshots: false]   | false
+        [enabled: true]                     | false
+        [enabled: false, snapshots: true]   | false
+    }
+
+    def 'createRun keeps the prediction model the scheduler resolved for the run'() {
+        given:
+        SysEnv.push([:])
+        def mockClient = Mock(SchedClient) {
+            createRun(_) >> new CreateRunResponseV1b1().id('run-1')
+            getRun('run-1') >> RESPONSE
+        }
+        def workflowMeta = Mock(WorkflowMetadata) {
+            getPlatform() >> null
+        }
+        def session = Mock(Session) {
+            getConfig() >> [tower: [:]]
+            getWorkflowMetadata() >> workflowMeta
+            getWorkDir() >> java.nio.file.Paths.get('/work')
+            getRunName() >> 'test-run'
+        }
+        def seqeraOpts = new ExecutorOpts(
+            endpoint: 'https://sched.example.com', batchFlushInterval: '100ms', scheduling: SCHEDULING
+        )
+        def executor = new SeqeraExecutor()
+        executor.session = session
+        executor.@seqeraConfig = seqeraOpts
+        executor.@client = mockClient
+
+        when:
+        executor.createRun()
+
+        then:
+        executor.getRunPredictionModel() == EXPECTED
+
+        cleanup:
+        executor.batchSubmitter?.shutdown()
+
+        where:
+        SCHEDULING                  | RESPONSE                                                                                                      | EXPECTED
+        // the compute environment default resolved by the scheduler
+        [:]                         | new GetRunResponseV1b1().run(new RunV1b1().scheduling(new SchedulingV1b1().predictionModel(PredictionModelV1b1.QR_V3))) | 'qr/v3'
+        [predictionModel: 'none']   | new GetRunResponseV1b1().run(new RunV1b1().scheduling(new SchedulingV1b1().predictionModel(PredictionModelV1b1.NONE)))  | 'none'
+        [:]                         | new GetRunResponseV1b1().run(new RunV1b1())                                                                   | null
+        // the run cannot be fetched, fall back to the configured model
+        [predictionModel: 'qr/v3']  | null                                                                                                          | 'qr/v3'
+    }
+
+    def 'createRun falls back to the configured prediction model when the run fetch fails'() {
+        given:
+        SysEnv.push([:])
+        def mockClient = Mock(SchedClient) {
+            createRun(_) >> new CreateRunResponseV1b1().id('run-1')
+            getRun('run-1') >> { throw new RuntimeException('boom') }
+        }
+        def workflowMeta = Mock(WorkflowMetadata) {
+            getPlatform() >> null
+        }
+        def session = Mock(Session) {
+            getConfig() >> [tower: [:]]
+            getWorkflowMetadata() >> workflowMeta
+            getWorkDir() >> java.nio.file.Paths.get('/work')
+            getRunName() >> 'test-run'
+        }
+        def seqeraOpts = new ExecutorOpts(
+            endpoint: 'https://sched.example.com', batchFlushInterval: '100ms', scheduling: [predictionModel: 'qr/v3']
+        )
+        def executor = new SeqeraExecutor()
+        executor.session = session
+        executor.@seqeraConfig = seqeraOpts
+        executor.@client = mockClient
+
+        when:
+        executor.createRun()
+
+        then:
+        executor.getRunPredictionModel() == 'qr/v3'
 
         cleanup:
         executor.batchSubmitter?.shutdown()

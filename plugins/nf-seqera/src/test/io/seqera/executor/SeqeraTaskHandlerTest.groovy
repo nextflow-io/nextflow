@@ -1480,6 +1480,23 @@ class SeqeraTaskHandlerTest extends Specification {
         runModel << [null, '', 'none']
     }
 
+    def 'submit disables the prediction model inherited by the run from the compute environment'() {
+        given:
+        TaskSubmissionV1b1 captured = null
+        def handler = createSubmitHandler(
+            // no model in the Nextflow config, the scheduler resolved the compute environment one
+            predictionModel: null,
+            runPredictionModel: 'qr/v3',
+            memoryReferenced: true,
+            onSubmit: { captured = it },
+        )
+
+        when:
+        handler.submit()
+        then:
+        captured.getScheduling()?.getPredictionModel() == PredictionModelV1b1.NONE
+    }
+
     def 'submit lets an explicit scheduling.predictionModel hint win over the task.memory check'() {
         given:
         TaskSubmissionV1b1 captured = null
@@ -1526,6 +1543,7 @@ class SeqeraTaskHandlerTest extends Specification {
             getSeqeraConfig() >> Mock(ExecutorOpts) {
                 getScheduling() >> baseScheduling
             }
+            getRunPredictionModel() >> (args.containsKey('runPredictionModel') ? args.runPredictionModel : args.predictionModel)
             getRunResourceLabels() >> [:]
         }
         return Spy(new SeqeraTaskHandler(taskRun, executor)) {

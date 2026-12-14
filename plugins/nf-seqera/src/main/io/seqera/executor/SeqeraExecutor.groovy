@@ -31,6 +31,7 @@ import io.seqera.sched.api.schema.v1b1.TerminateRunRequestV1b1
 import io.seqera.sched.client.SchedClient
 import io.seqera.sched.client.SchedClientConfig
 import nextflow.exception.AbortOperationException
+import nextflow.fusion.FusionConfig
 import nextflow.executor.Executor
 import nextflow.fusion.FusionHelper
 import nextflow.platform.PlatformHelper
@@ -68,6 +69,12 @@ class SeqeraExecutor extends Executor implements ExtensionPoint {
     private volatile String runId
 
     private volatile String workflowId
+
+    /**
+     * The prediction model the scheduler resolved for the run, which falls back to the
+     * compute environment default when the config does not set one
+     */
+    private volatile String runPredictionModel
 
     /**
      * The complete set of resource labels attached to the run -- the labels derived from the
@@ -164,6 +171,9 @@ class SeqeraExecutor extends Executor implements ExtensionPoint {
                 .additionalRegions(SchemaMapperUtil.toAdditionalRegions(seqeraConfig.backend.additionalRegions))
                 .config(seqeraConfig.backend.config)
         final fusionMode = SchemaMapperUtil.toFusionMode(seqeraConfig.fusion.mode)
+        // send the snapshot setting explicitly, true or false: when omitted the scheduler
+        // falls back to the compute environment default, which can differ from `fusion.snapshots`
+        final snapshot = isFusionEnabled() && FusionConfig.getConfig(session).snapshotsEnabled()
         final request = new CreateRunRequestV1b1()
                 .name(session.runName)
                 .workspaceId(workspaceId)
@@ -172,7 +182,7 @@ class SeqeraExecutor extends Executor implements ExtensionPoint {
                 .backend(backend)
                 .machine(SchemaMapperUtil.toMachine(seqeraConfig.machine))
                 .scheduling(SchemaMapperUtil.toScheduling(seqeraConfig.scheduling))
-                .fusion(fusionMode ? new FusionV1b1().mode(fusionMode) : null)
+                .fusion(new FusionV1b1().mode(fusionMode).snapshot(snapshot))
                 .access(seqeraConfig.access.shell ? new AccessV1b1().shell(true) : null)
         log.debug "[SEQERA] Creating run: ${request}"
         final response = client.createRun(request)
@@ -180,6 +190,7 @@ class SeqeraExecutor extends Executor implements ExtensionPoint {
         // publish the scheduler run id so the Tower observer can propagate it to Platform
         session.workflowMetadata?.platform?.setSchedRunId(runId)
         log.debug "[SEQERA] Run created id: ${runId}; workflowId: '${workflowId}'; workflowUrl: '${workflowUrl}'"
+        this.runPredictionModel = fetchRunPredictionModel()
         // Initialize and start batch submitter with error callback to abort on fatal errors
         this.batchSubmitter = new SeqeraBatchSubmitter(
             client,
@@ -189,6 +200,29 @@ class SeqeraExecutor extends Executor implements ExtensionPoint {
             { Throwable t -> session.abort(t) }
         )
         this.batchSubmitter.start()
+    }
+
+    /**
+     * Fetch the prediction model of the run as resolved by the scheduler. The run request
+     * carries only the model set in the Nextflow config, while the scheduler fills a missing
+     * one from the compute environment e.g. on Platform runs, therefore the configured value
+     * alone does not tell whether the task resources may be adjusted.
+     *
+     * @return the run prediction model, or the configured one when the run cannot be fetched
+     */
+    protected String fetchRunPredictionModel() {
+        try {
+            final run = client.getRun(runId)?.getRun()
+            if( run != null ) {
+                final result = run.getScheduling()?.getPredictionModel()?.getValue()
+                log.debug "[SEQERA] Run ${runId} prediction model: ${result}"
+                return result
+            }
+        }
+        catch( Exception e ) {
+            log.warn "[SEQERA] Unable to fetch the prediction model of run ${runId} -- cause: ${e.message}", e
+        }
+        return seqeraConfig.scheduling?.predictionModel
     }
 
     protected void terminateRun() {
@@ -241,6 +275,10 @@ class SeqeraExecutor extends Executor implements ExtensionPoint {
 
     String getRunId() {
         return runId
+    }
+
+    String getRunPredictionModel() {
+        return runPredictionModel
     }
 
     /**

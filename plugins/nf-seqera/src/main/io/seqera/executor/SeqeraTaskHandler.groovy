@@ -179,8 +179,9 @@ class SeqeraTaskHandler extends TaskHandler implements FusionAwareTask {
     protected boolean shouldDisablePrediction() {
         // Nothing to disable unless the run enables a prediction model. Checking this first
         // also keeps the warning quiet for the runs where the resources are never adjusted,
-        // which would otherwise report a problem that cannot happen
-        final runModel = executor.getSeqeraConfig()?.scheduling?.predictionModel
+        // which would otherwise report a problem that cannot happen. The model is the one the
+        // scheduler resolved for the run, as it can come from the compute environment default
+        final runModel = executor.getRunPredictionModel()
         if( !runModel || runModel == PredictionModelV1b1.NONE.getValue() )
             return false
         // Note only `memory` is checked. The scheduler can adjust the cpus as well, but a
