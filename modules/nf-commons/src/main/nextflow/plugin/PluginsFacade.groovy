@@ -126,13 +126,17 @@ class PluginsFacade implements PluginStateListener {
     }
 
     protected String getPluginsRegistryUrl() {
+        if( env.get('NXF_PLUGINS_TEST_REPOSITORY') )
+            log.warn "NXF_PLUGINS_TEST_REPOSITORY is no longer supported and will be ignored -- install the plugin locally to test it"
         final url = env.get('NXF_PLUGINS_REGISTRY_URL')
         if( !url ) {
             log.trace "Using default plugins url: ${NEXTFLOW_PLUGINS_REPO}"
             return NEXTFLOW_PLUGINS_REPO
         }
         log.debug "Detected NXF_PLUGINS_REGISTRY_URL=$url"
-        if( !isSupportedIndex(url) ) {
+        if( URI.create(url).path?.endsWith('.json') )
+            log.warn "JSON plugin indexes are no longer supported: ${url} -- unset NXF_PLUGINS_REGISTRY_URL or set it to a plugin registry URL"
+        else if( !isSupportedIndex(url) ) {
             // warn that this is experimental behaviour
             log.warn """\
                 =======================================================================
