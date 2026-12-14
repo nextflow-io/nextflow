@@ -120,7 +120,11 @@ class WaveClient {
 
     final private boolean awsFargate
 
-    /** Whether Wave adds the Fusion layer: not in the Seqera executor native Fusion mode, where the compute hosts provide the Fusion client */
+    /**
+     * Whether Wave adds the Fusion layer: not in the Seqera executor native Fusion mode, where the compute
+     * hosts provide the Fusion client. Decided once per session (see {@link WaveFactory#isFusionNative}),
+     * since native Fusion mode requires all processes to use the {@code seqera} executor
+     */
     final private boolean fusionLayer
 
     final private URL s5cmdConfigUrl

@@ -105,6 +105,10 @@ class WaveFactory implements TraceObserverFactoryV2 {
     /**
      * Whether the run uses the Seqera executor in native Fusion mode
      * ({@code seqera.executor.fusionMode = 'native'}), i.e. the compute hosts provide the Fusion client.
+     * <p>
+     * The check is made at session level on the default executor ({@code process.executor} or
+     * {@code executor.name}). Native Fusion mode is meant to be used only when all processes run
+     * with the {@code seqera} executor: a process overriding the executor is not supported in this mode.
      *
      * @param config the session config
      * @return {@code true} when the default executor is {@code seqera} and its Fusion mode is {@code native}
