@@ -49,7 +49,7 @@ The following [hints][process-hints] are supported:
 
 Each hint overrides the config option of the same name in the `seqera.executor` scope for a single process, for example `scheduling.provisioning` overrides `seqera.executor.scheduling.provisioning`. The `scheduling.predictionModel` hint selects a model (`qr/v3`), or disables resource prediction for that process with `none`, even when the run enables a model. When omitted, the process inherits the run-level prediction model. Use keys as-is, or with the `seqera/` prefix to restrict them to this executor.
 
-The deprecated hints `machineRequirement.*` and `predictionModel` are still accepted, under the names of the [deprecated config options][config-seqera-deprecated] they replace, for example `machineRequirement.provisioning` for `scheduling.provisioning`.
+The deprecated hints `machineRequirement.*` and `predictionModel` are still accepted, under the names of the [deprecated config options][config-seqera-deprecated] they replace. For example `machineRequirement.provisioning` for `scheduling.provisioning`.
 
 For example, to override the provisioning mode for a single process:
 
