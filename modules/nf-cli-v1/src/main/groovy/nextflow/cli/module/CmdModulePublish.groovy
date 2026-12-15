@@ -153,8 +153,8 @@ class CmdModulePublish extends CmdBase {
 
             // Publish to registry
             final registry = registryUrl ?: registryConfig.url
-            log.info "Publishing module to registry: ${registryUrl ?: registryConfig.url}"
-            def registryClient = RegistryClientFactory.forConfig(registryConfig)
+            log.info "Publishing module to registry: ${registry}"
+            def registryClient = RegistryClientFactory.forUrls([registry], registryConfig.getApiKey(registry))
             def response = registryClient.publishModuleRelease(spec.name, request, registry)
 
             if (useModuleReference) {

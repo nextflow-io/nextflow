@@ -33,7 +33,7 @@ class RegistryConfigTest extends Specification {
         then:
         config.url == RegistryConfig.DEFAULT_REGISTRY_URL
         config.allUrls == [RegistryConfig.DEFAULT_REGISTRY_URL]
-        config.apiKey == null
+        config.getApiKey(config.url) == null
     }
 
     def 'should initialize with custom URL as string'() {
@@ -61,7 +61,7 @@ class RegistryConfigTest extends Specification {
         then:
         config.url == RegistryConfig.DEFAULT_REGISTRY_URL
         config.allUrls == [RegistryConfig.DEFAULT_REGISTRY_URL]
-        config.apiKey == null
+        config.getApiKey(config.url) == null
     }
 
     def 'should initialize with apiKey'() {
@@ -69,7 +69,7 @@ class RegistryConfigTest extends Specification {
         def config = new RegistryConfig([url: 'https://registry.com', apiKey: 'token123'])
 
         then:
-        config.apiKey == 'token123'
+        config.getApiKey(config.url) == 'token123'
     }
 
 
@@ -81,10 +81,37 @@ class RegistryConfigTest extends Specification {
 
         expect:
         // Without env var set, returns null
-        config.apiKey == 'env_var_token'
+        config.getApiKey(config.url) == 'env_var_token'
 
         cleanup:
         SysEnv.pop()
+    }
+
+    def 'should pick the API key for each registry host'() {
+        given:
+        SysEnv.push([NXF_REGISTRY_TOKEN: 'nxf'])
+        def config = new RegistryConfig([apiKey: ['registry.acme.com': 'acme', 'Other.com:8443': 'other']])
+
+        expect:
+        config.getApiKey(REGISTRY) == EXPECTED
+
+        cleanup:
+        SysEnv.pop()
+
+        where:
+        REGISTRY                                | EXPECTED
+        'https://registry.acme.com/api'         | 'acme'
+        'https://REGISTRY.acme.com:443/api'     | 'acme'
+        'https://registry.acme.com:8443/api'    | null
+        'https://other.com:8443/api'            | 'other'
+        'https://other.com/api'                 | null
+        RegistryConfig.DEFAULT_REGISTRY_URL     | null
+        'not a url'                             | null
+    }
+
+    def 'should give no API key for a nested map from an unquoted host'() {
+        expect:
+        new RegistryConfig([apiKey: [registry: [myorg: [com: 'k']]]]).getApiKey('https://registry.myorg.com/api') == null
     }
 
     def 'should preserve order of URLs in list'() {

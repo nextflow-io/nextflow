@@ -13,7 +13,15 @@ By default, only the public Nextflow registry (`https://registry.nextflow.io/api
 
 ##### `registry.apiKey`
 
-The API key used to authenticate with the registry. When not set, the `NXF_REGISTRY_TOKEN` environment variable is used.
+The API key used to authenticate with the registries. It can be one of the following:
+
+- A single key, sent to every registry in `registry.url`. When `registry.apiKey` is not set, the `NXF_REGISTRY_TOKEN` environment variable is used in the same way.
+- A map from registry host to key, so that each key is sent only to its own registry. Use `host:port` when the registry does not use the default port. Registries that are not in the map get no key from it, and `NXF_REGISTRY_TOKEN` is not used.
+
+```groovy
+registry.url = ['https://registry.myorg.com/api', 'https://registry.nextflow.io/api']
+registry.apiKey.'registry.myorg.com' = env('MYORG_REGISTRY_TOKEN')
+```
 
 ##### `registry.url`
 

@@ -212,7 +212,7 @@ class PluginUpdater extends UpdateManager {
             while( repoId in existingIds )
                 repoId = "registry-${counter++}"
             existingIds.add(repoId)
-            final repo = new HttpPluginRepository(repoId, URI.create(url), registryConfig.apiKey)
+            final repo = new HttpPluginRepository(repoId, URI.create(url), registryConfig.getApiKey(url))
             log.debug "Adding plugin repository: ${repo.getClass().getSimpleName()} [${repo.id}]; url=${url}"
             addRepository(repo)
         }

@@ -42,9 +42,9 @@ class RegistryConfig implements ConfigScope {
     @Description("Registry URL or list of registry URLs in priority order (primary URL first)")
     private final Collection<String> url
 
-    @ConfigOption
-    @Description("API key for authenticating with the primary registry")
-    private final String apiKey
+    @ConfigOption(types=[String, Map])
+    @Description("API key for all registries, or a map of registry host (`host` or `host:port`) to API key")
+    private final Object apiKey
 
     /* required by extension point -- do not remove */
     RegistryConfig() {
@@ -58,7 +58,9 @@ class RegistryConfig implements ConfigScope {
             this.url = (urlObject as Collection<String>).collect { it.replaceAll(/\/+$/, '') }
         else
             this.url = [urlObject.toString().replaceAll(/\/+$/, '')]
-        this.apiKey = opts.apiKey as String
+        this.apiKey = opts.apiKey instanceof Map
+            ? (opts.apiKey as Map).collectEntries { k, v -> [k.toString().toLowerCase(), v instanceof CharSequence ? v.toString() : null] }
+            : opts.apiKey?.toString()
     }
 
     /**
@@ -80,12 +82,30 @@ class RegistryConfig implements ConfigScope {
     }
 
     /**
-     * Get the API key for the primary registry.
-     * Authentication is only supported for the primary registry.
+     * Get the API key for one registry.
      *
-     * @return The API key, or 'NXF_REGISTRY_TOKEN' env value if not configured
+     * @return The map entry for the host, or the single key (else NXF_REGISTRY_TOKEN)
      */
-    String getApiKey() {
-        return apiKey ?: SysEnv.get('NXF_REGISTRY_TOKEN')
+    String getApiKey(String registryUrl) {
+        return apiKey instanceof Map
+            ? hostKey(apiKey as Map, registryUrl)
+            : apiKey ?: SysEnv.get('NXF_REGISTRY_TOKEN')
+    }
+
+    private static String hostKey(Map keys, String registryUrl) {
+        final u = parse(registryUrl)
+        if( !u )
+            return null
+        final host = u.port == -1 || u.port == u.defaultPort ? u.host : "${u.host}:${u.port}".toString()
+        return keys[host.toLowerCase()] as String
+    }
+
+    private static URL parse(String url) {
+        try {
+            return URI.create(url).toURL()
+        }
+        catch( Exception e ) {
+            return null
+        }
     }
 }

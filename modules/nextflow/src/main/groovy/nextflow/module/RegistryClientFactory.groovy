@@ -40,22 +40,22 @@ class RegistryClientFactory {
         final cfg = config ?: new RegistryConfig()
         // the configured registries are authoritative: use exactly the URLs declared in the
         // `registry` scope (which falls back to the default registry when none are configured)
-        return forUrls(cfg.allUrls as List<String>, cfg.apiKey)
+        return RegistryClient.withApiKeys(cfg.allUrls as List<String>, cfg::getApiKey, httpClient())
     }
 
     /** Client for the given registries; a null {@code apiKey} sends no credentials */
     static RegistryClient forUrls(List<String> urls, String apiKey) {
-        return new RegistryClient(
-            urls,
-            apiKey,
-            HxClient.newBuilder()
-                .withProxyConfig(ProxyConfig.proxyConfig())
-                .retryConfig(RetryConfig.config())
-                // same NXF_HTTPCLIENT_CONNECT_TIMEOUT as the Git provider
-                .connectTimeout(RepositoryProvider.httpClientOpts().connectTimeout())
-                .followRedirects(HttpClient.Redirect.NORMAL)
-                .build()
-        )
+        return new RegistryClient(urls, apiKey, httpClient())
+    }
+
+    private static HxClient httpClient() {
+        return HxClient.newBuilder()
+            .withProxyConfig(ProxyConfig.proxyConfig())
+            .retryConfig(RetryConfig.config())
+            // same NXF_HTTPCLIENT_CONNECT_TIMEOUT as the Git provider
+            .connectTimeout(RepositoryProvider.httpClientOpts().connectTimeout())
+            .followRedirects(HttpClient.Redirect.NORMAL)
+            .build()
     }
 
     static RegistryClient instance(RegistryConfig config) {

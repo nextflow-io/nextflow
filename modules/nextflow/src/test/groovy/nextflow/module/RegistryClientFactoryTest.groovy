@@ -54,7 +54,7 @@ class RegistryClientFactoryTest extends Specification {
         prevConfig = Global.config
         Global.config = [nextflow: [retryPolicy: [delay: '10ms', maxDelay: '50ms', maxAttempts: 3]]]
         // isolate from the host environment, otherwise `NXF_REGISTRY_TOKEN`
-        // leaks into the client via `RegistryConfig.getApiKey()`
+        // leaks into the client via `RegistryConfig.getApiKey(url)`
         SysEnv.push([:])
         wireMock = new WireMockServer(wireMockConfig().dynamicPort())
         wireMock.start()
@@ -140,6 +140,32 @@ class RegistryClientFactoryTest extends Specification {
         and: 'only the configured registries are queried, in order'
         verify(getRequestedFor(urlEqualTo('/first/v1/modules/nf-core%2Ffastqc')))
         verify(getRequestedFor(urlEqualTo('/second/v1/modules/nf-core%2Ffastqc')))
+    }
+
+    def 'should send each registry its own API key'() {
+        given:
+        def other = new WireMockServer(wireMockConfig().dynamicPort())
+        other.start()
+        wireMock.stubFor(get(urlEqualTo(MODULES_API_PATH + '/nf-core%2Ffastqc'))
+            .willReturn(aResponse().withStatus(404)))
+        other.stubFor(get(urlEqualTo(MODULES_API_PATH + '/nf-core%2Ffastqc'))
+            .willReturn(aResponse()
+                .withStatus(200)
+                .withHeader('Content-Type', 'application/json')
+                .withBody(JsonOutput.toJson([module: [name: 'nf-core/fastqc', latest: [version: '1.0.0']]]))))
+        and:
+        def otherHost = "localhost:${other.port()}".toString()
+        def config = new RegistryConfig([url: [url, "http://${otherHost}/api".toString()], apiKey: [(otherHost): 'other-key']])
+
+        when:
+        RegistryClientFactory.forConfig(config).getModule('nf-core/fastqc')
+
+        then:
+        wireMock.verify(getRequestedFor(urlEqualTo(MODULES_API_PATH + '/nf-core%2Ffastqc')).withoutHeader('Authorization'))
+        other.verify(getRequestedFor(urlEqualTo(MODULES_API_PATH + '/nf-core%2Ffastqc')).withHeader('Authorization', equalTo('Bearer other-key')))
+
+        cleanup:
+        other?.stop()
     }
 
     def 'should query only the configured registry, without a default fallback'() {
