@@ -23,7 +23,7 @@
 include { qc_verdict } from './tools/qc_verdict.nf'
 
 agent reporter {
-    model 'openai/gpt-5-mini'
+    model 'openai/gpt-6-luna'
     instruction """
         You report on genome assembly QC for bioinformaticians.
         The PASS/WARN/FAIL verdict is NOT yours to guess: always obtain it by

@@ -10,6 +10,35 @@ unlisted: true
 Nextflow 27.04 has not been released yet. This page describes changes on the master branch and is updated as they are merged.
 :::
 
+## New features
+
+### Run pipelines from the registry
+
+You can run a pipeline published in the [Nextflow registry](https://registry.nextflow.io) with `nextflow run`. Address the registry explicitly, with a registry page URL or with a registry host as `-hub`:
+
+```bash
+nextflow run https://registry.nextflow.io/pipelines/nf-core/rnaseq
+nextflow run nf-core/rnaseq -hub registry.nextflow.io -r 3.14.0
+```
+
+Nextflow runs the release given with `-r`, or the latest published release, at the Git commit pinned by the release. A plain project name such as `nf-core/rnaseq` is still resolved with Git.
+
+See [Registry pipelines][cli-run-registry] for details.
+
+### Include pipelines from the registry
+
+You can include a registry pipeline by its registry name, as with [pipeline composition][pipeline-composition] from a local path:
+
+```nextflow
+nextflow.enable.types = true
+
+include { workflow as NFCORE_RNASEQ } from 'nf-core/rnaseq'
+```
+
+Pipelines are installed into `modules/` with `nextflow module install`, or automatically when missing, and are managed with the other `nextflow module` commands like modules.
+
+See [Including a pipeline from the registry][workflow-typed-registry] for details.
+
 ## Enhancements
 
 ### Lower memory usage
@@ -32,6 +61,12 @@ Use `nextflow self-update -clean` to delete every installed Nextflow version exc
 
 - The `kuberun` command was removed. Use the [nf-kuberun](https://github.com/nextflow-io/nf-kuberun) plugin (`nextflow plugin nf-kuberun:run`) or launch the pipeline in a pod with Fusion instead.
 
+- JSON plugin indexes, such as the [legacy plugin index](https://github.com/nextflow-io/plugins), are no longer supported. Plugins are downloaded only from [plugin registries][plugin-registry-page].
+
+  - If you set [`NXF_PLUGINS_REGISTRY_URL`][env-vars-NXF_PLUGINS_REGISTRY_URL] to the legacy plugin index URL, unset it. Nextflow prints a warning when it is set to a URL ending in `.json`.
+  - If you used a private JSON plugin index, serve a registry-compatible API instead and set `NXF_PLUGINS_REGISTRY_URL` or `registry.url` to its URL. Nextflow uses the `/v1/plugins/dependencies` endpoint of the [Nextflow Registry API](https://registry.nextflow.io/openapi).
+  - The `NXF_PLUGINS_TEST_REPOSITORY` environment variable is no longer supported and is ignored with a warning. To test a plugin, [install it locally][gradle-plugin-install] or publish it to a plugin registry.
+
 - The Nextflow launcher can no longer run Nextflow versions older than 24.07.0-edge, e.g. with `NXF_VER`. To run an older version, use the launcher script from that version.
 
 - Process [`env` inputs][process-env-inputs] are exported verbatim. Shell syntax in the value, such as `$VAR`, `$(...)`, and backticks, is no longer expanded. To reference another environment variable, set it in the task script instead. Variables in the `env` config scope are still expanded.
@@ -44,11 +79,23 @@ Use `nextflow self-update -clean` to delete every installed Nextflow version exc
   export NXF_OPTS="--add-opens=java.base/java.util=ALL-UNNAMED"
   ```
 
+- Pipelines downloaded with the legacy asset layout (a single clone in `$NXF_ASSETS/<org>/<repo>`) are no longer used. Nextflow downloads them again into the multi-revision layout (`$NXF_ASSETS/.repos/<org>/<repo>`) and prints a warning for each leftover clone. Delete the leftover clones, or migrate them with `nextflow pull -migrate` using Nextflow 26.04 or 26.10 before upgrading. The `NXF_SCM_LEGACY` environment variable is no longer supported.
+
+  Nextflow no longer reads the Git provider from a leftover clone. If a pipeline is hosted outside GitHub, specify `-hub` (or the full repository URL) the first time you run or pull it after upgrading. If you run pipelines with `-offline`, pull them again before going offline.
+
+- The `manifest.defaultBranch` config option is ignored. Nextflow runs the default branch of the remote repository when no revision is specified, and prints a warning if it differs from `manifest.defaultBranch`. To run a different branch, specify it with `-r` or change the default branch of the repository.
+
+- The [Seqera executor][executor-seqera] uses the version `v1b1` of the Seqera scheduler API, and the scheduler no longer supports ECS. The ECS-only options `seqera.executor.machineRequirement.capacityMode`, `diskEncrypted`, `diskIops`, `diskThroughputMiBps` and `diskType`, the `'task'` disk allocation, and the matching process hints were removed. The `seqera.executor.strategy` option is ignored. The prediction models `qr/v1` and `qr/v2` are no longer supported; use `qr/v3`.
+
 ### Cache-breaking changes
 
 - Java types that are not [standard types][stdlib-types], such as `Optional` or `AtomicInteger`, can no longer be stored in the task cache. A task whose inputs or outputs hold such a value is not cached and re-executes when you resume, with a warning.
 
 - Every attempt of a retried task uses the same task hash, and attempt N runs in `<hash>-N`. A retried task that previously could not be resumed re-executes once when you resume. Examples are retries that followed a work directory left over from an earlier run, and retries whose failed attempt was removed with `nextflow clean`.
+
+## Deprecations
+
+- The `seqera.executor` config options are reorganized into the `backend`, `machine`, `scheduling`, `fusion` and `access` scopes, following the layout of the Seqera scheduler API. For example, `seqera.executor.provider` is now [`seqera.executor.backend.type`][config-seqera-executor-backend-type], and `seqera.executor.machineRequirement.provisioning` is now [`seqera.executor.scheduling.provisioning`][config-seqera-executor-scheduling-provisioning]. The previous options and the matching `machineRequirement.*` and `predictionModel` process hints still work. See [Deprecated options][config-seqera-deprecated] for the full list.
 
 ## Miscellaneous
 
@@ -57,10 +104,20 @@ Use `nextflow self-update -clean` to delete every installed Nextflow version exc
 - New config option: [`mail.smtp.timeout`][config-mail-smtp-timeout]
 - New config option: [`mail.smtp.writetimeout`][config-mail-smtp-writetimeout]
 
+[cli-run-registry]: ../reference/cli/run#registry-pipelines
 [cli-self-update-clean]: ../reference/cli/self-update#-clean
+[config-seqera-deprecated]: ../reference/config/seqera#deprecated-options
+[config-seqera-executor-backend-type]: ../reference/config/seqera#seqeraexecutorbackendtype
+[config-seqera-executor-scheduling-provisioning]: ../reference/config/seqera#seqeraexecutorschedulingprovisioning
 [config-mail-smtp-connectiontimeout]: ../reference/config/mail#mailsmtpconnectiontimeout
 [config-mail-smtp-timeout]: ../reference/config/mail#mailsmtptimeout
 [config-mail-smtp-writetimeout]: ../reference/config/mail#mailsmtpwritetimeout
+[executor-seqera]: ../reference/executor/seqera
 [env-vars-NXF_OPTS]: ../reference/env-vars#nxf_opts
+[env-vars-NXF_PLUGINS_REGISTRY_URL]: ../reference/env-vars#nxf_plugins_registry_url
+[gradle-plugin-install]: ../guides/gradle-plugin#installing-a-plugin
+[pipeline-composition]: ../workflow-typed#pipeline-composition
+[plugin-registry-page]: ../plugins/plugin-registry
 [process-env-inputs]: ../process#input-environment-variables-env
 [stdlib-types]: ../reference/stdlib-types
+[workflow-typed-registry]: ../workflow-typed#including-a-pipeline-from-the-registry

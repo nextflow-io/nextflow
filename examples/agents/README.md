@@ -19,7 +19,7 @@ record Analysis {
 }
 
 agent analyst {
-    model 'openai/gpt-5-mini'
+    model 'openai/gpt-6-luna'
     instruction 'You are a precise scientific analyst. Be concise and honest about uncertainty.'
 
     input:
@@ -50,7 +50,7 @@ builds on this shape.
 
 ## The model in one minute
 
-- **`model`** — the LLM, as `provider/model` (e.g. `openai/gpt-5-mini`).
+- **`model`** — the LLM, as `provider/model` (e.g. `openai/gpt-6-luna`).
 - **`instruction`** — the agent's role/persona (system prompt).
 - **`goal`** *(optional)* — a high-level objective that steers the multi-turn
   loop; advisory (it never raises `maxIterations`). See `09_goal-directed/`,

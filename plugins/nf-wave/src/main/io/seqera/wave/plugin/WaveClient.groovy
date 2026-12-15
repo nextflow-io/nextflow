@@ -120,6 +120,13 @@ class WaveClient {
 
     final private boolean awsFargate
 
+    /**
+     * Whether Wave adds the Fusion layer: not in the Seqera executor native Fusion mode, where the compute
+     * hosts provide the Fusion client. Decided once per session (see {@link WaveFactory#isFusionNative}),
+     * since native Fusion mode requires all processes to use the {@code seqera} executor
+     */
+    final private boolean fusionLayer
+
     final private URL s5cmdConfigUrl
 
     final private RateLimiter limiter
@@ -133,6 +140,7 @@ class WaveClient {
         this.fusion = new FusionConfig(session.config.fusion as Map ?: Collections.emptyMap(), SysEnv.get())
         this.tower = new TowerConfig(session.config.tower as Map ?: Collections.emptyMap(), SysEnv.get())
         this.awsFargate = WaveFactory.isAwsBatchFargateMode(session.config)
+        this.fusionLayer = fusion.enabled() && !WaveFactory.isFusionNative(session.config)
         this.s5cmdConfigUrl = session.config.navigate('wave.s5cmdConfigUrl') as URL
         this.endpoint = config.endpoint()
         this.condaChannels = session.getCondaConfig()?.getChannels() ?: DEFAULT_CONDA_CHANNELS
@@ -148,6 +156,21 @@ class WaveClient {
             .build()
         // create http client
         this.httpClient = newHttpClient()
+        checkVisibility()
+    }
+
+    /**
+     * Wave downgrades a private request it cannot honour to public without an error, and the
+     * response does not say which visibility the record got, so warn once for the two cases
+     * Nextflow can see for itself.
+     */
+    protected void checkVisibility() {
+        if( config.visibility() != WaveConfig.PRIVATE )
+            return
+        if( !tower.accessToken )
+            log.warn "Wave records will be public: 'wave.visibility' is 'private', but no Seqera Platform access token was given - set 'tower.accessToken'"
+        else if( config.freezeMode() && !config.buildRepository() )
+            log.warn "Wave records will be public: 'wave.visibility' is 'private', but a frozen build without 'wave.build.repository' is pushed to the community registry"
     }
 
     /* only for testing */
@@ -283,7 +306,8 @@ class WaveClient {
                 scanMode: config.scanMode(),
                 scanLevels: config.scanAllowedLevels(),
                 buildCompression: config.buildCompression(),
-                buildTemplate: config.buildTemplate()
+                buildTemplate: config.buildTemplate(),
+                visibility: config.visibility()
         )
     }
 
@@ -313,7 +337,8 @@ class WaveClient {
                 scanMode: config.scanMode(),
                 scanLevels: config.scanAllowedLevels(),
                 buildCompression: config.buildCompression(),
-                buildTemplate: config.buildTemplate()
+                buildTemplate: config.buildTemplate(),
+                visibility: config.visibility()
         )
         return sendRequest(request)
     }
@@ -462,7 +487,7 @@ class WaveClient {
     ContainerConfig resolveContainerConfig(String platform = DEFAULT_DOCKER_PLATFORM) {
         final uris = new ArrayList<URI>(config.containerConfigUrl().collect { it.toURI() })
         final platforms = platform ? platform.tokenize(',') : List.of(DEFAULT_DOCKER_PLATFORM)
-        if( fusion.enabled() ) {
+        if( fusionLayer ) {
             final customUri = fusion.containerConfigURI()
             for( String p : platforms ) {
                 final fusionUri = customUri ? replaceFusionArch(customUri, p.trim()) : defaultFusionUrl(p.trim()).toURI()
@@ -601,7 +626,7 @@ class WaveClient {
         // Wave cannot change a Singularity image URL, use it as is
         // (unless Fusion needs Wave to add its layer)
         final engine = task.getContainerConfig()?.getEngine()
-        if( engine in ['singularity','apptainer'] && FileHelper.getUrlProtocol(attrs.container) && !fusion.enabled() )
+        if( engine in ['singularity','apptainer'] && FileHelper.getUrlProtocol(attrs.container) && !fusionLayer )
             return null
 
         //  resolve the wave assets

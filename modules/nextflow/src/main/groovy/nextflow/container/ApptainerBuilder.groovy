@@ -48,6 +48,9 @@ class ApptainerBuilder extends SingularityBuilder {
         if( config.engineOptions )
             this.addEngineOptions(config.engineOptions)
 
+        if( config.newPidNamespace != null )
+            this.newPidNamespace = config.newPidNamespace
+
         this.resourceLimits = config.resourceLimits
 
         if( config.runOptions )

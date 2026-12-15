@@ -47,6 +47,14 @@ class WaveConfig implements ConfigScope {
 
     final private static List<String> DEF_STRATEGIES = List.of('container','dockerfile','conda')
 
+    /**
+     * Spelled as Wave spells them: the service compares the value as sent. Replace with
+     * {@code io.seqera.wave.api.Visibility} once wave-api is bumped past 1.45.0.
+     */
+    final static String PUBLIC = 'public'
+    final static String PRIVATE = 'private'
+    final private static List<String> VISIBILITIES = List.of(PUBLIC, PRIVATE)
+
     final WaveBuildConfig build
 
     @ConfigOption
@@ -101,6 +109,12 @@ class WaveConfig implements ConfigScope {
     """)
     final List<String> strategy
 
+    @ConfigOption
+    @Description("""
+        The visibility of the Wave records created by the pipeline, either `'public'` or `'private'` (default: unset, which Wave reads as public).
+    """)
+    final String visibility
+
     final private Boolean bundleProjectResources
     final private List<URL> containerConfigUrl
     final private Boolean preserveFileTimestamp
@@ -121,6 +135,7 @@ class WaveConfig implements ConfigScope {
         this.soci = opts.soci as boolean
         this.prefetchDepth = opts.prefetchDepth ? opts.prefetchDepth as int : 0
         this.strategy = parseStrategy(opts.strategy)
+        this.visibility = opts.visibility ? opts.visibility.toString() : null
 
         this.bundleProjectResources = opts.bundleProjectResources
         this.containerConfigUrl = parseConfig(opts, env)
@@ -141,6 +156,8 @@ class WaveConfig implements ConfigScope {
     HttpOpts httpOpts() { this.httpClient }
 
     List<String> strategy() { this.strategy }
+
+    String visibility() { this.visibility }
 
     boolean freezeMode() { this.freeze }
 
@@ -170,6 +187,8 @@ class WaveConfig implements ConfigScope {
             throw new IllegalArgumentException("Endpoint URL should start with 'http:' or 'https:' protocol prefix - offending value: '$endpoint'")
         if( prefetchDepth < 0 )
             throw new IllegalArgumentException("Config setting 'wave.prefetchDepth' cannot be negative - offending value: $prefetchDepth")
+        if( visibility && visibility !in VISIBILITIES )
+            throw new IllegalArgumentException("Invalid value for 'wave.visibility' configuration attribute - offending value: $visibility")
         if( FileHelper.getUrlProtocol(build.repository) )
             throw new IllegalArgumentException("Config setting 'wave.build.repository' should not include any protocol prefix - offending value: '$build.repository'")
         if( FileHelper.getUrlProtocol(build.cacheRepository) )

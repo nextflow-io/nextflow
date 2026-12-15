@@ -214,9 +214,10 @@ class AzFusionEnvTest extends Specification {
 
         then:
         env.AZURE_STORAGE_ACCOUNT == NAME
+        env.FUSION_AZURE_MSI_CLIENT_ID == POOL_MSI_ID
         env.FUSION_AZ_MSI_CLIENT_ID == POOL_MSI_ID
         !env.AZURE_STORAGE_SAS_TOKEN  // SAS token should NOT be present
-        env.size() == 2  // Only account name and managed identity
+        env.size() == 3  // Only account name and managed identity (new and deprecated name)
     }
 
     def 'should use pool identity from batch config when available'() {
@@ -237,9 +238,10 @@ class AzFusionEnvTest extends Specification {
 
         then:
         env.AZURE_STORAGE_ACCOUNT == NAME
+        env.FUSION_AZURE_MSI_CLIENT_ID == POOL_MSI_ID
         env.FUSION_AZ_MSI_CLIENT_ID == POOL_MSI_ID
         !env.AZURE_STORAGE_SAS_TOKEN  // SAS token should NOT be present
-        env.size() == 2  // Only account name and managed identity
+        env.size() == 3  // Only account name and managed identity (new and deprecated name)
     }
 
     def 'should not provide explicit managed identity when pool identity is set to true'() {
@@ -259,9 +261,47 @@ class AzFusionEnvTest extends Specification {
 
         then:
         env.AZURE_STORAGE_ACCOUNT == NAME
+        !env.FUSION_AZURE_MSI_CLIENT_ID
         !env.FUSION_AZ_MSI_CLIENT_ID
         !env.AZURE_STORAGE_SAS_TOKEN  // SAS token should NOT be present
         env.size() == 1  // Only account name
+    }
+
+    def 'should pass custom storage endpoint to fusion'() {
+        given:
+        def ENDPOINT = 'https://onelake.blob.fabric.microsoft.com'
+        Global.session = Mock(Session) {
+            getConfig() >> [azure: [
+                storage: [accountName: 'onelake', endpoint: ENDPOINT],
+                batch: [poolIdentityClientId: 'pool-managed-identity-id']
+            ]]
+        }
+
+        when:
+        def env = new AzFusionEnv().getEnvironment('az', Mock(FusionConfig))
+
+        then:
+        env.AZURE_STORAGE_ACCOUNT == 'onelake'
+        env.AZURE_STORAGE_ENDPOINT == ENDPOINT
+        env.FUSION_AZURE_MSI_CLIENT_ID == 'pool-managed-identity-id'
+        env.FUSION_AZ_MSI_CLIENT_ID == 'pool-managed-identity-id'
+        !env.AZURE_STORAGE_SAS_TOKEN
+    }
+
+    def 'should throw an exception when using OneLake without a managed identity'() {
+        given:
+        Global.session = Mock(Session) {
+            getConfig() >> [azure: [
+                storage: [accountName: 'onelake', endpoint: 'https://onelake.blob.fabric.microsoft.com'],
+                activeDirectory: [servicePrincipalId: 'id', servicePrincipalSecret: 'secret', tenantId: 'tenant']
+            ]]
+        }
+
+        when:
+        new AzFusionEnv().getEnvironment('az', Mock(FusionConfig))
+
+        then:
+        thrown(IllegalArgumentException)
     }
 
     def 'should use the node identity instead of a SAS token'() {
@@ -279,7 +319,7 @@ class AzFusionEnvTest extends Specification {
         where:
         NODE    | POOL      | EXPECTED
         'auto'  | null      | [AZURE_STORAGE_ACCOUNT: 'myaccount']
-        'cid'   | null      | [AZURE_STORAGE_ACCOUNT: 'myaccount', FUSION_AZ_MSI_CLIENT_ID: 'cid']
+        'cid'   | null      | [AZURE_STORAGE_ACCOUNT: 'myaccount', FUSION_AZURE_MSI_CLIENT_ID: 'cid', FUSION_AZ_MSI_CLIENT_ID: 'cid']
         'auto'  | 'pool-id' | [AZURE_STORAGE_ACCOUNT: 'myaccount']
     }
 

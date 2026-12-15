@@ -41,6 +41,10 @@ class XFileSystemConfig {
 
     static final public int DEFAULT_MAX_ATTEMPTS = 3
 
+    static final public int DEFAULT_CONNECT_TIMEOUT = 30_000
+
+    static final public int DEFAULT_READ_TIMEOUT = 90_000
+
     private int maxAttempts = DEFAULT_MAX_ATTEMPTS
 
     private int backOffBase = DEFAULT_BACK_OFF_BASE
@@ -48,6 +52,10 @@ class XFileSystemConfig {
     private int backOffDelay = DEFAULT_BACK_OFF_DELAY
 
     private List<Integer> retryCodes
+
+    private int connectTimeout = DEFAULT_CONNECT_TIMEOUT
+
+    private int readTimeout = DEFAULT_READ_TIMEOUT
 
     XFileSystemConfig() {
         this(SysEnv.get())
@@ -58,6 +66,8 @@ class XFileSystemConfig {
         backOffBase = config(env, 'NXF_HTTPFS_BACKOFF_BASE', DEFAULT_BACK_OFF_BASE) as Integer
         backOffDelay = config(env, 'NXF_HTTPFS_DELAY', DEFAULT_BACK_OFF_DELAY) as Integer
         retryCodes = config(env, 'NXF_HTTPFS_RETRY_CODES', DEFAULT_RETRY_CODES).tokenize(',').collect( val -> val as Integer )
+        connectTimeout = config(env, 'NXF_HTTPFS_CONNECT_TIMEOUT', DEFAULT_CONNECT_TIMEOUT) as Integer
+        readTimeout = config(env, 'NXF_HTTPFS_READ_TIMEOUT', DEFAULT_READ_TIMEOUT) as Integer
     }
 
     private static String config(Map<String,String> env, String name, def defValue) {
@@ -75,6 +85,10 @@ class XFileSystemConfig {
     int backOffDelay() { backOffDelay }
 
     List<Integer> retryCodes() { retryCodes }
+
+    int connectTimeout() { connectTimeout }
+
+    int readTimeout() { readTimeout }
 
     static XFileSystemConfig config() { return instance }
 

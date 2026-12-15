@@ -328,7 +328,7 @@ class TaskErrorFormatterTest extends Specification {
         def token = 'cap-6f21ab9d7e0c4415'
         def script = "exec '/opt/nf-agent/agent-rpc' '--endpoint' 'driver:41235' " +
             "'--invocation' 'inv-1' '--fingerprint' 'aabb' '--token' '${token}' '--' '/usr/bin/node' 'runner.mjs'"
-        def agentInfo = new AgentTaskInfo('pi', 'openai/gpt-5-mini', 'be helpful', null, 'p', 20, null, null, null)
+        def agentInfo = new AgentTaskInfo('pi', 'openai/gpt-6-luna', 'be helpful', null, 'p', 20, null, null, null)
         def task = Mock(TaskRun) {
             getWorkDir() >> Path.of('/work/dir')
             getWorkDirStr() >> '/work/dir'
