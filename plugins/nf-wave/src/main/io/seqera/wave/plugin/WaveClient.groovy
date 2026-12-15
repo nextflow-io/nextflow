@@ -461,6 +461,9 @@ class WaveClient {
      * {@code seqera/fusion.snapshot} process hint when set, else {@code fusion.snapshots}
      */
     protected boolean snapshotsEnabled(TaskRun task) {
+        // the hint is checked against the session default executor, not the task's own: like the native
+        // Fusion mode, it is meant for runs where all processes use the Seqera executor, so a run mixing
+        // a non-Seqera default executor with per-process `executor 'seqera'` is not supported
         if( !WaveFactory.isSeqeraExecutor(session.config) )
             return fusion.snapshotsEnabled()
         final hints = task.config.getHints()
