@@ -399,7 +399,7 @@ class ScriptLoaderV2Test extends Dsl2Spec {
             }
 
             agent critic {
-                model 'openai/gpt-5-mini'
+                model 'openai/gpt-6-luna'
 
                 input:
                 q: String
