@@ -108,6 +108,7 @@ class SeqeraTaskHandler extends TaskHandler implements FusionAwareTask {
         final resources = new ResourcesV1b1()
             .cpus(task.config.getCpus() as Double)
             .memoryMiB(memoryMiB())
+            .maxDurationSecs(maxDurationSecs())
             .accelerator(toAccelerator())
             // resource upper bounds for OOM retry scaling, from the process resourceLimits directive
             .limits(toResourceLimits())
@@ -116,7 +117,9 @@ class SeqeraTaskHandler extends TaskHandler implements FusionAwareTask {
         final hints = task.config.getHints()
         final machineOpts = HintHelper.overlayMachine(executor.getSeqeraConfig().machine, hints)
         final schedulingOpts = HintHelper.overlayScheduling(executor.getSeqeraConfig().scheduling, hints)
-        final snapshotEnabled = fusionConfig().snapshotsEnabled()
+        // a `seqera/fusion.snapshot` hint turns Fusion snapshots on or off for this process
+        final snapshotHint = HintHelper.resolveFusionSnapshot(hints)
+        final snapshotEnabled = snapshotHint != null ? snapshotHint : fusionConfig().snapshotsEnabled()
         final machine = SchemaMapperUtil.toMachine(
             machineOpts,
             task.getContainerPlatform(),
@@ -128,7 +131,7 @@ class SeqeraTaskHandler extends TaskHandler implements FusionAwareTask {
         // - null, so the task inherits the run-level model
         final predictionModelHint = HintHelper.resolvePredictionModel(task.config.getHints())
         final predictionModel = predictionModelHint ?: (shouldDisablePrediction() ? PredictionModelV1b1.NONE.getValue() : null)
-        final scheduling = SchemaMapperUtil.toScheduling(schedulingOpts, maxSpotAttempts(schedulingOpts), predictionModel)
+        final scheduling = SchemaMapperUtil.toScheduling(schedulingOpts, maxSpotAttempts(schedulingOpts, snapshotEnabled), predictionModel)
         // validate container - Seqera executor requires all processes to specify a container image
         final container = task.getContainer()
         if( !container )
@@ -142,7 +145,7 @@ class SeqeraTaskHandler extends TaskHandler implements FusionAwareTask {
             .resources(resources)               // cpus, memory, accelerators and limits
             .machine(machine)                   // machine type and disk requirements
             .scheduling(scheduling)             // provisioning, spot attempts and prediction model
-            .fusion(snapshotEnabled ? new FusionV1b1().snapshot(true) : null)
+            .fusion(toFusion(snapshotHint, snapshotEnabled))
             .nextflow(new NextflowV1b1()
                 .taskId(task.id?.intValue())
                 .hash(task.hash?.toString())
@@ -196,7 +199,21 @@ class SeqeraTaskHandler extends TaskHandler implements FusionAwareTask {
         return true
     }
 
-    protected int maxSpotAttempts(SchedulingOpts opts) {
+    /**
+     * The task Fusion settings. A {@code seqera/fusion.snapshot} hint is sent as is, {@code true} or
+     * {@code false}, since a task without the setting inherits the run-level one, which follows
+     * {@code fusion.snapshots}. Without the hint, the setting is sent only when snapshots are enabled.
+     *
+     * @param snapshotHint the {@code seqera/fusion.snapshot} hint value, or {@code null} when not set
+     * @param snapshotEnabled whether the task runs with Fusion snapshots
+     */
+    protected static FusionV1b1 toFusion(Boolean snapshotHint, boolean snapshotEnabled) {
+        if( snapshotHint != null )
+            return new FusionV1b1().snapshot(snapshotHint)
+        return snapshotEnabled ? new FusionV1b1().snapshot(true) : null
+    }
+
+    protected int maxSpotAttempts(SchedulingOpts opts, boolean snapshotEnabled) {
         final result = opts?.maxSpotAttempts
         if( result != null && result < 0 )
             throw new IllegalArgumentException("Invalid maxSpotAttempts value: ${result} -- the value must be zero or a positive number")
@@ -204,7 +221,7 @@ class SeqeraTaskHandler extends TaskHandler implements FusionAwareTask {
             return result
         // when fusion snapshot is enabled max attempt should be > 0
         // to enable to allow snapshot retry the job execution in a new compute instance
-        return fusionConfig().snapshotsEnabled() ? FusionConfig.DEFAULT_SNAPSHOT_MAX_SPOT_ATTEMPTS : 0
+        return snapshotEnabled ? FusionConfig.DEFAULT_SNAPSHOT_MAX_SPOT_ATTEMPTS : 0
     }
 
     /**
@@ -299,6 +316,20 @@ class SeqeraTaskHandler extends TaskHandler implements FusionAwareTask {
             return null
         }
         return (int) (memory.toBytes() / (1024 * 1024))
+    }
+
+    /**
+     * The process {@code time} directive in whole seconds, rounded up so a sub-second value is not
+     * sent as zero, which the scheduler rejects. The scheduler stops each attempt that runs past it
+     * and fails the task with exit code 140.
+     *
+     * @return the limit in seconds, or null when the process declares none (or a non-positive one)
+     */
+    protected Integer maxDurationSecs() {
+        final millis = task.config.getTime()?.toMillis()
+        if( millis == null || millis <= 0 )
+            return null
+        return (int) Math.min(Integer.MAX_VALUE, ((millis + 999L).intdiv(1000L)))
     }
 
     /**
