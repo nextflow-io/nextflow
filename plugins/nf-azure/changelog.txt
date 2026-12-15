@@ -1,5 +1,11 @@
 nf-azure changelog
 ===================
+1.26.0 - 15 Dec 2026
+- Add azure.storage.endpoint config option and OneLake support (#7883) [148551893]
+- Set FUSION_AZURE_MSI_CLIENT_ID for Fusion managed identity (#8166) [40a68aa20]
+- Fix publish overwrite of S3 and Azure directories (#8151) [1da998094]
+- Add azure.storage.nodeIdentity and revert #8092 (#8107) [e1d238a05]
+
 1.25.0 - 17 Nov 2026
 - Fall back to directory download only for Azure directory sources (#7919) [a458cc38b]
 - Fix misleading Azure download error when azcopy is killed (#7934) [aa6b5c988]
