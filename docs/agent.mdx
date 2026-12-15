@@ -29,7 +29,7 @@ export OPENAI_API_KEY="sk-..."
 ```nextflow
 // main.nf
 agent qa {
-    model 'openai/gpt-5-mini'
+    model 'openai/gpt-6-luna'
     instruction 'You are a concise scientific assistant.'
 
     input:
@@ -77,7 +77,7 @@ Maximum number of iterations in the tool-calling loop (default: `20`).
 
 ##### `model`
 
-The language model, specified as `<provider>/<model>`, e.g. `openai/gpt-5-mini`. The prefix selects the chat-model backend; for `openai/` it is the OpenAI wire protocol.
+The language model, specified as `<provider>/<model>`, e.g. `openai/gpt-6-luna`. The prefix selects the chat-model backend; for `openai/` it is the OpenAI wire protocol.
 
 ##### `skills`
 
@@ -197,7 +197,7 @@ record Answer {
 }
 
 agent qa {
-    model 'openai/gpt-5-mini'
+    model 'openai/gpt-6-luna'
 
     input:
     question: String
@@ -249,7 +249,7 @@ process uppercase {
 }
 
 agent shouty {
-    model 'openai/gpt-5-mini'
+    model 'openai/gpt-6-luna'
     instruction 'To uppercase text call the `uppercase` tool, then reply with only the result.'
     tools 'nf:module_run'
 
@@ -284,7 +284,7 @@ For example:
 
 ```nextflow
 agent reporter {
-    model 'openai/gpt-5-mini'
+    model 'openai/gpt-6-luna'
     skills 'sequence-report'
 
     input:
@@ -343,14 +343,14 @@ The `agent` scope supports both *agent options* (next section) and *task directi
 agent {
     // agent options
     runner = 'pi'
-    model = 'openai/gpt-5-mini'
+    model = 'openai/gpt-6-luna'
     apiKey = secrets.LLM_KEY
 
     // task directives
     executor = 'k8s'
     container = '<nf-agent-pi runner image>'
     cpus = 1
-    memory = '1 GB'
+    memory = 1.GB
 
     rpc.remoteHost = 'nextflow-driver.default.svc'
 }
@@ -382,7 +382,7 @@ Default tool-loop cap (default: `20`).
 
 ##### `maxToolOutputInlineSize`
 
-Largest tool-output file passed to the model inline; bigger ones become path handles (default: `32 KB`).
+Largest tool-output file passed to the model inline; bigger ones become path handles (default: `32.KB`).
 
 ##### `model`
 
@@ -390,7 +390,7 @@ Default model for an agent that omits the directive.
 
 ##### `requestTimeout`
 
-Timeout for a single model request (default: `120 sec`).
+Timeout for a single model request (default: `120.s`).
 
 ##### `runner`
 
@@ -410,7 +410,7 @@ Host a containerized task uses to reach the driver. See [RPC configuration](#rpc
 
 ##### `rpc.capabilityTimeout`
 
-Queuing budget for an agent task's one-time connection capability (default: `1h`).
+Queuing budget for an agent task's one-time connection capability (default: `1.h`).
 
 ##### `rpc.tls`
 
@@ -496,6 +496,10 @@ Because language models are non-deterministic, resuming an agent run only replay
 
 The `pi` runner requires a container for agent runs. By default, it uses an image published alongside each Nextflow release. Set `agent.container` to override it.
 
+The default image is a minimal Debian image. It does not include Node.js, `npm`, or `npx`. If an agent's `shell:bash` commands need additional tools, use a custom image that adds them to the default image.
+
+Model requests from the container honor the `HTTPS_PROXY`, `HTTP_PROXY`, and `NO_PROXY` environment variables, if they are set in the agent task environment.
+
 The `langchain4j` runner does not support containerization.
 
 ### RPC configuration
@@ -529,7 +533,7 @@ $ nextflow lineage view lid://c47bf9183c56715c9bca1a67a4acdc68
       "mode": "standard"
     },
     "runner": "pi",
-    "model": "openai/gpt-5-mini",
+    "model": "openai/gpt-6-luna",
     "resolvedModel": null,
     "instruction": "You are a precise scientific analyst. Be concise and honest about uncertainty.",
     "goal": null,

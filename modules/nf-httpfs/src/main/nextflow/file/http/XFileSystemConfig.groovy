@@ -17,9 +17,10 @@
 package nextflow.file.http
 
 import groovy.transform.CompileStatic
+import groovy.transform.PackageScope
 import nextflow.SysEnv
 import nextflow.util.Duration
-import nextflow.util.RetryConfig
+import nextflow.util.TestOnly
 
 /**
  * Hold HTTP/FTP virtual file system configuration
@@ -39,17 +40,19 @@ class XFileSystemConfig {
 
     static final public int DEFAULT_MAX_ATTEMPTS = 3
 
-    static final public Duration DEFAULT_CONNECT_TIMEOUT = Duration.of('60s')
+    static final public Duration DEFAULT_CONNECT_TIMEOUT = Duration.of('30s')
 
-    static final public Duration DEFAULT_READ_TIMEOUT = Duration.of('60s')
+    static final public Duration DEFAULT_READ_TIMEOUT = Duration.of('90s')
 
     /**
-     * The timeouts are shared with the other Nextflow HTTP clients, see {@code nextflow.scm.RepositoryProvider}
+     * The timeout variables are shared with the other Nextflow HTTP clients, see {@code nextflow.scm.RepositoryProvider}
      */
-    static final private String HTTP_CLIENT_ENV_PREFIX = 'NXF_HTTPCLIENT_'
+    static final public String CONNECT_TIMEOUT_ENV = 'NXF_HTTPCLIENT_CONNECT_TIMEOUT'
+
+    static final public String READ_TIMEOUT_ENV = 'NXF_HTTPCLIENT_READ_TIMEOUT'
 
     // declared after the defaults above, which the constructor reads
-    static XFileSystemConfig instance = new XFileSystemConfig()
+    private static volatile XFileSystemConfig instance = new XFileSystemConfig()
 
     private int maxAttempts = DEFAULT_MAX_ATTEMPTS
 
@@ -59,23 +62,43 @@ class XFileSystemConfig {
 
     private List<Integer> retryCodes
 
-    private Duration connectTimeout
+    private Duration connectTimeout = DEFAULT_CONNECT_TIMEOUT
 
-    private Duration readTimeout
+    private Duration readTimeout = DEFAULT_READ_TIMEOUT
 
-    {
-        maxAttempts = config('NXF_HTTPFS_MAX_ATTEMPTS', DEFAULT_MAX_ATTEMPTS) as Integer
-        backOffBase = config('NXF_HTTPFS_BACKOFF_BASE', DEFAULT_BACK_OFF_BASE) as Integer
-        backOffDelay = config('NXF_HTTPFS_DELAY', DEFAULT_BACK_OFF_DELAY) as Integer
-        retryCodes = config('NXF_HTTPFS_RETRY_CODES', DEFAULT_RETRY_CODES).tokenize(',').collect( val -> val as Integer )
-        connectTimeout = RetryConfig.valueOf(null, 'connectTimeout', HTTP_CLIENT_ENV_PREFIX, DEFAULT_CONNECT_TIMEOUT, Duration)
-        readTimeout = RetryConfig.valueOf(null, 'readTimeout', HTTP_CLIENT_ENV_PREFIX, DEFAULT_READ_TIMEOUT, Duration)
+    XFileSystemConfig() {
+        this(SysEnv.get())
+    }
+
+    XFileSystemConfig(Map<String,String> env) {
+        maxAttempts = config(env, 'NXF_HTTPFS_MAX_ATTEMPTS', DEFAULT_MAX_ATTEMPTS) as Integer
+        backOffBase = config(env, 'NXF_HTTPFS_BACKOFF_BASE', DEFAULT_BACK_OFF_BASE) as Integer
+        backOffDelay = config(env, 'NXF_HTTPFS_DELAY', DEFAULT_BACK_OFF_DELAY) as Integer
+        retryCodes = config(env, 'NXF_HTTPFS_RETRY_CODES', DEFAULT_RETRY_CODES).tokenize(',').collect( val -> val as Integer )
+        connectTimeout = duration(env, CONNECT_TIMEOUT_ENV, DEFAULT_CONNECT_TIMEOUT)
+        readTimeout = duration(env, READ_TIMEOUT_ENV, DEFAULT_READ_TIMEOUT)
         if( connectTimeout.toMillis() <= 0 )
-            throw new IllegalArgumentException("Variable ${HTTP_CLIENT_ENV_PREFIX}CONNECT_TIMEOUT must be greater than zero - offending value: ${connectTimeout}")
+            throw new IllegalArgumentException("Variable ${CONNECT_TIMEOUT_ENV} must be greater than zero - offending value: ${connectTimeout}")
+    }
+
+    private static String config(Map<String,String> env, String name, def defValue) {
+        return env.containsKey(name) ? env.get(name) : defValue.toString()
+    }
+
+    private static Duration duration(Map<String,String> env, String name, Duration defValue) {
+        final value = env.get(name)
+        if( value == null )
+            return defValue
+        try {
+            return Duration.of(value)
+        }
+        catch( IllegalArgumentException e ) {
+            throw new IllegalArgumentException("Variable ${name} is not a valid duration - offending value: ${value}", e)
+        }
     }
 
     static String config(String name, def defValue) {
-        return SysEnv.containsKey(name) ? SysEnv.get(name) : defValue.toString()
+        return config(SysEnv.get(), name, defValue)
     }
 
     int maxAttempts() { maxAttempts }
@@ -89,16 +112,26 @@ class XFileSystemConfig {
     /**
      * @return The max time to establish a connection, in milliseconds
      */
-    int connectTimeoutMillis() { toMillis(connectTimeout) }
+    int connectTimeout() { toMillis(connectTimeout) }
 
     /**
      * @return The max time to wait for data once connected, in milliseconds, or {@code 0} to wait indefinitely
      */
-    int readTimeoutMillis() { toMillis(readTimeout) }
+    int readTimeout() { toMillis(readTimeout) }
 
     static private int toMillis(Duration duration) {
         return (int) Math.min(duration.toMillis(), (long) Integer.MAX_VALUE)
     }
 
     static XFileSystemConfig config() { return instance }
+
+    /**
+     * Replace the global config used by all providers, or reload it
+     * from the environment when no config is given. Intended for tests.
+     */
+    @TestOnly
+    @PackageScope
+    static void reset(XFileSystemConfig config=null) {
+        instance = config ?: new XFileSystemConfig()
+    }
 }

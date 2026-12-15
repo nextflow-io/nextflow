@@ -206,7 +206,7 @@ class AgentDefTest extends Specification {
 
     def 'should expose the goal directive'() {
         given:
-        def directives = [model: 'openai/gpt-5-mini', instruction: 'be careful', goal: 'assemble then QC'] as Map<String,Object>
+        def directives = [model: 'openai/gpt-6-luna', instruction: 'be careful', goal: 'assemble then QC'] as Map<String,Object>
         def prompt = new PromptDef({ -> 'hi' }, 'hi')
         def agent = new AgentDef(Mock(BaseScript), 'a', directives, [], null, prompt)
 
@@ -217,7 +217,7 @@ class AgentDefTest extends Specification {
 
     def 'should return null goal when not declared'() {
         given:
-        def agent = new AgentDef(Mock(BaseScript), 'a', [model: 'openai/gpt-5-mini'] as Map<String,Object>, [], null,
+        def agent = new AgentDef(Mock(BaseScript), 'a', [model: 'openai/gpt-6-luna'] as Map<String,Object>, [], null,
             new PromptDef({ -> 'hi' }, 'hi'))
         expect:
         agent.goal == null

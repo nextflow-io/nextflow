@@ -22,7 +22,7 @@ import software.amazon.awssdk.auth.signer.AwsS3V4Signer;
 import software.amazon.awssdk.core.client.config.ClientOverrideConfiguration;
 import software.amazon.awssdk.core.client.config.SdkAdvancedClientOption;
 import software.amazon.awssdk.core.signer.Signer;
-import software.amazon.awssdk.retries.StandardRetryStrategy;
+import software.amazon.awssdk.retries.AdaptiveRetryStrategy;
 import software.amazon.awssdk.utils.ClassLoaderHelper;
 
 import java.lang.reflect.InvocationTargetException;
@@ -61,7 +61,8 @@ public class S3ClientConfiguration {
 
         if( props.containsKey("max_error_retry")) {
             log.trace("AWS client config - max_error_retry: {}", props.getProperty("max_error_retry"));
-            cocBuilder().retryStrategy(StandardRetryStrategy.builder().maxAttempts((Integer.parseInt(props.getProperty("max_error_retry")) + 1 )).build());
+            // adaptive rate-limits the whole client on S3 throttling (503 SlowDown), not just retries
+            cocBuilder().retryStrategy(AdaptiveRetryStrategy.builder().maxAttempts((Integer.parseInt(props.getProperty("max_error_retry")) + 1 )).build());
         }
 
         if( props.containsKey("protocol")) {

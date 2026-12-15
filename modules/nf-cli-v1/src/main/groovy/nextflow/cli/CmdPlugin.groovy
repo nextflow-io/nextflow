@@ -52,7 +52,7 @@ class CmdPlugin extends CmdBase implements UsageAware {
     List<String> args
 
     @Parameter(names = ['-template'], description = 'Plugin template version to use', hidden = true)
-    String templateVersion = 'v0.4.0'
+    String templateVersion = 'v0.5.0'
 
     /**
      * Print the command usage help
@@ -82,7 +82,7 @@ class CmdPlugin extends CmdBase implements UsageAware {
                     break
                 case 'create':
                     result << 'Create a new plugin project from the official template'
-                    result << 'Usage: nextflow plugin create [<plugin name> <provider name> [project path]]'
+                    result << 'Usage: nextflow plugin create [[<namespace>/]<plugin name> <provider name> [project path]]'
                     result << ''
                     result << 'When no arguments are provided, the command prompts interactively for the required values.'
                     result << ''
@@ -154,7 +154,7 @@ class CmdPlugin extends CmdBase implements UsageAware {
 
     static createPlugin(List<String> args, String templateVersion) {
         if( args != ['create'] && (args[0] != 'create' || !(args.size() in [3, 4])) )
-            throw new AbortOperationException("Invalid create parameters - usage: nextflow plugin create <Plugin name> <Provider name>")
+            throw new AbortOperationException("Invalid create parameters - usage: nextflow plugin create [<namespace>/]<plugin name> <provider name> [project path]")
 
         final refactor = new PluginRefactor()
         if( args.size()>1 ) {
@@ -167,12 +167,13 @@ class CmdPlugin extends CmdBase implements UsageAware {
             final input = new ConsoleInput()
 
             // Prompt for plugin name
-            print "Enter plugin name: "
+            print "Enter plugin name, or <namespace>/<name> (for example myorg/nf-foo): "
             refactor.withPluginName(input.readLine())
 
-            // Prompt for provider name
-            print "Enter provider name: "
-            refactor.withProviderName(input.readLine())
+            // Prompt for provider name; the namespace is the default
+            final namespace = refactor.namespace
+            print namespace ? "Enter provider name [$namespace]: " : "Enter provider name: "
+            refactor.withProviderName(input.readLine() ?: namespace)
 
             // Prompt for project path (default to the normalised plugin name)
             print "Enter project path [${refactor.pluginName}]: "
@@ -212,7 +213,7 @@ class CmdPlugin extends CmdBase implements UsageAware {
 
         // fetch started plugin
         final pluginRef = PluginRef.parse(target)
-        final wrapper = Plugins.manager.getPlugin(pluginRef.id)
+        final wrapper = Plugins.getPlugin(pluginRef.id)
         if( !wrapper )
             throw new AbortOperationException("Cannot find target plugin: $target")
         final plugin = wrapper.getPlugin()

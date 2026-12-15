@@ -39,7 +39,7 @@ class WaveFactoryTest extends Specification {
         then:
         CONFIG == EXPECTED
         and:
-        DISABLED * session.setDisableRemoteBinDir(true) >> null
+        DISABLED * session.setDisableRemoteBinDir(true)
 
         where:
         CONFIG                      | EXPECTED                  | DISABLED
@@ -111,12 +111,14 @@ class WaveFactoryTest extends Specification {
         then:
         noExceptionThrown()
         CONFIG == EXPECTED
-        DISABLED * session.setDisableRemoteBinDir(true) >> null
+        DISABLED * session.setDisableRemoteBinDir(true)
 
         where:
         CONFIG                                                                                                    | EXPECTED                                                                                                                                           | DISABLED
         [process:[executor:'seqera'], seqera:[executor:[fusionMode:'native']], fusion:[enabled:true]]                     | [process:[executor:'seqera'], seqera:[executor:[fusionMode:'native']], fusion:[enabled:true]]                                              | 0
         [process:[executor:'seqera'], seqera:[executor:[fusionMode:'native']], wave:[enabled:true], fusion:[enabled:true]] | [process:[executor:'seqera'], seqera:[executor:[fusionMode:'native']], wave:[enabled:true,bundleProjectResources:true], fusion:[enabled:true]] | 1
+        [process:[executor:'seqera'], seqera:[executor:[fusion:[mode:'native']]], fusion:[enabled:true]]                  | [process:[executor:'seqera'], seqera:[executor:[fusion:[mode:'native']]], fusion:[enabled:true]]                                           | 0
+        [process:[executor:'seqera'], seqera:[executor:[fusion:[mode:'native'], fusionMode:'wave']], fusion:[enabled:true]] | [process:[executor:'seqera'], seqera:[executor:[fusion:[mode:'native'], fusionMode:'wave']], fusion:[enabled:true]]                    | 0
     }
 
     @Unroll
@@ -134,6 +136,8 @@ class WaveFactoryTest extends Specification {
         CONFIG << [
             [process:[executor:'seqera'], fusion:[enabled:true]],
             [process:[executor:'seqera'], seqera:[executor:[fusionMode:'wave']], fusion:[enabled:true]],
+            [process:[executor:'seqera'], seqera:[executor:[fusion:[mode:'wave']]], fusion:[enabled:true]],
+            [process:[executor:'seqera'], seqera:[executor:[fusion:[mode:'wave'], fusionMode:'native']], fusion:[enabled:true]],
         ]
     }
 
@@ -149,7 +153,7 @@ class WaveFactoryTest extends Specification {
         then:
         noExceptionThrown()
         and:
-        0 * session.setDisableRemoteBinDir(true) >> null
+        0 * session.setDisableRemoteBinDir(true)
         and:
         CONFIG == [wave:[:], fusion:[enabled:true]]
 

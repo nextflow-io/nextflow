@@ -103,59 +103,50 @@ The following permissions are required to use AWS Batch, in addition to the S3 p
 - To submit and manage Batch jobs:
 
   ```json
-  "batch:CancelJob"
-  "batch:DescribeComputeEnvironments"
   "batch:DescribeJobDefinitions"
-  "batch:DescribeJobQueues"
   "batch:DescribeJobs"
-  "batch:ListJobs"
   "batch:RegisterJobDefinition"
   "batch:SubmitJob"
   "batch:TagResource"
   "batch:TerminateJob"
   ```
 
-- To view [EC2](https://aws.amazon.com/ec2/) instances:
+- To pass a role to the job definition, if you set [`aws.batch.jobRole`][config-aws-jobrole] or [`aws.batch.executionRole`][config-aws-executionrole]:
 
   ```json
-  "ec2:DescribeInstanceAttribute"
+  "iam:PassRole"
+  ```
+
+The following permissions are optional:
+
+- To report the [EC2](https://aws.amazon.com/ec2/) instance type, availability zone, and price model (spot or on-demand) of each task to Seqera Platform, if you set [`tower.enabled`][config-tower-enabled] to `true`:
+
+  ```json
+  "batch:DescribeComputeEnvironments"
+  "batch:DescribeJobQueues"
   "ec2:DescribeInstances"
-  "ec2:DescribeInstanceStatus"
-  "ec2:DescribeInstanceTypes"
   "ecs:DescribeContainerInstances"
   "ecs:DescribeTasks"
   ```
 
-- To pull container images from [ECR](https://aws.amazon.com/ecr/) repositories:
+  Without these permissions, Nextflow logs a warning and does not report this information.
+
+- To include the [CloudWatch](https://aws.amazon.com/cloudwatch/) log output of a failed task in the task error message:
 
   ```json
-  "ecr:BatchCheckLayerAvailability"
-  "ecr:BatchGetImage"
-  "ecr:DescribeImages"
-  "ecr:DescribeImageScanFindings"
-  "ecr:DescribeRepositories"
-  "ecr:GetAuthorizationToken"
-  "ecr:GetDownloadUrlForLayer"
-  "ecr:GetLifecyclePolicy"
-  "ecr:GetLifecyclePolicyPreview"
-  "ecr:GetRepositoryPolicy"
-  "ecr:ListImages"
-  "ecr:ListTagsForResource"
+  "logs:GetLogEvents"
   ```
 
-  Alternatively, use the AWS managed `AmazonEC2ContainerRegistryReadOnly` policy.
-
-:::note
-If you run Fargate or Fargate Spot, you might also need the following policies:
+Nextflow does not pull container images for AWS Batch jobs. To pull container images from [ECR](https://aws.amazon.com/ecr/) repositories, the [ECS container instance role](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/instance_IAM_role.html) (EC2) or the [execution role](https://docs.aws.amazon.com/batch/latest/userguide/execution-IAM-role.html) (Fargate) needs the following permissions:
 
 ```json
-"ec2:DescribeSubnets"
-"ecs:CreateCluster"
-"ecs:DeleteCluster"
-"ecs:DescribeClusters"
-"ecs:ListClusters"
+"ecr:BatchCheckLayerAvailability"
+"ecr:BatchGetImage"
+"ecr:GetAuthorizationToken"
+"ecr:GetDownloadUrlForLayer"
 ```
-:::
+
+Alternatively, use the AWS managed `AmazonEC2ContainerRegistryReadOnly` policy.
 
 ## AWS CLI
 
@@ -352,7 +343,10 @@ See this [AWS page](https://aws.amazon.com/premiumsupport/knowledge-center/batch
 [amazons3-permissions]: ../../amazons3#required-permissions
 [aws-custom-ami]: ../../guides/aws-custom-ami
 [config-aws]: ../config/aws
+[config-aws-executionrole]: ../config/aws#awsbatchexecutionrole
+[config-aws-jobrole]: ../config/aws#awsbatchjobrole
 [config-process-selectors]: ../../config#process-selectors
+[config-tower-enabled]: ../config/tower#towerenabled
 [fusion-page]: ../../fusion
 [process-accelerator]: ../process/directives/accelerator
 [process-arch]: ../process/directives/arch

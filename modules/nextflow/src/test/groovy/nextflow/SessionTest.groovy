@@ -37,6 +37,7 @@ import nextflow.container.PodmanConfig
 import nextflow.container.SarusConfig
 import nextflow.exception.AbortOperationException
 import nextflow.executor.CachedTaskHandler
+import nextflow.executor.ExecutorFactory
 import nextflow.file.FileHelper
 import nextflow.processor.TaskId
 import nextflow.processor.TaskProcessor
@@ -66,6 +67,8 @@ import static test.ScriptHelper.*
  */
 class SessionTest extends Specification {
 
+    // how long the slow observers run: a destroy that does not wait returns well before this
+    static final long OBSERVER_DELAY = 250
 
     def 'test baseDir and binDir'() {
 
@@ -442,7 +445,7 @@ class SessionTest extends Specification {
     def 'should validate agent selectors against the agent names' () {
         given:
         def session = new Session([agent: [
-            model: 'openai/gpt-5-mini',
+            model: 'openai/gpt-6-luna',
             'withName:critic': [cpus: 2],
             'withName:planer': [cpus: 4],
             'withLabel:reasoning': [cpus: 8] ]])
@@ -732,7 +735,7 @@ class SessionTest extends Specification {
         def finished = new AtomicBoolean(false)
         def observer = new TraceObserverV2() {
             @Override
-            void onFlowComplete() { started.countDown(); sleep 2_000; finished.set(true) }
+            void onFlowComplete() { started.countDown(); sleep OBSERVER_DELAY; finished.set(true) }
         }
         def session = new Session()
         session.@observersV2 = [observer]
@@ -760,7 +763,7 @@ class SessionTest extends Specification {
             @Override
             void onFlowComplete() { started.countDown() }
             @Override
-            void onFlowError(TaskEvent event) { sleep 2_000; finished.set(true) }
+            void onFlowError(TaskEvent event) { sleep OBSERVER_DELAY; finished.set(true) }
         }
         def session = new Session()
         session.@observersV2 = [observer]
@@ -784,7 +787,7 @@ class SessionTest extends Specification {
         def finished = new AtomicBoolean(false)
         def observer = new TraceObserverV2() {
             @Override
-            void onFlowComplete() { started.countDown(); sleep 2_000; finished.set(true) }
+            void onFlowComplete() { started.countDown(); sleep OBSERVER_DELAY; finished.set(true) }
         }
         def session = new Session()
         session.@observersV2 = [observer]
@@ -815,7 +818,7 @@ class SessionTest extends Specification {
             void onFlowComplete() {
                 started.countDown()
                 // Thread.sleep, unlike Groovy sleep, is interrupted when the pool is shut down hard
-                try { Thread.sleep(2_000); finished.set(true) }
+                try { Thread.sleep(OBSERVER_DELAY); finished.set(true) }
                 catch( InterruptedException e ) { interrupted.set(true) }
             }
         }
@@ -1062,5 +1065,31 @@ class SessionTest extends Specification {
         SysEnv.pop()
         work?.deleteDir()
         cacheHome?.deleteDir()
+    }
+
+    def 'should create the array launcher pool lazily' () {
+        given:
+        def session = new Session()
+
+        expect:
+        session.@arrayLauncherPool == null
+        session.getArrayLauncherPool() != null
+        session.getArrayLauncherPool().is(session.getArrayLauncherPool())
+
+        cleanup:
+        session.getArrayLauncherPool().shutdown()
+    }
+
+    def 'should signal the executors once the session is terminated' () {
+        given:
+        def factory = Mock(ExecutorFactory)
+        def session = new Session()
+        session.executorFactory = factory
+
+        when:
+        session.await()
+
+        then:
+        1 * factory.signalExecutors() >> { assert session.isTerminated() }
     }
 }

@@ -66,6 +66,7 @@ class AzureConfigTest extends Specification {
         and:
         cfg.storage().getEnv() == [AZURE_STORAGE_ACCOUNT_KEY: KEY,
                                    AZURE_STORAGE_ACCOUNT_NAME: NAME,
+                                   AZURE_STORAGE_ENDPOINT: "https://${NAME}.blob.core.windows.net".toString(),
                                    AZURE_STORAGE_SAS_TOKEN: SAS ]
 
         and:
@@ -100,6 +101,18 @@ class AzureConfigTest extends Specification {
         def cfg = AzConfig.getConfig(session)
         then:
         cfg.batch().poolIdentityClientId == POOL_IDENTITY_CLIENT_ID
+    }
+
+    def 'should get azure storage node identity' () {
+        given:
+        def session = Mock(Session) {
+            getConfig() >> [ azure: [storage: [nodeIdentity: 'auto']] ]
+        }
+
+        when:
+        def cfg = AzConfig.getConfig(session)
+        then:
+        cfg.storage().nodeIdentity == 'auto'
     }
 
     def 'should get azure batch options' () {

@@ -19,6 +19,7 @@ package io.seqera.wave.plugin
 import groovy.transform.CompileStatic
 import groovy.transform.Memoized
 import groovy.util.logging.Slf4j
+import io.seqera.wave.plugin.config.WaveConfig
 import nextflow.Session
 import nextflow.SysEnv
 import nextflow.exception.AbortOperationException
@@ -39,8 +40,13 @@ class WaveFactory implements TraceObserverFactoryV2 {
 
     @Override
     Collection<TraceObserverV2> create(Session session) {
-        shouldEnable(session)
-        return Collections.<TraceObserverV2>emptyList()
+        if( !shouldEnable(session) )
+            return List.<TraceObserverV2>of()
+        final config = new WaveConfig((Map)session.config.wave ?: Collections.emptyMap())
+        final depth = config.prefetchDepth()
+        return depth > 0
+                ? List.<TraceObserverV2>of(new WavePrefetchObserver(session.dag, depth))
+                : List.<TraceObserverV2>of()
     }
 
     @Memoized // <-- declare as memoized to make it's invoked only once
@@ -98,13 +104,22 @@ class WaveFactory implements TraceObserverFactoryV2 {
 
     /**
      * Whether the run uses the Seqera executor in native Fusion mode
-     * ({@code seqera.executor.fusionMode = 'native'}), i.e. the compute hosts provide the Fusion client.
+     * ({@code seqera.executor.fusion.mode = 'native'}, or the deprecated {@code seqera.executor.fusionMode}),
+     * i.e. the compute hosts provide the Fusion client. When both are set the new name wins, as in the
+     * Seqera executor config.
+     * <p>
+     * The check is made at session level on the default executor ({@code process.executor} or
+     * {@code executor.name}). Native Fusion mode is meant to be used only when all processes run
+     * with the {@code seqera} executor: a process overriding the executor is not supported in this mode.
      *
      * @param config the session config
      * @return {@code true} when the default executor is {@code seqera} and its Fusion mode is {@code native}
      */
     static boolean isFusionNative(Map config) {
-        return isSeqeraExecutor(config) && FUSION_MODE_NATIVE == config.navigate('seqera.executor.fusionMode')?.toString()
+        if( !isSeqeraExecutor(config) )
+            return false
+        final mode = config.navigate('seqera.executor.fusion.mode') ?: config.navigate('seqera.executor.fusionMode')
+        return FUSION_MODE_NATIVE == mode?.toString()
     }
 
     static boolean isAwsBatchFargateMode(Map config) {

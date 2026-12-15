@@ -24,7 +24,7 @@ import groovy.transform.CompileStatic
  * @author Paolo Di Tommaso <paolo.ditommaso@gmail.com>
  */
 @CompileStatic
-class ProcessEvalException extends RuntimeException implements ShowOnlyExceptionMessage {
+class ProcessEvalException extends ProcessException implements ShowOnlyExceptionMessage {
 
     String command
     String output

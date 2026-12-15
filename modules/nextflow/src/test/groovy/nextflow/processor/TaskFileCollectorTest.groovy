@@ -20,6 +20,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 import nextflow.exception.MissingFileException
+import nextflow.file.FileHelper
 import spock.lang.Specification
 import spock.lang.Unroll
 /**
@@ -138,6 +139,52 @@ class TaskFileCollectorTest extends Specification {
         cleanup:
         folder?.deleteDir()
 
+    }
+
+    def 'should not collect the files left in the work dir by a hidden directory'() {
+
+        given:
+        // mimic a task work dir where Fusion has left its own metadata files under
+        // `<workDir>/.fusion/v1/<absolute path>/md.json` -- see issue #7480
+        def folder = Files.createTempDirectory('test')
+        folder.resolve('sample/outs').mkdirs()
+        folder.resolve('sample/outs/real.txt').text = 'real output'
+        and:
+        folder.resolve('.fusion/v1/s3/bucket/work/ab/cdef/sample/outs').mkdirs()
+        folder.resolve('.fusion/v1/s3/bucket/work/ab/cdef/sample/outs/md.json').text = '{"internal":"metadata"}'
+        and:
+        def result
+
+        when: 'the pattern does not name the hidden directory'
+        result = fetchResultFiles('**/outs/**', folder)
+        then:
+        result == ['sample/outs/real.txt']
+
+        when: 'hidden files are explicitly requested'
+        result = fetchResultFiles('**/outs/**', folder, hidden: true)
+        then:
+        result == ['.fusion/v1/s3/bucket/work/ab/cdef/sample/outs/md.json', 'sample/outs/real.txt']
+
+        cleanup:
+        folder?.deleteDir()
+
+    }
+
+    def 'should match a ./ glob once the pattern is normalized'() {
+        given:
+        def folder = Files.createTempDirectory('test')
+        folder.resolve('a.vcf').text = 'a'
+        folder.resolve('b.vcf').text = 'b'
+        folder.resolve('.hidden.vcf').text = 'hidden'
+
+        expect:
+        // the raw pattern never matched: the glob is compared against relative names like `a.vcf`
+        fetchResultFiles('./*.vcf', folder) == []
+        and:
+        fetchResultFiles(FileHelper.stripCurrentDirSegments('./*.vcf'), folder) == ['a.vcf', 'b.vcf']
+
+        cleanup:
+        folder?.deleteDir()
     }
 
     def defaultCollector(Map opts) {

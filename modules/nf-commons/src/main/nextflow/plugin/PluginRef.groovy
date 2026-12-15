@@ -16,17 +16,16 @@
 
 package nextflow.plugin
 
-import com.google.common.hash.Hasher
 import groovy.transform.Canonical
-import nextflow.util.CacheFunnel
-import nextflow.util.CacheHelper
+import groovy.transform.CompileStatic
 /**
  * Model a plugin Id and version
  *
  * @author Paolo Di Tommaso <paolo.ditommaso@gmail.com>
  */
 @Canonical
-class PluginRef implements CacheFunnel, Comparable<PluginRef> {
+@CompileStatic
+class PluginRef implements Comparable<PluginRef> {
 
     /**
      * Plugin unique ID
@@ -48,6 +47,10 @@ class PluginRef implements CacheFunnel, Comparable<PluginRef> {
         final tokens = fqid.tokenize('@') as List<String>
         final id = tokens[0]
         final ver = tokens[1]
+        // '~' replaces '/' in file names, so a namespaced id cannot contain it
+        final parts = id?.contains('/') ? id.split('/', -1) : null
+        if( parts && (parts.size() > 2 || parts.any { it in ['', '.', '..'] || it.contains('~') }) )
+            throw new IllegalArgumentException("Invalid plugin ID '$id' -- expected format: [<namespace>/]<name>")
         if( ver || defaultPlugins==null )
             return new PluginRef(id, ver)
         if( defaultPlugins.hasPlugin(id) )
@@ -55,12 +58,14 @@ class PluginRef implements CacheFunnel, Comparable<PluginRef> {
         return new PluginRef(id)
     }
 
-    @Override
-    Hasher funnel(Hasher hasher, CacheHelper.HashMode mode) {
-        hasher.putUnencodedChars(id)
-        if( version )
-            hasher.putUnencodedChars(version)
-        return hasher
+    /** File name prefix of a plugin id: `myorg/nf-foo` becomes `myorg~nf-foo` */
+    static String dirName(String id) {
+        return id.replace('/', '~')
+    }
+
+    /** Name part of a plugin id: `myorg/nf-foo` gives `nf-foo` */
+    static String name(String id) {
+        return id.substring(id.indexOf('/')+1)
     }
 
     @Override
