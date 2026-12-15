@@ -14,16 +14,32 @@
  * limitations under the License.
  */
 
-package nextflow.exception
-
-import groovy.transform.CompileStatic
-import groovy.transform.InheritConstructors
+package nextflow.exception;
 
 /**
  * Abort the current operation execution
  *
  * @author Paolo Di Tommaso <paolo.ditommaso@gmail.com>
  */
-@InheritConstructors
-@CompileStatic
-class AbortOperationException extends RuntimeException { }
+public class AbortOperationException extends RuntimeException {
+
+    public AbortOperationException() {
+        super();
+    }
+
+    public AbortOperationException(String message) {
+        super(message);
+    }
+
+    public AbortOperationException(String message, Throwable cause) {
+        super(message, cause);
+    }
+
+    public AbortOperationException(Throwable cause) {
+        super(cause);
+    }
+
+    protected AbortOperationException(String message, Throwable cause, boolean enableSuppression, boolean writableStackTrace) {
+        super(message, cause, enableSuppression, writableStackTrace);
+    }
+}
