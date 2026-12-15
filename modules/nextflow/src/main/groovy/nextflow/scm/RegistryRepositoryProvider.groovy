@@ -40,6 +40,9 @@ class RegistryRepositoryProvider extends RepositoryProvider {
 
     private static final Map<String,RegistryClient> clients = new ConcurrentHashMap<>()
 
+    // page URL of each registered host, so the configured scheme and path are kept
+    private static final Map<String,String> servers = new ConcurrentHashMap<>()
+
     // sync once per process: one run reads files many times
     private static final Set<String> synced = ConcurrentHashMap.newKeySet()
 
@@ -50,9 +53,11 @@ class RegistryRepositoryProvider extends RepositoryProvider {
         Transport.register(TRANSPORT)
     }
 
-    /** Make a registry host usable as a hub, with the client to sync from it */
-    static void register(String host, RegistryClient client) {
-        clients.put(host, client)
+    /** Make a registry host usable as a hub, with the client to sync from it and its page URL */
+    static void register(String host, RegistryClient client, String server) {
+        // hosts are case-insensitive: the cached remote may differ from the config
+        clients.put(host.toLowerCase(), client)
+        servers.put(host.toLowerCase(), server)
     }
 
     /** Sync again on the next access, as a new process would */
@@ -60,11 +65,12 @@ class RegistryRepositoryProvider extends RepositoryProvider {
     static void forget() {
         synced.clear()
         clients.clear()
+        servers.clear()
     }
 
     /** Provider config of a registry host, so that it works as a hub */
     static ProviderConfig config(String host) {
-        return new ProviderConfig(host, [platform: PLATFORM, server: "https://${host}".toString()])
+        return new ProviderConfig(host, [platform: PLATFORM, server: servers.get(host.toLowerCase()) ?: "https://${host}".toString()])
     }
 
     static Collection<String> hosts() {
@@ -72,8 +78,8 @@ class RegistryRepositoryProvider extends RepositoryProvider {
     }
 
     static RegistryClient client(String host) {
-        // host not registered (e.g. `pull -all`): use the default API path without credentials
-        return clients.get(host) ?: RegistryClientFactory.forUrls(["https://${host}/api".toString()], null)
+        // host not registered or configured: use the default API path without credentials
+        return clients.get(host.toLowerCase()) ?: RegistryClientFactory.forUrls(["https://${host}/api".toString()], null)
     }
 
     /** Local repo with the fetched releases, next to the run-cache clone so `drop` removes both */

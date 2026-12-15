@@ -132,15 +132,41 @@ class RegistrySupport {
     /** Register the registry of an address as a hub, so that `AssetManager` serves it with the registry provider */
     static RegistryClient registerHub(RegistryAddress address, RegistryClient client = null) {
         client ?= RegistryClientFactory.forUrls([address.url], address.apiKey)
-        RegistryRepositoryProvider.register(hubOf(address), client)
+        RegistryRepositoryProvider.register(hubOf(address), client, pageUrl(address.url))
         return client
+    }
+
+    /** {@link #registerConfiguredHubs(RegistryConfig)} with the launch config; a broken config only skips it */
+    static void registerConfiguredHubs(CmdBase cmd) {
+        try {
+            registerConfiguredHubs(registryConfig(cmd))
+        }
+        catch( Exception e ) {
+            log.debug "Unable to register the configured registries -- ${e.message}"
+        }
+    }
+
+    /** Register every configured registry as a hub, for commands that reach cached pipelines without an address */
+    static void registerConfiguredHubs(RegistryConfig config) {
+        for( String url : config.allUrls ) {
+            final host = hubOf(url)
+            // a hub registered by an address keeps its client
+            if( host.toLowerCase() in RegistryRepositoryProvider.hosts() )
+                continue
+            // the API key belongs to the primary registry, as for an address
+            final apiKey = url == config.url ? config.apiKey : null
+            RegistryRepositoryProvider.register(host, RegistryClientFactory.forUrls([url], apiKey), pageUrl(url))
+        }
     }
 
     /** Pipeline name of a command argument; registers its registry so a sync uses the right client */
     static String projectName(CmdBase cmd, String arg) {
         final address = registryAddress(arg, null) { registryConfig(cmd) }
-        if( !address )
+        if( !address ) {
+            // a plain name may be a cached registry pipeline: use the configured registry for it
+            registerConfiguredHubs(cmd)
             return arg
+        }
         registerHub(address)
         return address.name
     }
@@ -151,7 +177,11 @@ class RegistrySupport {
     }
 
     private static String hubOf(RegistryAddress address) {
-        return URI.create(address.url).authority
+        return hubOf(address.url)
+    }
+
+    private static String hubOf(String url) {
+        return URI.create(url).authority
     }
 
     /** Base URL of the registry web pages: the API URL without {@code /api} */

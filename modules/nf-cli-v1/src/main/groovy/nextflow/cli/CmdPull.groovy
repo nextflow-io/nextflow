@@ -81,6 +81,10 @@ class CmdPull extends CmdBase implements HubAware {
         // init plugin system
         Plugins.init()
 
+        // so cached registry pipelines sync with the configured URL and API key
+        if( all )
+            RegistrySupport.registerConfiguredHubs(this)
+
         for( String proj : list ) {
             if( all ) {
                 try (def mgr = new AssetManager(proj)) {

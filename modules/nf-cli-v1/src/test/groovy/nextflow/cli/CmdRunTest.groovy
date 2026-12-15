@@ -573,7 +573,7 @@ class CmdRunTest extends Specification {
         releases << new PipelineRelease().version('2.0.0').gitRevision('v2.0.0').commitId(git.commit().setSign(false).setMessage('2.0.0').call().name())
         git.close()
         RegistryRepositoryProvider.forget()
-        RegistryRepositoryProvider.register('registry.nextflow.io', client)
+        RegistryRepositoryProvider.register('registry.nextflow.io', client, 'https://registry.nextflow.io')
         def pull = new CmdPull(all: true)
         pull.launcher = Mock(Launcher) { getOptions() >> null }
         pull.run()
