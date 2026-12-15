@@ -102,7 +102,7 @@ class RepositoryFactory implements ExtensionPoint {
     static RepositoryProvider newRepositoryProvider(ProviderConfig config, String project) {
         // check if it's needed to load new plugins
         if( (config.name=='codecommit' || config.platform=='codecommit') && !codeCommitLoaded ) {
-            Plugins.startIfMissing('nf-codecommit')
+            Plugins.startIfMissing('nextflow-io/nf-codecommit')
             codeCommitLoaded=true
             factories0=null
         }
@@ -120,7 +120,7 @@ class RepositoryFactory implements ExtensionPoint {
     static ProviderConfig newProviderConfig(String name, Map<String,Object> attrs) {
         // check if it's needed to load new plugins
         if( (name=='codecommit' || attrs.platform=='codecommit') && !codeCommitLoaded ) {
-            Plugins.startIfMissing('nf-codecommit')
+            Plugins.startIfMissing('nextflow-io/nf-codecommit')
             codeCommitLoaded=true
             factories0=null
         }
@@ -134,7 +134,7 @@ class RepositoryFactory implements ExtensionPoint {
 
     static ProviderConfig getProviderConfig(List<ProviderConfig> providers, GitUrl url) {
         if( url.domain.startsWith('git-codecommit.') && url.domain.endsWith('.amazonaws.com') && !codeCommitLoaded ) {
-            Plugins.startIfMissing('nf-codecommit')
+            Plugins.startIfMissing('nextflow-io/nf-codecommit')
             codeCommitLoaded=true
             factories0=null
         }

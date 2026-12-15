@@ -110,12 +110,12 @@ class PluginsFacadeTest extends Specification {
     def 'should return plugin requirements' () {
         given:
         def defaults = new DefaultPlugins(plugins: [
-                'nf-amazon': new PluginRef('nf-amazon', '0.1.0'),
-                'nf-cloudcache': new PluginRef('nf-cloudcache', '0.1.0'),
-                'nf-google': new PluginRef('nf-google', '0.1.0'),
-                'nf-seqera': new PluginRef('nf-seqera', '0.1.0'),
-                'nf-tower': new PluginRef('nf-tower', '0.1.0'),
-                'nf-wave': new PluginRef('nf-wave', '0.1.0')
+                'nextflow-io/nf-amazon': new PluginRef('nextflow-io/nf-amazon', '0.1.0'),
+                'nextflow-io/nf-cloudcache': new PluginRef('nextflow-io/nf-cloudcache', '0.1.0'),
+                'nextflow-io/nf-google': new PluginRef('nextflow-io/nf-google', '0.1.0'),
+                'nextflow-io/nf-seqera': new PluginRef('nextflow-io/nf-seqera', '0.1.0'),
+                'nextflow-io/nf-tower': new PluginRef('nextflow-io/nf-tower', '0.1.0'),
+                'nextflow-io/nf-wave': new PluginRef('nextflow-io/nf-wave', '0.1.0')
         ])
         and:
         def handler = new PluginsFacade(defaultPlugins: defaults, env: [:])
@@ -141,26 +141,26 @@ class PluginsFacadeTest extends Specification {
         handler = new PluginsFacade(defaultPlugins: defaults, env: [NXF_PLUGINS_DEFAULT:'true'])
         result = handler.pluginsRequirement([tower:[enabled:true]])
         then:
-        result == [ new PluginRef('nf-tower', '0.1.0') ]
+        result == [ new PluginRef('nextflow-io/nf-tower', '0.1.0') ]
 
         when:
         handler = new PluginsFacade(defaultPlugins: defaults, env: [TOWER_ACCESS_TOKEN:'xyz'])
         result = handler.pluginsRequirement([:])
         then:
-        result == [ new PluginRef('nf-tower', '0.1.0') ]
+        result == [ new PluginRef('nextflow-io/nf-tower', '0.1.0') ]
 
         // fusion requires both nf-tower and nf-wave
         when:
         handler = new PluginsFacade(defaultPlugins: defaults, env: [NXF_PLUGINS_DEFAULT:'true'])
         result = handler.pluginsRequirement([fusion:[enabled:true]])
         then:
-        result == [ new PluginRef('nf-tower', '0.1.0'), new PluginRef('nf-wave', '0.1.0')  ]
+        result == [ new PluginRef('nextflow-io/nf-tower', '0.1.0'), new PluginRef('nextflow-io/nf-wave', '0.1.0')  ]
 
         when:
         handler = new PluginsFacade(defaultPlugins: defaults, env: [:])
         result = handler.pluginsRequirement([wave:[enabled:true]])
         then:
-        result == [ new PluginRef('nf-wave', '0.1.0') ]
+        result == [ new PluginRef('nextflow-io/nf-wave', '0.1.0') ]
 
         when:
         handler = new PluginsFacade(defaultPlugins: defaults, env: [:])
@@ -178,7 +178,7 @@ class PluginsFacadeTest extends Specification {
         handler = new PluginsFacade(defaultPlugins: defaults, env: [:])
         result = handler.pluginsRequirement([plugins: [ 'nf-amazon']])
         then:
-        result == [ new PluginRef('nf-amazon', '0.1.0') ] // <-- config is taken from the default config
+        result == [ new PluginRef('nextflow-io/nf-amazon', '0.1.0') ] // <-- config is taken from the default config
 
         when:
         handler = new PluginsFacade(defaultPlugins: defaults, env: [NXF_PLUGINS_DEFAULT:'nf-google@2.0.0'])
@@ -196,25 +196,25 @@ class PluginsFacadeTest extends Specification {
         handler = new PluginsFacade(defaultPlugins: defaults, env: [:])
         result = handler.pluginsRequirement([cloudcache:[enabled:true]])
         then:
-        result == [ new PluginRef('nf-cloudcache', '0.1.0') ]
+        result == [ new PluginRef('nextflow-io/nf-cloudcache', '0.1.0') ]
 
         // seqera executor requires nf-seqera plugin
         when:
         handler = new PluginsFacade(defaultPlugins: defaults, env: [:])
         result = handler.pluginsRequirement([process:[executor:'seqera']])
         then:
-        result == [ new PluginRef('nf-seqera', '0.1.0') ]
+        result == [ new PluginRef('nextflow-io/nf-seqera', '0.1.0') ]
 
     }
 
     def 'should infer the executor plugin from the agent scope as well as the process scope' () {
         given:
         def defaults = new DefaultPlugins(plugins: [
-                'nf-amazon': new PluginRef('nf-amazon', '0.1.0'),
-                'nf-azure': new PluginRef('nf-azure', '0.1.0'),
-                'nf-google': new PluginRef('nf-google', '0.1.0'),
-                'nf-k8s': new PluginRef('nf-k8s', '0.1.0'),
-                'nf-seqera': new PluginRef('nf-seqera', '0.1.0')
+                'nextflow-io/nf-amazon': new PluginRef('nextflow-io/nf-amazon', '0.1.0'),
+                'nextflow-io/nf-azure': new PluginRef('nextflow-io/nf-azure', '0.1.0'),
+                'nextflow-io/nf-google': new PluginRef('nextflow-io/nf-google', '0.1.0'),
+                'nextflow-io/nf-k8s': new PluginRef('nextflow-io/nf-k8s', '0.1.0'),
+                'nextflow-io/nf-seqera': new PluginRef('nextflow-io/nf-seqera', '0.1.0')
         ])
         // an explicit empty env: the real one leaks otherwise (NXF_ENABLE_AWS_SES alone would add
         // nf-amazon to every row), which is why the neighbouring specs push an empty SysEnv
@@ -226,15 +226,15 @@ class PluginsFacadeTest extends Specification {
         where:
         config                                                          || expected
         // the gap: an agent offloaded to k8s while every process stays local
-        [agent:[executor:'k8s']]                                        || ['nf-k8s']
-        [process:[executor:'k8s']]                                      || ['nf-k8s']
-        [agent:[executor:'awsbatch']]                                   || ['nf-amazon']
-        [agent:[executor:'google-batch']]                               || ['nf-google']
-        [agent:[executor:'azurebatch']]                                 || ['nf-azure']
+        [agent:[executor:'k8s']]                                        || ['nextflow-io/nf-k8s']
+        [process:[executor:'k8s']]                                      || ['nextflow-io/nf-k8s']
+        [agent:[executor:'awsbatch']]                                   || ['nextflow-io/nf-amazon']
+        [agent:[executor:'google-batch']]                               || ['nextflow-io/nf-google']
+        [agent:[executor:'azurebatch']]                                 || ['nextflow-io/nf-azure']
         // independent placement: each scope contributes its own
-        [process:[executor:'k8s'], agent:[executor:'awsbatch']]         || ['nf-amazon', 'nf-k8s']
+        [process:[executor:'k8s'], agent:[executor:'awsbatch']]         || ['nextflow-io/nf-amazon', 'nextflow-io/nf-k8s']
         // the same executor on both scopes is not requested twice
-        [process:[executor:'k8s'], agent:[executor:'k8s']]              || ['nf-k8s']
+        [process:[executor:'k8s'], agent:[executor:'k8s']]              || ['nextflow-io/nf-k8s']
         // the agent default needs no plugin
         [agent:[executor:'local'], process:[executor:'local']]          || []
     }
@@ -242,8 +242,8 @@ class PluginsFacadeTest extends Specification {
     def 'should infer the seqera executor plugin from the agent scope' () {
         given: 'nf-agent is reachable because any `agent` scope also pulls the default runner'
         def defaults = new DefaultPlugins(plugins: [
-                'nf-agent': new PluginRef('nf-agent', '0.1.0'),
-                'nf-seqera': new PluginRef('nf-seqera', '0.1.0')
+                'nextflow-io/nf-agent': new PluginRef('nextflow-io/nf-agent', '0.1.0'),
+                'nextflow-io/nf-seqera': new PluginRef('nextflow-io/nf-seqera', '0.1.0')
         ])
         def handler = new PluginsFacade(defaultPlugins: defaults, env: [:])
 
@@ -251,14 +251,14 @@ class PluginsFacadeTest extends Specification {
         def result = handler.pluginsRequirement([agent:[executor:'seqera']])
 
         then:
-        result.collect { it.id }.toSorted() == ['nf-agent', 'nf-seqera']
+        result.collect { it.id }.toSorted() == ['nextflow-io/nf-agent', 'nextflow-io/nf-seqera']
     }
 
     def 'should load the agent runner plugin named by the agent scope' () {
         given:
         def defaults = new DefaultPlugins(plugins: [
-                'nf-agent': new PluginRef('nf-agent', '0.1.0'),
-                'nf-agent-pi': new PluginRef('nf-agent-pi', '0.1.0')
+                'nextflow-io/nf-agent': new PluginRef('nextflow-io/nf-agent', '0.1.0'),
+                'nextflow-io/nf-agent-pi': new PluginRef('nextflow-io/nf-agent-pi', '0.1.0')
         ])
         def handler = new PluginsFacade(defaultPlugins: defaults, env: [:])
 
@@ -271,18 +271,33 @@ class PluginsFacadeTest extends Specification {
         [:]                                             || []
         [process:[executor:'local']]                    || []
         // an agent scope with no runner takes the in-JVM default
-        [agent:[container:'img']]                       || [new PluginRef('nf-agent', '0.1.0')]
-        [agent:[runner:'langchain4j']]                  || [new PluginRef('nf-agent', '0.1.0')]
-        [agent:[runner:'pi']]                           || [new PluginRef('nf-agent-pi', '0.1.0')]
+        [agent:[container:'img']]                       || [new PluginRef('nextflow-io/nf-agent', '0.1.0')]
+        [agent:[runner:'langchain4j']]                  || [new PluginRef('nextflow-io/nf-agent', '0.1.0')]
+        [agent:[runner:'pi']]                           || [new PluginRef('nextflow-io/nf-agent-pi', '0.1.0')]
         // an unknown name may come from a third-party plugin the user declares themselves
         [agent:[runner:'acme']]                         || []
+    }
+
+    def 'should not add a core plugin the user declared by its plain name' () {
+        given:
+        def defaults = new DefaultPlugins(plugins: [
+                'nextflow-io/nf-tower': new PluginRef('nextflow-io/nf-tower', '0.1.0'),
+                'nextflow-io/nf-wave': new PluginRef('nextflow-io/nf-wave', '0.1.0')
+        ])
+        def handler = new PluginsFacade(defaultPlugins: defaults, env: [:])
+
+        when:
+        def result = handler.pluginsRequirement([plugins:['nf-tower@1.0.0', 'nf-wave@2.0.0'], tower:[enabled:true], wave:[enabled:true]])
+
+        then:
+        result == [ new PluginRef('nf-tower', '1.0.0'), new PluginRef('nf-wave', '2.0.0') ]
     }
 
     def 'should not add an agent runner plugin when one is already declared' () {
         given:
         def defaults = new DefaultPlugins(plugins: [
-                'nf-agent': new PluginRef('nf-agent', '0.1.0'),
-                'nf-agent-pi': new PluginRef('nf-agent-pi', '0.1.0')
+                'nextflow-io/nf-agent': new PluginRef('nextflow-io/nf-agent', '0.1.0'),
+                'nextflow-io/nf-agent-pi': new PluginRef('nextflow-io/nf-agent-pi', '0.1.0')
         ])
         def handler = new PluginsFacade(defaultPlugins: defaults, env: [:])
 
@@ -298,11 +313,11 @@ class PluginsFacadeTest extends Specification {
         SysEnv.push([:])
         and:
         def defaults = new DefaultPlugins(plugins: [
-                'nf-amazon': new PluginRef('nf-amazon', '0.1.0'),
-                'nf-google': new PluginRef('nf-google', '0.1.0'),
-                'nf-azure': new PluginRef('nf-azure', '0.1.0'),
-                'nf-tower': new PluginRef('nf-tower', '0.1.0'),
-                'nf-k8s': new PluginRef('nf-k8s', '0.1.0')
+                'nextflow-io/nf-amazon': new PluginRef('nextflow-io/nf-amazon', '0.1.0'),
+                'nextflow-io/nf-google': new PluginRef('nextflow-io/nf-google', '0.1.0'),
+                'nextflow-io/nf-azure': new PluginRef('nextflow-io/nf-azure', '0.1.0'),
+                'nextflow-io/nf-tower': new PluginRef('nextflow-io/nf-tower', '0.1.0'),
+                'nextflow-io/nf-k8s': new PluginRef('nextflow-io/nf-k8s', '0.1.0')
         ])
         and:
         def handler = new PluginsFacade(defaultPlugins: defaults)
@@ -310,37 +325,37 @@ class PluginsFacadeTest extends Specification {
         when:
         def plugins = handler.defaultPluginsConf([process:[executor: 'awsbatch']])
         then:
-        plugins.find { it.id == 'nf-amazon' }
-        !plugins.find { it.id == 'nf-google' }
-        !plugins.find { it.id == 'nf-azure' }
+        plugins.find { it.id == 'nextflow-io/nf-amazon' }
+        !plugins.find { it.id == 'nextflow-io/nf-google' }
+        !plugins.find { it.id == 'nextflow-io/nf-azure' }
 
         when:
         plugins = handler.defaultPluginsConf([process:[executor: 'google-lifesciences']])
         then:
-        plugins.find { it.id == 'nf-google' }
-        !plugins.find { it.id == 'nf-amazon' }
-        !plugins.find { it.id == 'nf-azure' }
+        plugins.find { it.id == 'nextflow-io/nf-google' }
+        !plugins.find { it.id == 'nextflow-io/nf-amazon' }
+        !plugins.find { it.id == 'nextflow-io/nf-azure' }
 
         when:
         plugins = handler.defaultPluginsConf([process:[executor: 'azurebatch']])
         then:
-        plugins.find { it.id == 'nf-azure' }
-        !plugins.find { it.id == 'nf-google' }
-        !plugins.find { it.id == 'nf-amazon' }
-        plugins.find { it.id == 'nf-azure' }
+        plugins.find { it.id == 'nextflow-io/nf-azure' }
+        !plugins.find { it.id == 'nextflow-io/nf-google' }
+        !plugins.find { it.id == 'nextflow-io/nf-amazon' }
+        plugins.find { it.id == 'nextflow-io/nf-azure' }
 
         when:
         plugins = handler.defaultPluginsConf([process:[executor: 'k8s']])
         then:
-        plugins.find { it.id == 'nf-k8s' }
-        !plugins.find { it.id == 'nf-amazon' }
+        plugins.find { it.id == 'nextflow-io/nf-k8s' }
+        !plugins.find { it.id == 'nextflow-io/nf-amazon' }
 
         when:
         plugins = handler.defaultPluginsConf([:])
         then:
-        !plugins.find { it.id == 'nf-amazon' }
-        !plugins.find { it.id == 'nf-google' }
-        !plugins.find { it.id == 'nf-azure' }
+        !plugins.find { it.id == 'nextflow-io/nf-amazon' }
+        !plugins.find { it.id == 'nextflow-io/nf-google' }
+        !plugins.find { it.id == 'nextflow-io/nf-azure' }
 
         cleanup:
         SysEnv.pop()
@@ -351,10 +366,10 @@ class PluginsFacadeTest extends Specification {
         SysEnv.push([:])
         and:
         def defaults = new DefaultPlugins(plugins: [
-                'nf-amazon': new PluginRef('nf-amazon', '0.1.0'),
-                'nf-google': new PluginRef('nf-google', '0.1.0'),
-                'nf-azure': new PluginRef('nf-azure', '0.1.0'),
-                'nf-tower': new PluginRef('nf-tower', '0.1.0')
+                'nextflow-io/nf-amazon': new PluginRef('nextflow-io/nf-amazon', '0.1.0'),
+                'nextflow-io/nf-google': new PluginRef('nextflow-io/nf-google', '0.1.0'),
+                'nextflow-io/nf-azure': new PluginRef('nextflow-io/nf-azure', '0.1.0'),
+                'nextflow-io/nf-tower': new PluginRef('nextflow-io/nf-tower', '0.1.0')
         ])
         and:
         def handler = new PluginsFacade(defaultPlugins: defaults)
@@ -362,30 +377,30 @@ class PluginsFacadeTest extends Specification {
         when:
         def plugins = handler.defaultPluginsConf([workDir: 's3://foo'])
         then:
-        plugins.find { it.id == 'nf-amazon' }
-        !plugins.find { it.id == 'nf-google' }
-        !plugins.find { it.id == 'nf-azure' }
+        plugins.find { it.id == 'nextflow-io/nf-amazon' }
+        !plugins.find { it.id == 'nextflow-io/nf-google' }
+        !plugins.find { it.id == 'nextflow-io/nf-azure' }
 
         when:
         plugins = handler.defaultPluginsConf([workDir: 'gs://foo'])
         then:
-        plugins.find { it.id == 'nf-google' }
-        !plugins.find { it.id == 'nf-amazon' }
-        !plugins.find { it.id == 'nf-azure' }
+        plugins.find { it.id == 'nextflow-io/nf-google' }
+        !plugins.find { it.id == 'nextflow-io/nf-amazon' }
+        !plugins.find { it.id == 'nextflow-io/nf-azure' }
 
         when:
         plugins = handler.defaultPluginsConf([workDir: 'az://foo'])
         then:
-        !plugins.find { it.id == 'nf-google' }
-        !plugins.find { it.id == 'nf-amazon' }
-        plugins.find { it.id == 'nf-azure' }
+        !plugins.find { it.id == 'nextflow-io/nf-google' }
+        !plugins.find { it.id == 'nextflow-io/nf-amazon' }
+        plugins.find { it.id == 'nextflow-io/nf-azure' }
 
         when:
         plugins = handler.defaultPluginsConf([:])
         then:
-        !plugins.find { it.id == 'nf-amazon' }
-        !plugins.find { it.id == 'nf-google' }
-        !plugins.find { it.id == 'nf-azure' }
+        !plugins.find { it.id == 'nextflow-io/nf-amazon' }
+        !plugins.find { it.id == 'nextflow-io/nf-google' }
+        !plugins.find { it.id == 'nextflow-io/nf-azure' }
 
         cleanup:
         SysEnv.pop()
@@ -396,10 +411,10 @@ class PluginsFacadeTest extends Specification {
         SysEnv.push([:])
         and:
         def defaults = new DefaultPlugins(plugins: [
-                'nf-amazon': new PluginRef('nf-amazon', '0.1.0'),
-                'nf-google': new PluginRef('nf-google', '0.1.0'),
-                'nf-azure': new PluginRef('nf-azure', '0.1.0'),
-                'nf-tower': new PluginRef('nf-tower', '0.1.0')
+                'nextflow-io/nf-amazon': new PluginRef('nextflow-io/nf-amazon', '0.1.0'),
+                'nextflow-io/nf-google': new PluginRef('nextflow-io/nf-google', '0.1.0'),
+                'nextflow-io/nf-azure': new PluginRef('nextflow-io/nf-azure', '0.1.0'),
+                'nextflow-io/nf-tower': new PluginRef('nextflow-io/nf-tower', '0.1.0')
         ])
         and:
         def handler = new PluginsFacade(defaultPlugins: defaults)
@@ -407,30 +422,30 @@ class PluginsFacadeTest extends Specification {
         when:
         def plugins = handler.defaultPluginsConf([bucketDir: 's3://foo'])
         then:
-        plugins.find { it.id == 'nf-amazon' }
-        !plugins.find { it.id == 'nf-google' }
-        !plugins.find { it.id == 'nf-azure' }
+        plugins.find { it.id == 'nextflow-io/nf-amazon' }
+        !plugins.find { it.id == 'nextflow-io/nf-google' }
+        !plugins.find { it.id == 'nextflow-io/nf-azure' }
 
         when:
         plugins = handler.defaultPluginsConf([bucketDir: 'gs://foo'])
         then:
-        plugins.find { it.id == 'nf-google' }
-        !plugins.find { it.id == 'nf-amazon' }
-        !plugins.find { it.id == 'nf-azure' }
+        plugins.find { it.id == 'nextflow-io/nf-google' }
+        !plugins.find { it.id == 'nextflow-io/nf-amazon' }
+        !plugins.find { it.id == 'nextflow-io/nf-azure' }
 
         when:
         plugins = handler.defaultPluginsConf([bucketDir: 'az://foo'])
         then:
-        !plugins.find { it.id == 'nf-google' }
-        !plugins.find { it.id == 'nf-amazon' }
-        plugins.find { it.id == 'nf-azure' }
+        !plugins.find { it.id == 'nextflow-io/nf-google' }
+        !plugins.find { it.id == 'nextflow-io/nf-amazon' }
+        plugins.find { it.id == 'nextflow-io/nf-azure' }
 
         when:
         plugins = handler.defaultPluginsConf([:])
         then:
-        !plugins.find { it.id == 'nf-amazon' }
-        !plugins.find { it.id == 'nf-google' }
-        !plugins.find { it.id == 'nf-azure' }
+        !plugins.find { it.id == 'nextflow-io/nf-amazon' }
+        !plugins.find { it.id == 'nextflow-io/nf-google' }
+        !plugins.find { it.id == 'nextflow-io/nf-azure' }
 
         cleanup:
         SysEnv.pop()

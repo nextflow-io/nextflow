@@ -65,6 +65,11 @@ class DefaultPluginsTest extends Specification {
         and: 'only the core namespace'
         !defaults.hasPlugin('other/nf-amazon')
         PluginRef.parse('other/nf-amazon', defaults) == new PluginRef('other/nf-amazon')
+        and: 'the ID listed in plugins-info'
+        defaults.canonical('nf-google') == 'nextflow-io/nf-google'
+        defaults.canonical('nextflow-io/nf-amazon') == 'nextflow-io/nf-amazon'
+        defaults.canonical('nf-foo') == 'nf-foo'
+        defaults.canonical(null) == null
     }
 
     def 'should get sorted string' () {
