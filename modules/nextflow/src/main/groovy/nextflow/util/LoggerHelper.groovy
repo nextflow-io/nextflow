@@ -20,7 +20,6 @@ import java.nio.file.DirectoryNotEmptyException
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.NoSuchFileException
 import java.nio.file.Path
-import java.util.regex.Pattern
 
 import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.spi.ILoggingEvent
@@ -44,7 +43,6 @@ import nextflow.script.FunctionDef
 import nextflow.script.ScriptMeta
 import nextflow.script.WorkflowBinding
 import nextflow.script.WorkflowDef
-import org.apache.commons.lang3.exception.ExceptionUtils
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import org.slf4j.Marker
@@ -240,7 +238,7 @@ class LoggerHelper {
     @PackageScope
     static String[] getErrorLines(Throwable e) {
         try {
-            return ExceptionUtils.getStackTrace(e).split('\n')
+            return ScriptFrames.stackTraceLines(e)
         }
         catch( Throwable t ) {
             log.warn "Something went wrong while formatting the error stack trace | ${t.message ?: t}", e
@@ -248,11 +246,9 @@ class LoggerHelper {
         }
     }
 
-    static private Pattern ERR_LINE_REGEX = ~/\((Main|_nf_script_[0-9a-f]{16}):(\d*)\)$/
-
     @PackageScope
     static List<String> getErrorLine( String str, Map<String,Path> allNames ) {
-        def m = ERR_LINE_REGEX.matcher(str)
+        def m = ScriptFrames.PATTERN.matcher(str)
         if( m.find() ) {
             def name = m.group(1)
             def line = m.group(2)

@@ -50,6 +50,7 @@ import nextflow.util.Escape;
 import nextflow.util.LoggerHelper;
 import nextflow.util.LoggerOptions;
 import nextflow.util.ProxyConfig;
+import nextflow.util.ScriptFrames;
 import nextflow.util.SysHelper;
 import org.eclipse.jgit.api.errors.GitAPIException;
 import org.slf4j.Logger;
@@ -555,7 +556,7 @@ public class Launcher {
         }
         catch ( AbortOperationException e ) {
             final String msg = isEmpty(e.getMessage()) ? "Unknown abort reason" : e.getMessage();
-            System.err.println(LoggerHelper.formatErrMessage(msg, e));
+            System.err.println(formatErrMessage(msg, e));
             System.exit(1);
         }
         catch( Throwable e ) {
@@ -654,7 +655,7 @@ public class Launcher {
         if( e instanceof AbortOperationException ) {
             final String message = e.getMessage();
             if( !isEmpty(message) )
-                System.err.println(LoggerHelper.formatErrMessage(message,e));
+                System.err.println(formatErrMessage(message, e));
             log.debug("Operation aborted", e.getCause() != null ? e.getCause() : e);
             return 1;
         }
@@ -771,6 +772,13 @@ public class Launcher {
             + "      created " + BuildInfo.getTimestampUTC() + " " + BuildInfo.getTimestampDelta() + "\n"
             + "      cite doi:10.1038/nbt.3820\n"
             + "      http://nextflow.io\n";
+    }
+
+    /**
+     * Append the script location to the error message, when the error was raised by a script.
+     */
+    private static String formatErrMessage(String message, Throwable e) {
+        return ScriptFrames.isScriptError(e) ? LoggerHelper.formatErrMessage(message, e) : message;
     }
 
     private static boolean isEmpty(String str) {
