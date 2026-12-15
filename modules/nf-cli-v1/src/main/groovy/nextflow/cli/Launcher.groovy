@@ -537,7 +537,7 @@ class Launcher {
          */
         try {
             parseMainArgs(args)
-            LoggerHelper.configureLogger(loggerOptions(), daemonMode)
+            CliLogger.configure(loggerOptions(), daemonMode)
         }
         catch( ParameterException e ) {
             // print command line parsing errors
@@ -725,7 +725,7 @@ class Launcher {
         // preserve Groovy 4 file/path truthiness (non-null is truthy even if the file doesn't exist)
         // must be set before any Groovy file truthiness check -- see GROOVY-11996
         System.setProperty('groovy.truth.file.exists.enabled', 'false')
-        LoggerHelper.bootstrapLogger()
+        CliLogger.bootstrap()
         final status = new Launcher() .command(args) .run()
         if( status )
             System.exit(status)
