@@ -34,7 +34,7 @@ import groovy.transform.TupleConstructor
 @CompileStatic
 class AdditionalRegionOpts {
 
-    static final String SETTING = 'seqera.executor.additionalRegions'
+    static final String SETTING = 'seqera.executor.backend.additionalRegions'
 
     private static final Set<String> REGION_KEYS = Set.of('region', 'network')
 

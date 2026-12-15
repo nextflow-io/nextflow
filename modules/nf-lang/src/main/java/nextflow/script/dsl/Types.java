@@ -316,20 +316,23 @@ public class Types {
     }
 
     private static String recordName(ClassNode type) {
-        if( type.getFields().isEmpty() )
-            return "Record";
-
         var builder = new StringBuilder();
 
-        builder.append("Record {\n");
-        for( var fn : type.getFields() ) {
-            builder.append("    ");
-            builder.append(fn.getName());
-            builder.append(": ");
-            builder.append(typeName(fn.getType()));
-            builder.append('\n');
+        builder.append("Record");
+        if( !type.getFields().isEmpty() ) {
+            builder.append(" {\n");
+            for( var fn : type.getFields() ) {
+                builder.append("    ");
+                builder.append(fn.getName());
+                builder.append(": ");
+                builder.append(typeName(fn.getType()));
+                builder.append('\n');
+            }
+            builder.append("}");
         }
-        builder.append("}");
+
+        if( type.getNodeMetaData(ASTNodeMarker.NULLABLE) != null )
+            builder.append('?');
 
         return builder.toString();
     }

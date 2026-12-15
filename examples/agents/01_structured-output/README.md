@@ -17,7 +17,7 @@ schema — no parsing heuristics, no post-processing. The returned JSON is
 validated and bound to a record instance, which is emitted on the output
 channel exactly like any other typed value.
 
-Concretely, this example sends a scientific question to `gpt-5-mini` and gets
+Concretely, this example sends a scientific question to `gpt-6-luna` and gets
 back an `Analysis` record with four fields: a plain-text summary, a numeric
 confidence score, a boolean actionability flag, and a list of key points. Those
 fields are immediately readable in the workflow without any string parsing.
@@ -42,7 +42,7 @@ every agent task runs in. It is safe to run locally as a first test of the
    full set of scalar and collection types the v1 JSON-schema derivation supports.
 
 3. **The `analyst` agent** is declared with:
-   - `model 'openai/gpt-5-mini'` — the LLM to call.
+   - `model 'openai/gpt-6-luna'` — the LLM to call.
    - `instruction` — a one-line system prompt that fixes the model's persona.
    - `input: query: Query` / `output: result: Analysis` — typed I/O. Because
      the output is a `record`, structured output is enabled automatically.
@@ -66,7 +66,7 @@ every agent task runs in. It is safe to run locally as a first test of the
 | JSON-schema contract | Nextflow derives the schema from `Analysis`'s fields; OpenAI enforces it |
 | Optional input field | `context: String?` on `Query` |
 | Typed DSL | `nextflow.enable.types = true` required for `record` syntax |
-| `model` directive | `'openai/gpt-5-mini'` — provider/model string |
+| `model` directive | `'openai/gpt-6-luna'` — provider/model string |
 | `instruction` directive | System-prompt persona, set once per agent |
 | `prompt:` block | Per-input message; input fields are interpolated with `${}` |
 | No tools | Plain single-turn call; no `goal`, no `tools`, no `maxIterations` |

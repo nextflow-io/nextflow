@@ -122,6 +122,8 @@ Defines the DSL version that should be used in not specified otherwise in the sc
 
 Nextflow automatically checks for a newer version of itself unless this option is enabled (default: `false`).
 
+The check runs for `nextflow run` and `nextflow module run`. The request sends the current Nextflow version and the name of the CI service (e.g. `github`, `gitlab`) when one is detected from its standard environment variables. The values of those variables, the pipeline name and its parameters are never sent.
+
 ##### `NXF_DISABLE_JOBS_CANCELLATION`
 
 Disables the cancellation of child jobs on workflow execution termination.
@@ -149,6 +151,8 @@ Enable to use of AWS SES native API for sending emails in place of legacy SMTP s
 <AddedInVersion version="23.10" />
 
 When enabled the job script will execute Linux `sync` command on job completion. This may be useful to synchronize the job state over shared file systems (default: `false`)
+
+`sync` flushes only the file systems that contain the task work directory and `storeDir` (if set), with a global `sync` as the fallback. As with a global `sync`, it may have little effect on FUSE-backed work directories, such as s3fs or gcsfuse.
 
 ##### `NXF_ENABLE_SECRETS`
 
@@ -292,11 +296,9 @@ The path where the plugin archives are loaded and stored (default: `$NXF_HOME/pl
 
 Specifies the URL of the plugin registry used to download and resolve plugins. This allows using custom or private plugin registries instead of the default public registry.
 
-##### `NXF_PLUGINS_TEST_REPOSITORY`
-
-<AddedInVersion version="23.04" />
-
-Defines a custom plugin registry or plugin release URL for testing plugins outside of the main registry.
+<ChangedInVersion version="27.04">
+JSON plugin indexes, such as the [legacy plugin index](https://github.com/nextflow-io/plugins), are no longer supported.
+</ChangedInVersion>
 
 ##### `NXF_PUBLISH_FAIL_ON_ERROR`
 

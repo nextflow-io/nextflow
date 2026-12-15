@@ -60,7 +60,7 @@ class AgentToolStructuredEndToEndTest extends Specification {
         def descriptor = new ToolDescriptor(
             'uppercase', 'Uppercase the given text', UPPERCASE_INPUT_SCHEMA, [:])
         def req = new AgentRunnerRequest(
-            model: 'openai/gpt-5-mini',
+            model: 'openai/gpt-6-luna',
             instruction: 'To uppercase text you MUST call the uppercase tool, then reply with the tool\'s result.',
             prompt: 'uppercase the word hello',
             maxIterations: 5, tools: [], outputSchema: RESULT_OUTPUT_SCHEMA, inputJson: null,
