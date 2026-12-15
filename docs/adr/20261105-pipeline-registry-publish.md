@@ -71,7 +71,7 @@ Whether a CLI release records Git provenance (repository URL, revision, commit):
 ### Upload: two steps
 
 - Good, because memory use stays flat. The server checks the size when the draft is created, and the checksum while it receives the bundle.
-- Bad, because publishing takes two calls, and a failed upload leaves a draft that expires after 1 hour.
+- Bad, because publishing takes two calls, and an unfinished upload blocks its version for up to 5 minutes.
 
 ### Provenance: from the checkout
 
@@ -95,21 +95,25 @@ Whether a CLI release records Git provenance (repository URL, revision, commit):
 - **Metadata comes from the manifest** in the pipeline's own `nextflow.config`. No other config file is read for it, so the registry metadata matches the manifest in the bundle:
   - **name**: `manifest.name`, in the `scope/name` form.
   - **version**: `manifest.version`, a semantic version as the registry requires.
-  - **description, homePage**: from the manifest.
+  - **description**: `manifest.description`, required, as `meta.yml` requires one for a module.
+  - **homePage, license**: from the manifest.
+  - **authors, maintainers**: from `manifest.contributors` by `contribution` type, as GitHub handles (`@user`) when `github` is set and names otherwise. Without an author contributor, `manifest.author` (comma-separated) gives the authors.
+  - **keywords**: not sent yet. The manifest has no keywords option; a follow-up adds `manifest.keywords` and sends it. The registry API already accepts them.
   - There is no `-name` or `-version` option: the manifest is the only source.
 - **Main script**: `main.nf`. An include always uses it, and the registry rejects a bundle whose `main.nf` has no entry workflow.
 - **Validation**, before anything is uploaded:
-  - the name and version are valid;
+  - the name and version are valid, and there is a description;
   - `main.nf` is in the bundle, parses, and has an entry workflow (an unnamed `workflow { }`);
+  - `README.md` is in the bundle, as for modules;
   - the bundle is at most 50 MB.
 
-  A draft blocks its version for 1 hour, so publish checks what the server would reject after the draft is created.
+  Publish runs these checks before the upload, so a bundle the registry would refuse is never uploaded. A failed check on the server also deletes the draft.
 - **Bundle contents**: everything under the pipeline folder, except:
   - `.git/`, `.module-info`, and folders that hold their own `.module-info` (installed registry modules, which an include installs again);
   - files ignored by Git. In a Git checkout this follows Git's rules: nested `.gitignore` files, `.git/info/exclude`, and tracked files are never ignored. Untracked files that are not ignored are included. Outside Git, only the root `.gitignore` applies;
   - symlinks. In a Git checkout, symlinks and nested repositories are skipped with a warning.
 - **Bundle format**: `.tar.gz` with POSIX long names, exec bits kept, a fixed timestamp and no owner names, so the same files always give the same `sha256:` checksum.
-- **Upload failures**: after a server or network error, the upload is retried once with the same draft. If it fails again, or the server rejects the bundle, the version can be published again after the draft expires (1 hour).
+- **Upload failures**: after a server or network error, the upload is retried once with the same draft. If the server rejects the bundle, it deletes the draft and the version can be published again at once. After a second failure of another kind, the unfinished draft blocks the version for up to 5 minutes.
 
 ### Git provenance
 
@@ -141,7 +145,8 @@ The client relies on:
 ## Open questions
 
 - **Run cache for bundle releases**: which of the options in [Run and pull from bundle](#run-and-pull-from-bundle).
-- **Warnings**: whether publish warns about a missing `README.md` or `nextflow_schema.json`, or a pipeline without static types, which can't be included.
+- **Warnings**: whether publish warns about a missing `nextflow_schema.json`, or a pipeline without static types, which can't be included.
+- **`manifest.keywords`**: add it to `Manifest` and the config reference, and send it on publish.
 
 ## Links
 

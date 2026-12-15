@@ -86,8 +86,8 @@ class CmdModulePublish extends CmdBase {
     @TestOnly
     protected RegistryClient client
 
-    //Flag if publish is invoked from a scope/name. In this case we should create/update the .module-info with the correct checksum
-    private boolean useModuleReference = false
+    // The scope/name argument, null for a folder path: it must match the published name, and gets a fresh .module-info
+    private ModuleReference moduleReference
 
     @Override
     String getName() {
@@ -121,6 +121,7 @@ class CmdModulePublish extends CmdBase {
 
         // Step 2: Load spec for publish metadata
         def spec = ModuleSpecFactory.fromYaml(manifestPath)
+        requireSameName(spec.name, '`meta.yml`')
 
         // Config / registry access (needed to verify dependencies and to publish)
         def config = projectConfig(moduleDir)
@@ -175,7 +176,7 @@ class CmdModulePublish extends CmdBase {
             def registryClient = RegistryClientFactory.forConfig(registryConfig)
             def response = registryClient.publishModuleRelease(spec.name, request, registry)
 
-            if (useModuleReference) {
+            if (moduleReference) {
                 // If publish is performed using the module reference we should create/update the .module-info with the correct checksum
                 try {
                     ModuleInfo.save(moduleDir, [checksum: ModuleChecksum.compute(moduleDir), registryUrl: registry] )
@@ -206,6 +207,28 @@ class CmdModulePublish extends CmdBase {
         }
     }
 
+    /** A `scope/name` argument must be the name the folder publishes under. */
+    private void requireSameName(String published, String source) {
+        if( moduleReference && published != moduleReference.fullName )
+            throw new AbortOperationException("The name in ${source} (${published}) does not match ${moduleReference.fullName}")
+    }
+
+    /** Contributors of the type as `@handle`, or name; authors fall back to `manifest.author`. */
+    static List<String> people(Manifest manifest, Manifest.ContributionType type) {
+        final result = manifest.contributors
+            .findAll { it.contribution.contains(type) }
+            .collect { it.github ? '@' + it.github.replaceFirst(/^@/, '') : it.name }
+            .findAll()
+        return result ?: (type == Manifest.ContributionType.AUTHOR ? listOf(manifest.author) : null)
+    }
+
+    /** A list, or a comma-separated string as `manifest.author`; null when empty. */
+    static List<String> listOf(Object value) {
+        final items = value instanceof Collection ? value as Collection : value?.toString()?.tokenize(',') ?: []
+        final result = items.collect { it?.toString()?.trim() }.findAll()
+        return result ?: null
+    }
+
     private ConfigMap projectConfig(Path dir) {
         return new ConfigCmdAdapter()
             .setOptions(launcher.options)
@@ -221,7 +244,13 @@ class CmdModulePublish extends CmdBase {
             throw new AbortOperationException("Pipeline name must be set in `manifest.name` in the form `scope/name` (found: ${manifest.name ?: 'none'})")
         if( !(manifest.version ==~ SEMVER) )
             throw new AbortOperationException("Pipeline version must be set in `manifest.version` as a semantic version, e.g. `1.0.0` (found: ${manifest.version ?: 'none'})")
+        requireSameName(manifest.name, '`manifest.name`')
+        // required as for modules: search matches it, and the registry refuses a draft without it
+        if( !manifest.description?.trim() )
+            throw new AbortOperationException("Pipeline description must be set in `manifest.description`")
         final files = PipelineBundle.files(dir)
+        if( !files.contains(dir.fileSystem.getPath(ModuleStorage.MODULE_README_FILE)) )
+            throw new AbortOperationException("Pipeline `${ModuleStorage.MODULE_README_FILE}` is missing or ignored by Git")
         // the registry rejects a bundle without it, and an include always uses it
         final main = dir.resolve(Const.DEFAULT_MAIN_FILE_NAME)
         if( !files.contains(dir.fileSystem.getPath(Const.DEFAULT_MAIN_FILE_NAME)) || !hasEntryWorkflow(main) )
@@ -239,6 +268,9 @@ class CmdModulePublish extends CmdBase {
                 .size(size.toBytes())
                 .description(manifest.description)
                 .homePage(manifest.homePage)
+                .license(manifest.license)
+                .authors(people(manifest, Manifest.ContributionType.AUTHOR))
+                .maintainers(people(manifest, Manifest.ContributionType.MAINTAINER))
             if( dryRun ) {
                 println "Pipeline details:"
                 println "  Name: ${manifest.name}"
@@ -265,7 +297,7 @@ class CmdModulePublish extends CmdBase {
                 upload(registry, releaseId, bundle)
             }
             catch( RegistryException e ) {
-                throw new AbortOperationException("Upload of pipeline ${ref} failed: ${e.message} -- this version can be published again after the draft expires (1 hour)", e)
+                throw new AbortOperationException("Upload of pipeline ${ref} failed: ${e.message} -- publish again; an unfinished upload blocks this version for up to 5 minutes", e)
             }
             println "Published pipeline ${ref}"
         }
@@ -337,7 +369,7 @@ class CmdModulePublish extends CmdBase {
         if (!localStorage.isInstalled(ref)){
             throw new AbortOperationException("No module directory found for $module")
         }
-        useModuleReference = true
+        moduleReference = ref
         return localStorage.getModuleDir(ref)
     }
 }

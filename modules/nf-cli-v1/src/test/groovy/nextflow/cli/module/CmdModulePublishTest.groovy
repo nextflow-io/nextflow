@@ -22,6 +22,7 @@ import io.seqera.npr.api.schema.v1.ModuleRelease
 import io.seqera.npr.client.RegistryClient
 import io.seqera.npr.client.RegistryException
 import nextflow.cli.Launcher
+import nextflow.config.Manifest
 import nextflow.exception.AbortOperationException
 import nextflow.module.ModuleValidator
 import spock.lang.Specification
@@ -237,6 +238,7 @@ class CmdModulePublishTest extends Specification {
         final dir = Files.createDirectories(tempDir.resolve('pipe'))
         dir.resolve('nextflow.config').text = "manifest {\n${manifest}\n}\n"
         dir.resolve('main.nf').text = 'workflow {}'
+        dir.resolve('README.md').text = '# Hello'
         return dir
     }
 
@@ -266,7 +268,7 @@ class CmdModulePublishTest extends Specification {
 
     def 'should not retry an upload the registry rejects' () {
         given:
-        def dir = pipelineDir("name = 'acme/hello'\nversion = '1.0.0'")
+        def dir = pipelineDir("name = 'acme/hello'\nversion = '1.0.0'\ndescription = 'Hello'")
         def client = Mock(RegistryClient)
 
         when:
@@ -281,7 +283,7 @@ class CmdModulePublishTest extends Specification {
 
     def 'should validate a pipeline without uploading in dry-run mode' () {
         given:
-        def dir = pipelineDir("name = 'acme/hello'\nversion = '1.0.0'")
+        def dir = pipelineDir("name = 'acme/hello'\nversion = '1.0.0'\ndescription = 'Hello'")
         def client = Mock(RegistryClient)
         def cmd = pipelinePublishCmd(dir, client)
         cmd.dryRun = true
@@ -307,12 +309,111 @@ class CmdModulePublishTest extends Specification {
         e.message.startsWith(ERROR)
 
         where:
-        MANIFEST                                     | MAIN                    | ERROR
-        "version = '1.0.0'"                          | null                    | 'Pipeline name must be set in `manifest.name`'
-        "name = 'hello'\nversion = '1.0.0'"          | null                    | 'Pipeline name must be set in `manifest.name`'
-        "name = 'acme/hello'"                        | null                    | 'Pipeline version must be set in `manifest.version`'
-        "name = 'acme/hello'\nversion = '1.0.0-rc-1'" | null                    | 'Pipeline version must be set in `manifest.version`'
-        "name = 'acme/hello'\nversion = '1.0.0'"      | 'workflow hello {}'     | 'Pipeline `main.nf` is missing'
-        "name = 'acme/hello'\nversion = '1.0.0'"      | 'workflow {'            | 'Pipeline `main.nf` is missing'
+        MANIFEST                                                     | MAIN                | ERROR
+        "version = '1.0.0'"                                          | null                | 'Pipeline name must be set in `manifest.name`'
+        "name = 'hello'\nversion = '1.0.0'"                          | null                | 'Pipeline name must be set in `manifest.name`'
+        "name = 'acme/hello'"                                        | null                | 'Pipeline version must be set in `manifest.version`'
+        "name = 'acme/hello'\nversion = '1.0.0-rc-1'"                 | null                | 'Pipeline version must be set in `manifest.version`'
+        "name = 'acme/hello'\nversion = '1.0.0'"                      | null                | 'Pipeline description must be set in `manifest.description`'
+        "name = 'acme/hello'\nversion = '1.0.0'\ndescription = 'Hi'"  | 'workflow hello {}' | 'Pipeline `main.nf` is missing'
+        "name = 'acme/hello'\nversion = '1.0.0'\ndescription = 'Hi'"  | 'workflow {'        | 'Pipeline `main.nf` is missing'
+    }
+
+    def 'should require a README' () {
+        given:
+        def dir = pipelineDir("name = 'acme/hello'\nversion = '1.0.0'\ndescription = 'Hi'")
+        Files.delete(dir.resolve('README.md'))
+
+        when:
+        pipelinePublishCmd(dir).run()
+
+        then:
+        def e = thrown(AbortOperationException)
+        e.message.startsWith('Pipeline `README.md` is missing')
+    }
+
+    def 'should send the license, authors and maintainers from the manifest' () {
+        given:
+        def dir = pipelineDir("""
+            name = 'acme/hello'
+            version = '1.0.0'
+            description = 'Hello'
+            license = 'MIT'
+            contributors = [
+                [name: 'Ana', github: 'ana', contribution: ['author', 'maintainer']],
+                [name: 'Bo Li', contribution: ['author']],
+                [name: 'Cy', github: '@cy', contribution: ['maintainer']],
+                [name: 'Di', contribution: ['contributor']]
+            ]
+            """)
+        def client = Mock(RegistryClient)
+
+        when:
+        pipelinePublishCmd(dir, client).run()
+
+        then:
+        1 * client.createPipelineRelease('acme/hello', { CreatePipelineReleaseRequest r ->
+            r.license == 'MIT' && r.authors == ['@ana', 'Bo Li'] && r.maintainers == ['@ana', '@cy']
+                && !r.keywords
+        }) >> new CreatePipelineReleaseResponse().releaseId(7L)
+        1 * client.uploadPipelineRelease(7L, _)
+    }
+
+    def 'should read a list or a comma-separated string' () {
+        expect:
+        CmdModulePublish.listOf(['a', ' b ', '']) == ['a', 'b']
+        CmdModulePublish.listOf('a, b') == ['a', 'b']
+        CmdModulePublish.listOf(null) == null
+        CmdModulePublish.listOf([]) == null
+    }
+
+    def 'should take the authors from manifest.author when no contributor is an author' () {
+        expect:
+        CmdModulePublish.people(new Manifest(author: 'Ana, Bo Li'), Manifest.ContributionType.AUTHOR) == ['Ana', 'Bo Li']
+        CmdModulePublish.people(new Manifest(author: 'Ana'), Manifest.ContributionType.MAINTAINER) == null
+        CmdModulePublish.people(new Manifest([:]), Manifest.ContributionType.AUTHOR) == null
+    }
+
+    def 'should check that a scope/name argument is the published name' () {
+        given:
+        def dir = Files.createDirectories(tempDir.resolve('modules/acme/hello'))
+        dir.resolve('main.nf').text = KIND == 'pipeline' ? 'workflow {}' : "process HELLO {\n    script:\n    'echo hi'\n}\n"
+        dir.resolve('README.md').text = '# Hello'
+        if( KIND == 'pipeline' )
+            dir.resolve('nextflow.config').text = "manifest {\nname = '${NAME}'\nversion = '1.0.0'\ndescription = 'Hi'\n}\n"
+        else
+            dir.resolve('meta.yml').text = "name: ${NAME}\nversion: 1.0.0\ndescription: Hi\nlicense: MIT\n"
+        def cmd = pipelinePublishCmd(dir)
+        cmd.args = ['acme/hello']
+        cmd.root = tempDir
+        cmd.schema = permissiveSchema()
+        cmd.dryRun = true
+
+        when:
+        def error = null
+        try { cmd.run() } catch( AbortOperationException e ) { error = e.message }
+
+        then:
+        error == ERROR
+
+        where:
+        KIND       | NAME         | ERROR
+        'pipeline' | 'acme/other' | 'The name in `manifest.name` (acme/other) does not match acme/hello'
+        'module'   | 'acme/other' | 'The name in `meta.yml` (acme/other) does not match acme/hello'
+        'pipeline' | 'acme/hello' | null
+        'module'   | 'acme/hello' | null
+    }
+
+    def 'should publish a folder path under its own name' () {
+        given:
+        def dir = pipelineDir("name = 'acme/other'\nversion = '1.0.0'\ndescription = 'Hi'")
+        def cmd = pipelinePublishCmd(dir, Mock(RegistryClient))
+        cmd.dryRun = true
+
+        when:
+        cmd.run()
+
+        then:
+        noExceptionThrown()
     }
 }
