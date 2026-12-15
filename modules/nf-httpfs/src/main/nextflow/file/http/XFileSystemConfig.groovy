@@ -51,8 +51,9 @@ class XFileSystemConfig {
 
     static final public String READ_TIMEOUT_ENV = 'NXF_HTTPCLIENT_READ_TIMEOUT'
 
-    // declared after the defaults above, which the constructor reads
-    private static volatile XFileSystemConfig instance = new XFileSystemConfig()
+    // created on first use, so an invalid variable surfaces as an IllegalArgumentException
+    // instead of an ExceptionInInitializerError
+    private static volatile XFileSystemConfig instance
 
     private int maxAttempts = DEFAULT_MAX_ATTEMPTS
 
@@ -123,7 +124,15 @@ class XFileSystemConfig {
         return (int) Math.min(duration.toMillis(), (long) Integer.MAX_VALUE)
     }
 
-    static XFileSystemConfig config() { return instance }
+    static XFileSystemConfig config() {
+        if( instance == null ) {
+            synchronized (XFileSystemConfig) {
+                if( instance == null )
+                    instance = new XFileSystemConfig()
+            }
+        }
+        return instance
+    }
 
     /**
      * Replace the global config used by all providers, or reload it

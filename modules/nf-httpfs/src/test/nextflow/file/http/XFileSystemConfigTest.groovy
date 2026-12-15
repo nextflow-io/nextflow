@@ -90,6 +90,22 @@ class XFileSystemConfigTest extends Specification {
         e.message.contains('NXF_HTTPCLIENT_READ_TIMEOUT')
     }
 
+    def 'should report an invalid variable when the global config is first used' () {
+        given:
+        XFileSystemConfig.instance = null
+        SysEnv.push([NXF_HTTPCLIENT_READ_TIMEOUT: 'foo'])
+
+        when:
+        XFileSystemConfig.config()
+        then:
+        def e = thrown(IllegalArgumentException)
+        e.message.contains('NXF_HTTPCLIENT_READ_TIMEOUT')
+
+        cleanup:
+        SysEnv.pop()
+        XFileSystemConfig.reset()
+    }
+
     def 'should create from an explicit environment' () {
         when:
         def config = new XFileSystemConfig([NXF_HTTPFS_MAX_ATTEMPTS: '5', NXF_HTTPFS_DELAY: '0'])
