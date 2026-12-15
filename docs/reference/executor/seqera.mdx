@@ -38,6 +38,7 @@ Use the following process directives to control resource requests and other job 
 
 The following [hints][process-hints] are supported:
 
+- `fusion.snapshot`
 - `machine.disk.allocation`
 - `machine.disk.mountPath`
 - `machine.disk.size`
@@ -47,7 +48,7 @@ The following [hints][process-hints] are supported:
 - `scheduling.predictionModel`
 - `scheduling.provisioning`
 
-Each hint overrides the config option of the same name in the `seqera.executor` scope for a single process, for example `scheduling.provisioning` overrides `seqera.executor.scheduling.provisioning`. The `scheduling.predictionModel` hint selects a model (`qr/v3`), or disables resource prediction for that process with `none`, even when the run enables a model. When omitted, the process inherits the run-level prediction model. Use keys as-is, or with the `seqera/` prefix to restrict them to this executor.
+Each hint overrides the config option of the same name in the `seqera.executor` scope for a single process, for example `scheduling.provisioning` overrides `seqera.executor.scheduling.provisioning`. The `scheduling.predictionModel` hint selects a model (`qr/v3`), or disables resource prediction for that process with `none`, even when the run enables a model. When omitted, the process inherits the run-level prediction model. The `fusion.snapshot` hint turns [Fusion Snapshots](https://docs.seqera.io/fusion/guide/snapshots) on (`true`) or off (`false`) for a single process, overriding the run-level `fusion.snapshots` setting. A process with snapshots off gets no default spot retry attempts. Use keys as-is, or with the `seqera/` prefix to restrict them to this executor.
 
 The deprecated hints `machineRequirement.*` and `predictionModel` are still accepted, under the names of the [deprecated config options][config-seqera-deprecated] they replace. For example `machineRequirement.provisioning` for `scheduling.provisioning`.
 
@@ -56,6 +57,19 @@ For example, to override the provisioning mode for a single process:
 ```nextflow
 process hello {
     hints 'seqera/scheduling.provisioning': 'spotFirst'
+
+    script:
+    """
+    your_command --here
+    """
+}
+```
+
+To disable Fusion Snapshots for a single process when the run enables them:
+
+```nextflow
+process hello {
+    hints 'seqera/fusion.snapshot': false
 
     script:
     """

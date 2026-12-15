@@ -56,6 +56,12 @@ class ProcessConfig implements Map<String,Object>, Cloneable {
     protected Map<String,Object> configProperties
 
     /**
+     * Keys that still hold the built-in value from {@link #DEFAULT_CONFIG}
+     * i.e. that were not set explicitly by the process or the config
+     */
+    private Set<String> defaultKeys = new HashSet<>()
+
+    /**
      * Reference to the main script object
      */
     private BaseScript ownerScript
@@ -80,6 +86,7 @@ class ProcessConfig implements Map<String,Object>, Cloneable {
         ownerScript = script
         configProperties = new LinkedHashMap()
         configProperties.putAll( DEFAULT_CONFIG )
+        defaultKeys.addAll( DEFAULT_CONFIG.keySet() )
     }
 
     ProcessConfig( BaseScript script, String name ) {
@@ -96,6 +103,7 @@ class ProcessConfig implements Map<String,Object>, Cloneable {
     ProcessConfig clone() {
         def copy = (ProcessConfig)super.clone()
         copy.@configProperties = new LinkedHashMap<>(configProperties)
+        copy.@defaultKeys = new HashSet<>(defaultKeys)
         return copy
     }
 
@@ -158,6 +166,25 @@ class ProcessConfig implements Map<String,Object>, Cloneable {
             meta.setProperty(this, value)
         else
             put(name, value)
+    }
+
+    @Override
+    Object put( String name, Object value ) {
+        defaultKeys.remove(name)
+        return configProperties.put(name, value)
+    }
+
+    @Override
+    Object remove( Object name ) {
+        defaultKeys.remove(name)
+        return configProperties.remove(name)
+    }
+
+    /**
+     * Whether the given directive still holds its built-in default value.
+     */
+    boolean isDefault( String name ) {
+        return defaultKeys.contains(name)
     }
 
     BaseScript getOwnerScript() { ownerScript }

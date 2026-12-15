@@ -127,6 +127,9 @@ class WaveClient {
      */
     final private boolean fusionLayer
 
+    /** The Seqera executor process hint that turns Fusion snapshots on or off for one process */
+    static final private String SNAPSHOT_HINT = 'seqera/fusion.snapshot'
+
     final private URL s5cmdConfigUrl
 
     final private RateLimiter limiter
@@ -446,11 +449,26 @@ class WaveClient {
         return new Gson().fromJson(json, type)
     }
 
-    protected URL defaultFusionUrl(String platform) {
+    protected URL defaultFusionUrl(String platform, boolean snapshots=fusion.snapshotsEnabled()) {
         final isArm = platform.tokenize('/')?.contains('arm64')
         return isArm
-                ? fusionArm64(fusion.snapshotsEnabled())
-                : fusionAmd64(fusion.snapshotsEnabled())
+                ? fusionArm64(snapshots)
+                : fusionAmd64(snapshots)
+    }
+
+    /**
+     * Whether the task gets the Fusion snapshot layer: the Seqera executor
+     * {@code seqera/fusion.snapshot} process hint when set, else {@code fusion.snapshots}
+     */
+    protected boolean snapshotsEnabled(TaskRun task) {
+        // the hint is checked against the session default executor, not the task's own: like the native
+        // Fusion mode, it is meant for runs where all processes use the Seqera executor, so a run mixing
+        // a non-Seqera default executor with per-process `executor 'seqera'` is not supported
+        if( !WaveFactory.isSeqeraExecutor(session.config) )
+            return fusion.snapshotsEnabled()
+        final hints = task.config.getHints()
+        final value = hints.containsKey(SNAPSHOT_HINT) ? hints.get(SNAPSHOT_HINT) : hints.get(SNAPSHOT_HINT.substring('seqera/'.length()))
+        return value != null ? Boolean.parseBoolean(value.toString().trim()) : fusion.snapshotsEnabled()
     }
 
     protected URL fusionAmd64(boolean snapshots) {
@@ -484,13 +502,13 @@ class WaveClient {
         return replaced != original ? new URI(replaced) : uri
     }
 
-    ContainerConfig resolveContainerConfig(String platform = DEFAULT_DOCKER_PLATFORM) {
+    ContainerConfig resolveContainerConfig(String platform = DEFAULT_DOCKER_PLATFORM, boolean snapshots=fusion.snapshotsEnabled()) {
         final uris = new ArrayList<URI>(config.containerConfigUrl().collect { it.toURI() })
         final platforms = platform ? platform.tokenize(',') : List.of(DEFAULT_DOCKER_PLATFORM)
         if( fusionLayer ) {
             final customUri = fusion.containerConfigURI()
             for( String p : platforms ) {
-                final fusionUri = customUri ? replaceFusionArch(customUri, p.trim()) : defaultFusionUrl(p.trim()).toURI()
+                final fusionUri = customUri ? replaceFusionArch(customUri, p.trim()) : defaultFusionUrl(p.trim(), snapshots).toURI()
                 uris.add(fusionUri)
             }
         }
@@ -630,10 +648,10 @@ class WaveClient {
             return null
 
         //  resolve the wave assets
-        return resolveAssets0(attrs, bundle, singularity, dockerArch)
+        return resolveAssets0(attrs, bundle, singularity, dockerArch, snapshotsEnabled(task))
     }
 
-    protected WaveAssets resolveAssets0(Map<String,String> attrs, ResourcesBundle bundle, boolean singularity, String platform) {
+    protected WaveAssets resolveAssets0(Map<String,String> attrs, ResourcesBundle bundle, boolean singularity, String platform, boolean snapshots) {
 
         final scriptType = singularity ? 'singularityfile' : 'dockerfile'
         String containerScript = attrs.get(scriptType)
@@ -697,7 +715,7 @@ class WaveClient {
         // check is a valid container image
         WaveAssets.validateContainerName(containerImage)
         // read the container config and go ahead
-        final containerConfig = this.resolveContainerConfig(platform)
+        final containerConfig = this.resolveContainerConfig(platform, snapshots)
         return new WaveAssets(
                     containerImage,
                     platform,
