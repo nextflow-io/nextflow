@@ -856,6 +856,32 @@ class SeqeraExecutorTest extends Specification {
         executor.batchSubmitter?.shutdown()
     }
 
+    def 'createRun keeps the prediction model the scheduler resolved for the given run'() {
+        given:
+        SysEnv.push([(SeqeraExecutor.RUN_ID_ENV): 'run-given'])
+        def mockClient = Mock(SchedClient) {
+            getRun('run-given') >> new GetRunResponseV1b1().run(new RunV1b1().scheduling(new SchedulingV1b1().predictionModel(PredictionModelV1b1.QR_V3)))
+        }
+        def session = Mock(Session) {
+            getConfig() >> [tower: [:]]
+            getWorkflowMetadata() >> Mock(WorkflowMetadata) { getPlatform() >> null }
+        }
+        def executor = new SeqeraExecutor()
+        executor.session = session
+        executor.@seqeraConfig = new ExecutorOpts(endpoint: 'https://sched.example.com', batchFlushInterval: '100ms')
+        executor.@client = mockClient
+
+        when:
+        executor.createRun()
+
+        then: 'the launcher set the model on the run, from the compute environment'
+        0 * mockClient.createRun(_)
+        executor.getRunPredictionModel() == 'qr/v3'
+
+        cleanup:
+        executor.batchSubmitter?.shutdown()
+    }
+
     def 'terminateRun ends a run it created but not one the launcher gave it'() {
         given:
         SysEnv.push(env)

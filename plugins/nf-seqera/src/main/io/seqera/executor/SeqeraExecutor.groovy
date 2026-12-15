@@ -223,6 +223,7 @@ class SeqeraExecutor extends Executor implements ExtensionPoint {
         this.givenRun = true
         session.workflowMetadata?.platform?.setSchedRunId(runId)
         log.debug "[SEQERA] Joining run id: ${runId}; workflowId: '${workflowId}'"
+        this.runPredictionModel = fetchRunPredictionModel()
         startBatchSubmitter()
     }
 
