@@ -16,6 +16,9 @@
 
 package nextflow.cli
 
+import java.nio.file.Files
+
+import nextflow.SysEnv
 import nextflow.config.RegistryConfig
 import nextflow.exception.AbortOperationException
 import spock.lang.Specification
@@ -111,6 +114,22 @@ class RegistrySupportTest extends Specification {
         'https://gitlab.com/acme/pipelines/rnaseq' | null
         'https://GitHub.com/acme/pipelines/rnaseq' | null
         'https://bitbucket.org/acme/pipelines'     | null
+    }
+
+    def 'should use the -with-tower endpoint and skip the -profile check' () {
+        given: 'a config without the docker profile; only the pipeline config declares it'
+        SysEnv.push([:])
+        def file = Files.createTempFile('registry', '.config')
+        file.text = "registry.url = 'https://tower.acme.com/api/registry'\ntower.accessToken = 'tw'"
+        def cmd = new CmdRun(withTower: 'https://tower.acme.com/api', profile: 'docker')
+        cmd.launcher = Mock(Launcher) { getOptions() >> new CliOptions() }
+
+        expect:
+        RegistrySupport.registryConfig(cmd, [file]).getApiKey('https://tower.acme.com/api/registry') == 'tw'
+
+        cleanup:
+        SysEnv.pop()
+        Files.deleteIfExists(file)
     }
 
     def 'should match a registry by host and port' () {

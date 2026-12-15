@@ -49,7 +49,7 @@ class DefaultRemoteModuleResolver implements RemoteModuleResolver {
     Path resolve(String moduleName, Path baseDir0) {
         final baseDir = baseDir0 ?: Path.of('.').toAbsolutePath()
         final config = Global.config ?: buildConfig(baseDir)
-        final registryConfig = config.navigate('registry') as RegistryConfig
+        final registryConfig = RegistryConfig.of(config)
 
         // Create module resolver
         def resolver = new ModuleResolver(baseDir, registryConfig)

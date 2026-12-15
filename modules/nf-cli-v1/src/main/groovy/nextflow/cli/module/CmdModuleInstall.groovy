@@ -86,7 +86,7 @@ class CmdModuleInstall extends CmdBase {
             .setOptions(launcher.options)
             .setBaseDir(baseDir)
             .build()
-        final registryConfig = config.navigate('registry') as RegistryConfig ?: new RegistryConfig()
+        final registryConfig = RegistryConfig.of(config)
 
         // Create resolver and install
         def resolver = new ModuleResolver(baseDir, client ?: RegistryClientFactory.forConfig(registryConfig))

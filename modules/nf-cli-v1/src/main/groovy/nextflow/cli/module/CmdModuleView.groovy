@@ -110,7 +110,7 @@ class CmdModuleView extends CmdBase {
             .setOptions(launcher.options)
             .setBaseDir(baseDir)
             .build()
-        final registryConfig = config.navigate('registry') as RegistryConfig ?: new RegistryConfig()
+        final registryConfig = RegistryConfig.of(config)
 
 
         // Fetch full metadata from registry to get input/output parameters

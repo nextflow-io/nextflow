@@ -27,6 +27,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 import nextflow.BuildInfo
+import nextflow.SysEnv
 import nextflow.config.RegistryConfig
 import com.github.zafarkhaja.semver.Version
 import org.pf4j.Plugin
@@ -850,6 +851,24 @@ class PluginUpdaterTest extends Specification {
         repos*.@apiKey == ['my-token', null]
 
         cleanup:
+        folder?.deleteDir()
+    }
+
+    def 'should send the Platform token only to the registry served by Platform' () {
+        given:
+        SysEnv.push([TOWER_ACCESS_TOKEN: 'tw'])
+        def folder = Files.createTempDirectory('test')
+        def local = localCache(folder.resolve('plugins'), [])
+        def updater = new PluginUpdater(new LocalPluginManager(local), local, remoteRepository(folder.resolve('repo'), ['1.0.0']), false)
+
+        when:
+        updater.addRegistryRepos(new RegistryConfig([url: ['https://api.cloud.seqera.io/registry', RegistryConfig.DEFAULT_REGISTRY_URL]]))
+
+        then:
+        updater.getRepositories()*.@apiKey == ['tw', null]
+
+        cleanup:
+        SysEnv.pop()
         folder?.deleteDir()
     }
 

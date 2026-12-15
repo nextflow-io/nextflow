@@ -47,7 +47,11 @@ class RegistrySupport {
             .setUserConfigFiles(configFiles)
             .setBaseDir(Path.of('.').toAbsolutePath().normalize())
             .build()
-        return config.navigate('registry') as RegistryConfig ?: new RegistryConfig()
+        // endpoint only: `setCmdRun` checks `-profile` before the pipeline config is loaded
+        final withTower = cmd instanceof CmdRun ? cmd.withTower : null
+        if( withTower && withTower != '-' )
+            config.tower = (config.tower as Map ?: [:]) + [endpoint: withTower]
+        return RegistryConfig.of(config)
     }
 
     /** A registry pipeline address: the registry API URL, the pipeline name, and the API key to send */
