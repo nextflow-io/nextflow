@@ -14,20 +14,7 @@
  * limitations under the License.
  */
 
-// Source code of GPars 1.2.1 (https://github.com/GPars/GPars)
-apply plugin: 'groovy'
-
-sourceSets {
-    main.java.srcDirs = []
-    main.groovy.srcDirs = ['src/main']
-    main.resources.srcDirs = ['src/resources']
-}
-
+// Dataflow core vendored from GPars 1.2.1 (https://github.com/GPars/GPars), trimmed to what Nextflow uses
 dependencies {
     api "org.apache.groovy:groovy:${groovyVersion}"
-    api "org.codehaus.jsr166-mirror:jsr166y:1.7.0"
-    api "org.multiverse:multiverse-core:0.7.0"
-    // optional in GPars, required only by the CSP and remote actors subsystems
-    compileOnly "org.codehaus.jcsp:jcsp:1.1-rc5"
-    compileOnly "org.jboss.netty:netty:3.2.9.Final"
 }
