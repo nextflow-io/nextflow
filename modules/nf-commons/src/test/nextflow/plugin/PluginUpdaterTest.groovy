@@ -853,6 +853,22 @@ class PluginUpdaterTest extends Specification {
         folder?.deleteDir()
     }
 
+    def 'should send each plugin registry its own API key' () {
+        given:
+        def folder = Files.createTempDirectory('test')
+        def local = localCache(folder.resolve('plugins'), [])
+        def updater = new PluginUpdater(new LocalPluginManager(local), local, remoteRepository(folder.resolve('repo'), ['1.0.0']), false)
+
+        when:
+        updater.addRegistryRepos(new RegistryConfig([url: ['https://registry.acme.com/api', RegistryConfig.DEFAULT_REGISTRY_URL], apiKey: ['registry.acme.com': 'acme']]))
+
+        then:
+        updater.getRepositories()*.@apiKey == ['acme', null]
+
+        cleanup:
+        folder?.deleteDir()
+    }
+
     def 'should download a release with the registry that serves its url' () {
         given:
         def folder = Files.createTempDirectory('test')

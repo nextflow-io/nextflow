@@ -49,6 +49,21 @@ class RegistrySupportTest extends Specification {
         'http://registry-dev.nextflow.io/pipelines/nf-core/rnaseq'   | null                       | 'https://registry-dev.nextflow.io/api'  | 'nf-core/rnaseq' | 'secret'
     }
 
+    def 'should send the API key of the registry an address names' () {
+        given:
+        def config = new RegistryConfig(url: ['https://a.com/api', 'https://b.com/api'], apiKey: API_KEY)
+
+        expect:
+        RegistrySupport.registryAddress(NAME, null) { config }?.apiKey == KEY
+
+        where:
+        NAME                                      | API_KEY            | KEY
+        'https://b.com/pipelines/acme/hello'      | ['b.com': 'b-key'] | 'b-key'
+        'https://a.com/pipelines/acme/hello'      | ['b.com': 'b-key'] | null
+        'https://a.com/pipelines/acme/hello'      | 'k'                | 'k'
+        'https://b.com/pipelines/acme/hello'      | 'k'                | null
+    }
+
     def 'should reject a version in a registry address' () {
         when:
         RegistrySupport.registryAddress(NAME, HUB) { new RegistryConfig() }
