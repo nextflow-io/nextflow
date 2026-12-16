@@ -115,7 +115,6 @@ class ParallelPollingMonitor extends TaskPollingMonitor {
                 if( !canAcceptSubmissions() )
                     return // ignore error when the session has been aborted or cancelled
                 handleSubmitException(handler, e, true)
-                notifyTaskComplete(handler)
             }
 
             @Override

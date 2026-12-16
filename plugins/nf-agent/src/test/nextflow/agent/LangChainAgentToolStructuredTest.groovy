@@ -107,7 +107,7 @@ class LangChainAgentToolStructuredTest extends Specification {
         and: 'a tool request that ALSO carries a structured output schema'
         def descriptor = new ToolDescriptor('greet', 'greet someone', GREET_INPUT_SCHEMA, GREET_OUTPUT_SCHEMA)
         def req = new AgentRunnerRequest(
-            model: 'openai/gpt-5-mini', instruction: 'Use the greet tool.', prompt: 'greet Ada',
+            model: 'openai/gpt-6-luna', instruction: 'Use the greet tool.', prompt: 'greet Ada',
             maxIterations: 5, tools: [], outputSchema: GREET_OUTPUT_SCHEMA, inputJson: null,
             toolSpecs: [descriptor], dispatch: dispatch, requestTimeoutSeconds: 0, agentName: 'assistant')
 
@@ -152,7 +152,7 @@ class LangChainAgentToolStructuredTest extends Specification {
         ToolDispatcher dispatch = { String n, String a -> '{"greeting":"Hello Ada!"}' } as ToolDispatcher
         def descriptor = new ToolDescriptor('greet', 'greet someone', GREET_INPUT_SCHEMA, null)
         def req = new AgentRunnerRequest(
-            model: 'openai/gpt-5-mini', instruction: 'Use the greet tool.', prompt: 'greet Ada',
+            model: 'openai/gpt-6-luna', instruction: 'Use the greet tool.', prompt: 'greet Ada',
             maxIterations: 5, tools: [], outputSchema: null, inputJson: null,
             toolSpecs: [descriptor], dispatch: dispatch, requestTimeoutSeconds: 0, agentName: 'assistant')
 
@@ -184,7 +184,7 @@ class LangChainAgentToolStructuredTest extends Specification {
         def runner = new LangChainAgentRunner(modelFactory: factory)
         def skill = new SkillDescriptor('greet', 'a greeting skill', 'say hi politely', [])
         def req = new AgentRunnerRequest(
-            model: 'openai/gpt-5-mini', instruction: 'You are helpful.', prompt: 'greet Ada',
+            model: 'openai/gpt-6-luna', instruction: 'You are helpful.', prompt: 'greet Ada',
             maxIterations: 5, tools: [], outputSchema: GREET_OUTPUT_SCHEMA, inputJson: null,
             toolSpecs: null, dispatch: null, requestTimeoutSeconds: 0, goal: null,
             agentName: 'assistant', skills: [skill])
@@ -212,7 +212,7 @@ class LangChainAgentToolStructuredTest extends Specification {
         ToolDispatcher dispatch = { String n, String a -> '{"greeting":"Hello Ada!"}' } as ToolDispatcher
         def descriptor = new ToolDescriptor('greet', 'greet someone', GREET_INPUT_SCHEMA, GREET_OUTPUT_SCHEMA)
         def req = new AgentRunnerRequest(
-            model: 'openai/gpt-5-mini', instruction: 'Use the greet tool.', prompt: 'greet Ada',
+            model: 'openai/gpt-6-luna', instruction: 'Use the greet tool.', prompt: 'greet Ada',
             maxIterations: 5, tools: [], outputSchema: GREET_OUTPUT_SCHEMA, inputJson: null,
             toolSpecs: [descriptor], dispatch: dispatch, requestTimeoutSeconds: 0, agentName: 'assistant')
 
@@ -240,7 +240,7 @@ class LangChainAgentToolStructuredTest extends Specification {
         ToolDispatcher dispatch = { String n, String a -> '{"greeting":"Hello Ada!"}' } as ToolDispatcher
         def descriptor = new ToolDescriptor('greet', 'greet someone', GREET_INPUT_SCHEMA, GREET_OUTPUT_SCHEMA)
         def req = new AgentRunnerRequest(
-            model: 'openai/gpt-5-mini', instruction: 'Use the greet tool.', prompt: 'greet Ada',
+            model: 'openai/gpt-6-luna', instruction: 'Use the greet tool.', prompt: 'greet Ada',
             maxIterations: 5, tools: [], outputSchema: GREET_OUTPUT_SCHEMA, inputJson: null,
             toolSpecs: [descriptor], dispatch: dispatch, requestTimeoutSeconds: 0, agentName: 'assistant')
 
@@ -271,7 +271,7 @@ class LangChainAgentToolStructuredTest extends Specification {
         ToolDispatcher dispatch = { String n, String a -> '{"greeting":"Hello Ada!"}' } as ToolDispatcher
         def descriptor = new ToolDescriptor('greet', 'greet someone', GREET_INPUT_SCHEMA, GREET_OUTPUT_SCHEMA)
         def req = new AgentRunnerRequest(
-            model: 'openai/gpt-5-mini', instruction: 'Use the greet tool.', prompt: 'greet Ada',
+            model: 'openai/gpt-6-luna', instruction: 'Use the greet tool.', prompt: 'greet Ada',
             maxIterations: 5, tools: [], outputSchema: GREET_OUTPUT_SCHEMA, inputJson: null,
             toolSpecs: [descriptor], dispatch: dispatch, requestTimeoutSeconds: 90, agentName: 'assistant')
 
