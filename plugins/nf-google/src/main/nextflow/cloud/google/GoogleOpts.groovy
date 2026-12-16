@@ -123,9 +123,7 @@ class GoogleOpts implements ConfigScope {
     }
 
     /**
-     * @return the value of the {@code project_id} field, or {@code null} when the file
-     *      does not declare one, e.g. workload identity federation ({@code external_account})
-     *      credentials
+     * @return the {@code project_id} of the credentials file, or {@code null} if it has none
      */
     static protected String getProjectIdFromCreds(String credsFilePath) {
         if( !credsFilePath )
@@ -134,7 +132,7 @@ class GoogleOpts implements ConfigScope {
         final file = new File(credsFilePath)
         try {
             final creds = (Map)new JsonSlurper().parse(file)
-            return creds.project_id ?: null
+            return creds.project_id
         }
         catch(FileNotFoundException e) {
             throw new AbortOperationException("Missing Google credentials file: $credsFilePath")
@@ -154,9 +152,6 @@ class GoogleOpts implements ConfigScope {
         // If instead, the GOOGLE_APPLICATION_CREDENTIALS environment variable is set,
         // then the project ID will be picked up (along with the credentials) from the
         // JSON file that environment variable points to.
-        //
-        // Credentials files without a project ID (e.g. `external_account`) need
-        // `google.project` set in the nextflow config file.
 
         final config = fromSession(session)
 
@@ -166,8 +161,7 @@ class GoogleOpts implements ConfigScope {
             config.credsFile = new File(credsPath)
             if( !projectId ) {
                 log.debug "Google credentials file does not declare a project Id: $credsPath"
-                // the project ID lookup did not prove the file is a usable credential,
-                // load it now to report a broken file here instead of on first use
+                // fail fast on a broken file, since there's no project ID to show it parsed
                 try {
                     config.getCredentials()
                 }

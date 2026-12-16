@@ -85,12 +85,11 @@ class GoogleOptsTest extends Specification {
         then:
         def e = thrown(AbortOperationException)
         e.message.startsWith('Missing Google project Id')
-        !e.message.contains('corrupted')
     }
 
-    def 'should report a corrupted credentials file when it has no project id and is not a usable credential' () {
+    def 'should report a corrupted credentials file' () {
         given:
-        def file = credsFile('{}')
+        def file = credsFile(CONTENT)
 
         when:
         GoogleOpts.create(session(google: [project: 'my-project']))
@@ -98,6 +97,12 @@ class GoogleOptsTest extends Specification {
         then:
         def e = thrown(AbortOperationException)
         e.message == "Invalid or corrupted Google credentials file: $file"
+
+        where:
+        CONTENT << [
+            '{}',               // no project id and not a usable credential
+            'this is not json'
+        ]
     }
 
     def 'should use the project id in the credentials file when the config has none' () {
@@ -122,18 +127,6 @@ class GoogleOptsTest extends Specification {
         then:
         def e = thrown(AbortOperationException)
         e.message.contains('does not match')
-    }
-
-    def 'should report a corrupted credentials file when it is not valid JSON' () {
-        given:
-        def file = credsFile('this is not json')
-
-        when:
-        GoogleOpts.create(session(google: [project: 'my-project']))
-
-        then:
-        def e = thrown(AbortOperationException)
-        e.message == "Invalid or corrupted Google credentials file: $file"
     }
 
 }

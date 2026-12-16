@@ -39,13 +39,13 @@ This command writes a credential file to your gcloud configuration directory. An
 
 The next most common case is running on a Compute Engine VM. In this case, Application Default Credentials uses the Compute Engine Service Account credentials for that VM.
 
-You can also use the `GOOGLE_APPLICATION_CREDENTIALS` environment variable to specify the location of a service account key file. To create a key file, see [Create and delete service account keys](https://cloud.google.com/iam/docs/keys-create-delete) in the Google Cloud documentation. Then set the following variable, replacing the path in the example with the path of your key file:
+You can also use the `GOOGLE_APPLICATION_CREDENTIALS` environment variable to specify the location of a credentials file, such as a service account key file or a [workload identity federation](https://cloud.google.com/iam/docs/workload-identity-federation) credential configuration file. To create a key file, see [Create and delete service account keys](https://cloud.google.com/iam/docs/keys-create-delete) in the Google Cloud documentation. Then set the following variable, replacing the path in the example with the path of your credentials file:
 
 ```bash
 export GOOGLE_APPLICATION_CREDENTIALS="/path/your/file/creds.json"
 ```
 
-When using a key file, Nextflow uses the project ID in the key file as the default value of `google.project`. If `google.project` is also specified in the Nextflow configuration, it must match the project ID in the key file. If the credentials file has no project ID, as with [workload identity federation](https://cloud.google.com/iam/docs/workload-identity-federation), you must set `google.project` in the Nextflow configuration.
+If the credentials file has a project ID, as with a service account key file, Nextflow uses it as the default value of `google.project`. If `google.project` is also specified in the Nextflow configuration, it must match the project ID in the credentials file. If the credentials file has no project ID, as with workload identity federation, you must set `google.project` in the Nextflow configuration.
 
 See the [Application Default Credentials](https://docs.cloud.google.com/java/getting-started/getting-started-with-google-auth-library#application_default_credentials) documentation for how to enable other use cases.
 
