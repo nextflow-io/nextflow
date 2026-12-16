@@ -33,7 +33,7 @@ class AgentEndToEndTest extends Specification {
         given:
         def runner = new LangChainAgentRunner()
         def req = new AgentRunnerRequest(
-            'openai/gpt-5-mini',
+            'openai/gpt-6-luna',
             'You are a terse geography assistant.',
             'What is the capital of France?',
             5,

@@ -13,7 +13,7 @@ record AssemblyStats {
 }
 
 agent assembly_qc {
-    model 'openai/gpt-5-mini'
+    model 'openai/gpt-6-luna'
 
     instruction '''\
         You are an assembly QC assistant with a POSIX shell in your working directory.

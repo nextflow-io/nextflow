@@ -36,6 +36,7 @@ import org.pf4j.PluginState
 import org.pf4j.PluginWrapper
 import org.pf4j.update.DefaultUpdateRepository
 import org.pf4j.update.PluginInfo
+import org.pf4j.update.UpdateRepository
 import com.github.tomakehurst.wiremock.junit.WireMockRule
 import org.junit.Rule
 import spock.lang.Specification
@@ -105,7 +106,7 @@ class PluginUpdaterTest extends Specification {
         and:
         def local = localCache(folder.resolve('plugins'), [])
         def manager = new LocalPluginManager(local)
-        def updater = new PluginUpdater(manager, local, remote, false)
+        def updater = jsonUpdater(manager, local, remote)
 
         when:
         updater.installPlugin( PLUGIN_ID, '1.0.0' )
@@ -143,7 +144,7 @@ class PluginUpdaterTest extends Specification {
         and:
         def local = localCache(folder.resolve('plugins'), [])
         def manager = new LocalPluginManager(local)
-        def updater = new PluginUpdater(manager, local, index.toUri().toURL(), false)
+        def updater = jsonUpdater(manager, local, index.toUri().toURL())
 
         when:
         def ok1 = updater.installPlugin('org1/nf-foo', '1.0.0')
@@ -262,7 +263,7 @@ class PluginUpdaterTest extends Specification {
         and:
         def local = Files.createDirectory(folder.resolve('plugins'))
         def manager = new LocalPluginManager(local)
-        def updater = new PluginUpdater(manager, local, index.toUri().toURL(), false)
+        def updater = jsonUpdater(manager, local, index.toUri().toURL())
 
         when:
         updater.installPlugin(PLUGIN_ID, '1.0.0')
@@ -308,7 +309,7 @@ class PluginUpdaterTest extends Specification {
         System.setProperty('pf4j.mode', 'development')
         def manager = new DevPluginManager(devRoot)
         manager.loadPlugins()
-        def updater = new PluginUpdater(manager, store, index.toUri().toURL(), false)
+        def updater = jsonUpdater(manager, store, index.toUri().toURL())
 
         expect:
         // the locally built plugin is used regardless of the requested version
@@ -351,7 +352,7 @@ class PluginUpdaterTest extends Specification {
         System.setProperty('pf4j.mode', 'development')
         def manager = new DevPluginManager(devRoot)
         manager.loadPlugins()
-        def updater = new PluginUpdater(manager, store, index.toUri().toURL(), false)
+        def updater = jsonUpdater(manager, store, index.toUri().toURL())
         updater.@defaultPlugins = new DefaultPlugins(plugins: [(PLUGIN_ID): new PluginRef(PLUGIN_ID, '1.0.0')])
 
         when:
@@ -384,7 +385,7 @@ class PluginUpdaterTest extends Specification {
         def local = Files.createDirectory(folder.resolve('plugins'))
         createPlugin(local, '1.0.0', PLUGIN_ID, "dep-plugin@${DEP_VERSION}")
         def manager = new LocalPluginManager(local)
-        def updater = new PluginUpdater(manager, local, index.toUri().toURL(), false)
+        def updater = jsonUpdater(manager, local, index.toUri().toURL())
         def lazy = new LazyRepository(index: new DefaultUpdateRepository('test', index.toUri().toURL()))
         updater.setRepositories([lazy])
 
@@ -418,7 +419,7 @@ class PluginUpdaterTest extends Specification {
         and:
         def local = Files.createDirectory(folder.resolve('plugins'))
         def manager = new LocalPluginManager(local)
-        def updater = new PluginUpdater(manager, local, index.toUri().toURL(), false)
+        def updater = jsonUpdater(manager, local, index.toUri().toURL())
         def lazy = new LazyRepository(index: new DefaultUpdateRepository('test', index.toUri().toURL()))
         updater.setRepositories([lazy])
 
@@ -445,7 +446,7 @@ class PluginUpdaterTest extends Specification {
         def local = Files.createDirectory(folder.resolve('plugins'))
         createPlugin(local, '1.0.0')
         def manager = new LocalPluginManager(local)
-        def updater = new PluginUpdater(manager, local, index.toUri().toURL(), false)
+        def updater = jsonUpdater(manager, local, index.toUri().toURL())
         def lazy = new LazyRepository(index: new DefaultUpdateRepository('test', index.toUri().toURL()))
         updater.setRepositories([lazy])
         updater.installPlugin(PLUGIN_ID, '1.0.0')
@@ -468,7 +469,7 @@ class PluginUpdaterTest extends Specification {
         and:
         def local = localCache(folder.resolve('plugins'), ['1.0.0'])
         def manager = new LocalPluginManager(local)
-        def updater = new PluginUpdater(manager, local, remote, false)
+        def updater = jsonUpdater(manager, local, remote)
 
         expect:
         // at prefetch time the local plugins have NOT been loaded into the manager yet
@@ -496,7 +497,7 @@ class PluginUpdaterTest extends Specification {
         def local = localCache(folder.resolve('plugins'), [])
         and:
         def manager = new LocalPluginManager(local)
-        def updater = new PluginUpdater(manager, local, remote, false)
+        def updater = jsonUpdater(manager, local, remote)
 
         when:
         updater.installPlugin(PLUGIN_ID, '1.0.0')
@@ -535,7 +536,7 @@ class PluginUpdaterTest extends Specification {
         def local = localCache(folder.resolve('plugins'), [])
         and:
         def manager = new LocalPluginManager(local)
-        def updater = new PluginUpdater(manager, local, remote, false)
+        def updater = jsonUpdater(manager, local, remote)
 
         when:
         updater.installPlugin(PLUGIN_ID, '1.0.0')
@@ -577,7 +578,7 @@ class PluginUpdaterTest extends Specification {
         def local = localCache(folder.resolve('plugins'), [])
         and:
         def manager = new LocalPluginManager(local)
-        def updater = new PluginUpdater(manager, local, remote, false)
+        def updater = jsonUpdater(manager, local, remote)
 
         when:
         def success = updater.installPlugin(PLUGIN_ID, '~1.2.0')
@@ -696,7 +697,7 @@ class PluginUpdaterTest extends Specification {
             ]
             """
         and:
-        def updater = new PluginUpdater(new CustomPluginManager(), folder, index.toUri().toURL(), false)
+        def updater = jsonUpdater(new CustomPluginManager(), folder, index.toUri().toURL())
 
         expect:
         updater.findNewestMatchingRelease('nf-foo', '1.5.0').version == '1.5.0'
@@ -805,20 +806,21 @@ class PluginUpdaterTest extends Specification {
     }
 
 
-    @Unroll
-    def 'should match meta file name' () {
-        when:
-        def matcher = PluginUpdater.META_REGEX.matcher(FILE_NAME)
-        then:
-        matcher.matches() == EXPECTED
-        !EXPECTED || matcher.group(1) == PLUGIN
+    def 'should use the registry api for the default repository' () {
+        given:
+        def folder = Files.createTempDirectory('test')
+        def local = localCache(folder.resolve('plugins'), [])
 
-        where:
-        FILE_NAME                               | EXPECTED  | PLUGIN
-        'foo'                                   | false     | null
-        'foo.json'                              | false     | null
-        'nf-foo-1.0.0-meta.json'                | true      | 'nf-foo'
-        'xpack-google-1.0.0-beta.3-meta.json'   | true      | 'xpack-google'
+        when:
+        def repos = new PluginUpdater(new LocalPluginManager(local), local, new URL('http://example.com/plugins.json'), false).getRepositories()
+
+        then:
+        repos.size() == 1
+        repos[0] instanceof HttpPluginRepository
+        repos[0].id == 'registry'
+
+        cleanup:
+        folder?.deleteDir()
     }
 
     def 'should replace the default registry with the configured registries' () {
@@ -827,7 +829,7 @@ class PluginUpdaterTest extends Specification {
         def remote = remoteRepository(folder.resolve('repo'), ['1.0.0'])
         def local = localCache(folder.resolve('plugins'), [])
         def manager = new LocalPluginManager(local)
-        def updater = new PluginUpdater(manager, local, remote, false)
+        def updater = jsonUpdater(manager, local, remote)
         and:
         def cfg = new RegistryConfig([url: ['https://reg-a.example/api', 'https://reg-b.example/api']])
 
@@ -901,7 +903,7 @@ class PluginUpdaterTest extends Specification {
         def remote = remoteRepository(folder.resolve('repo'), ['1.0.0'])
         def local = localCache(folder.resolve('plugins'), [])
         def manager = new LocalPluginManager(local)
-        def updater = new PluginUpdater(manager, local, remote, false)
+        def updater = jsonUpdater(manager, local, remote)
         def before = updater.getRepositories().size()
 
         when:
@@ -920,7 +922,7 @@ class PluginUpdaterTest extends Specification {
         def remote = remoteRepository(folder.resolve('repo'), ['1.0.0'])
         def local = localCache(folder.resolve('plugins'), [])
         def manager = new LocalPluginManager(local)
-        def updater = new PluginUpdater(manager, local, remote, false)
+        def updater = jsonUpdater(manager, local, remote)
         and:
         def cfg = new RegistryConfig([url: ['https://reg-a.example/api', 'https://reg-b.example/api']])
 
@@ -938,13 +940,13 @@ class PluginUpdaterTest extends Specification {
     }
 
     def 'should not let a later repository override the default on a version clash' () {
-        given: 'the default registry (first) plus a second repository, mirroring the NXF_PLUGINS_TEST_REPOSITORY layout [default, extra]'
+        given: 'the default registry (first) plus a second repository'
         def folder = Files.createTempDirectory('test')
         def defaultRepo = remoteRepository(folder.resolve('default'), ['1.0.0'])
         def extraRepo = remoteRepository(folder.resolve('extra'), ['1.0.0', '2.0.0'])
         def local = localCache(folder.resolve('plugins'), [])
         def manager = new LocalPluginManager(local)
-        def updater = new PluginUpdater(manager, local, defaultRepo, false)
+        def updater = jsonUpdater(manager, local, defaultRepo)
         updater.addRepository(new DefaultUpdateRepository('extra', extraRepo))
 
         when:
@@ -967,7 +969,7 @@ class PluginUpdaterTest extends Specification {
         def repoB = remoteRepository(folder.resolve('repoB'), ['1.5.0', '2.0.0'])
         def local = localCache(folder.resolve('plugins'), [])
         def manager = new LocalPluginManager(local)
-        def updater = new PluginUpdater(manager, local, repoA, false)
+        def updater = jsonUpdater(manager, local, repoA)
         updater.addRepository(new DefaultUpdateRepository('repo-b', repoB))
 
         when:
@@ -980,7 +982,7 @@ class PluginUpdaterTest extends Specification {
         and: 'on a version clash the earlier-listed registry (repoA) wins'
         releases.find { it.version == '2.0.0' }.url.contains('repoA')
         and: 'the copied PluginInfo keeps the source repositoryId for diagnostics'
-        merged.repositoryId == 'nextflow.io'
+        merged.repositoryId == 'registry'
 
         cleanup:
         folder?.deleteDir()
@@ -988,6 +990,11 @@ class PluginUpdaterTest extends Specification {
 
     // -------------------------------------------------------------------------------------
     // setup helpers
+
+    // updater whose default registry is a pf4j JSON index
+    static private PluginUpdater jsonUpdater(CustomPluginManager manager, Path store, URL index) {
+        new PluginUpdater(manager, [new DefaultUpdateRepository('registry', index)] as List<UpdateRepository>, store, false)
+    }
 
     static private URL remoteRepository(Path dir, List<String> versions) {
         Files.createDirectory(dir)
@@ -1102,7 +1109,7 @@ class PluginUpdaterTest extends Specification {
         and:
         def local = localCache(folder.resolve('plugins'), [])
         def manager = new LocalPluginManager(local)
-        def updater = new PluginUpdater(manager, local, index.toUri().toURL(), false)
+        def updater = jsonUpdater(manager, local, index.toUri().toURL())
         def lazy = new LazyRepository(index: new DefaultUpdateRepository('test', index.toUri().toURL()))
         updater.setRepositories([lazy])
 

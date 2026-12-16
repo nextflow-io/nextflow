@@ -29,7 +29,7 @@ process revcomp {
 // a record output runs the tool loop schema-free then a final structuring turn encodes the
 // answer into the SeqAnnotation schema (M5), now on the task path.
 agent annotate {
-    model 'openai/gpt-5-mini'
+    model 'openai/gpt-6-luna'
     instruction '''\
         You annotate short DNA sequences. For the input sequence:
           - Upper-case it and report its length.

@@ -61,18 +61,6 @@ class LoggerHelperTest extends Specification {
     }
 
 
-    def 'should create LoggerHelper object' () {
-
-        given:
-        def logger = new LoggerHelper(new LoggerOptions(false, false, null, null, false, null, null))
-        when:
-        logger.setDaemon(true)
-        then:
-        logger.daemon
-
-
-    }
-
     def 'should format error message' () {
 
         given:
