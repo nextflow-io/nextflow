@@ -233,12 +233,11 @@ class CmdLog extends CmdBase implements CacheBase {
             this.record = record
         }
 
-        @Override
+        // no @Override: the Map methods come from @Delegate, which joint compilation stubs don't see
         boolean containsKey(Object key) {
             delegate.containsKey(key.toString()) || record.containsKey(key.toString())
         }
 
-        @Override
         Object get(Object key) {
             if( delegate.containsKey(key) ) {
                 return delegate.get(key)

@@ -14,10 +14,10 @@
  * limitations under the License.
  */
 
-package nextflow.cli
+package nextflow.cli;
 
-import com.beust.jcommander.Parameter
-import com.beust.jcommander.Parameters
+import com.beust.jcommander.Parameter;
+import com.beust.jcommander.Parameters;
 
 /**
  * Self-update command
@@ -25,16 +25,20 @@ import com.beust.jcommander.Parameters
  * @author Paolo Di Tommaso <paolo.ditommaso@gmail.com>
  */
 @Parameters(commandDescription = "Update nextflow runtime to the latest available version")
-class CmdSelfUpdate extends CmdBase {
+public class CmdSelfUpdate extends CmdBase {
 
-    @Parameter(names = '-clean', description = 'Remove the files of all other Nextflow versions after updating')
-    boolean clean
+    @Parameter(names = "-clean", description = "Remove the files of all other Nextflow versions after updating")
+    private boolean clean;
+
+    public boolean getClean() { return clean; }
+
+    public void setClean(boolean clean) { this.clean = clean; }
 
     @Override
-    String getName() { 'self-update' }
+    public String getName() { return "self-update"; }
 
     @Override
-    void run() {
+    public void run() {
         // actually it's doing nothing, the update process is managed by the external launcher script
         // this class in only necessary to print the command line the usage output
     }

@@ -1,5 +1,11 @@
 nf-wave changelog
 ==================
+1.24.0 - 15 Dec 2026
+- Add fusion.snapshot hint to the Seqera executor (#8169) [220e2f7e4]
+- Skip the Wave Fusion layer in native Fusion mode (#8196) [d6009e28d]
+- Move the Seqera executor to the scheduler v1b1 API (#8192) [e069be8cc]
+- Add wave.visibility to request private Wave records (#8141) [62367386d]
+
 1.23.0 - 17 Nov 2026
 - Skip Wave for URL-style Singularity images (#7791) [35ff4a8c7]
 - feat(wave): request downstream containers ahead with wave.prefetchDepth (#8003) [f8256d219]
