@@ -1,0 +1,301 @@
+---
+title: Handling domain errors
+description: Handle data-dependent task failures as regular process outputs so the pipeline keeps running.
+---
+
+# Handling domain errors
+
+Some task failures come from the data, not from the pipeline or the infrastructure. A library might be too low-complexity to extrapolate, reads might come from the wrong species, or an input file might be malformed. This tutorial shows you how to handle these *domain errors* as regular task outputs. The pipeline keeps running, and you handle failed samples with normal workflow logic.
+
+The examples use [static typing][migrating-static-types], but the same approach works with legacy processes. Each example provisions its tool with the [conda][process-conda] directive. Run the examples with Conda enabled:
+
+```bash
+nextflow run main.nf -with-conda
+```
+
+## Overview
+
+A task can fail for two different reasons:
+
+- **Execution errors** occur when the infrastructure fails: out of memory, node lost, spot instance reclaimed. They are usually transient. Handle them with the [errorStrategy][process-error-strategy] directive, for example by retrying the task.
+
+- **Domain errors** occur when the tool runs correctly but fails on the data. They are an expected outcome for some inputs. Retrying the task does not help.
+
+The `ignore` error strategy keeps the pipeline running when a domain error occurs, but it discards the failed task. The failed sample has no output and no error log, and you cannot easily report which samples failed or why. Failed tasks are also not recorded in the [data lineage][data-lineage-page] of the run.
+
+Instead, treat a domain error as a *successful task with a failed result*:
+
+1. In the process script, catch the domain error and exit 0. Re-raise any other error so the error strategy still handles it.
+2. In the `output:` section, emit the tool log along with the usual outputs, and use a helper function to set a `failed` flag based on the log.
+3. In the workflow, use the `failed` flag to separate successful and failed results.
+
+Because the task exits successfully, Nextflow treats it like any other successful task:
+
+- It is cached. A resumed run does not re-execute samples that are known to fail.
+
+- It is recorded in the [data lineage][data-lineage-page] with its outputs, including the error log.
+
+## Example: Preseq
+
+[Preseq](https://github.com/smithlabcode/preseq) estimates the complexity of a sequencing library. The `lc_extrap` command fails on samples that do not have enough duplicate reads to extrapolate, or that are already saturated:
+
+```console
+$ preseq lc_extrap -bam -output low_complexity.lc_extrap.txt low_complexity.bam
+ERROR:	max count before zero is less than min required count (4) duplicates removed
+$ echo $?
+1
+```
+
+Preseq exits with status 1 for *any* error, including a missing or corrupted input file. Because the exit code alone cannot distinguish a domain error from an execution error, the script inspects the error message instead:
+
+```nextflow
+nextflow.enable.types = true
+
+process PRESEQ_LCEXTRAP {
+    tag id
+    conda 'bioconda::preseq=3.2.0'
+
+    input:
+    record(
+        id: String,
+        single_end: Boolean,
+        bam: Path
+    )
+
+    output:
+    record(
+        id: id,
+        lc_extrap: file("${id}.lc_extrap.txt"),
+        log: file("${id}.log"),
+        failed: cannotExtrapolate(file("${id}.log")),
+    )
+
+    script:
+    def paired_end = single_end ? '' : '-pe'
+    """
+    preseq lc_extrap -verbose -bam -seed 1 -seg_len 100000000 ${paired_end} \\
+        -output ${id}.lc_extrap.txt ${bam} 2> ${id}.log || {
+        rc=\$?
+        # preseq exits 1 for any error, so check the message
+        grep -q -e 'min required count' -e 'Saturation expected' ${id}.log || exit \$rc
+        touch ${id}.lc_extrap.txt
+    }
+    """
+}
+
+def cannotExtrapolate(log: Path) -> Boolean {
+    def text = log.text
+    return text.contains('min required count') || text.contains('Saturation expected')
+}
+```
+
+Note the following about this process:
+
+- The script saves the error output of `preseq` to a log file. The process emits the log as an output so you can inspect or report it downstream.
+
+- When `preseq` fails, the script checks the log for a known domain error. If the error is not a known domain error, the script exits with the original exit code and the error strategy handles the task as usual.
+
+- When a domain error occurs, `preseq` does not create an output file. The script creates an empty placeholder so you can declare `lc_extrap` as a required output. Declaring it with `optional: true` instead would make it nullable for *every* sample, even though it is only missing when `failed` is true.
+
+- A helper function computes the `failed` flag in the `output:` section. You can define helper functions in the same script or [include][modules-page] them from another module.
+
+The workflow uses the `failed` flag to separate successful and failed samples:
+
+```nextflow
+workflow {
+    samples = channel.of(
+        record(id: 'good', single_end: true, bam: file('good.bam')),
+        record(id: 'low_complexity', single_end: false, bam: file('low_complexity.bam')),
+        record(id: 'saturated', single_end: true, bam: file('saturated.bam')),
+    )
+
+    results = PRESEQ_LCEXTRAP(samples)
+
+    passed = results.filter { r -> !r.failed }
+    failed = results.filter { r -> r.failed }
+
+    passed.view { r -> "Preseq passed for ${r.id}: ${r.lc_extrap}" }
+    failed.view { r -> "Preseq failed for ${r.id}: ${r.log.readLines().last()}" }
+}
+```
+
+Running this workflow produces the following output:
+
+```console
+Preseq failed for low_complexity: ERROR:	max count before zero is less than min required count (4) duplicates removed
+Preseq failed for saturated: ERROR:	Saturation expected at double initial sample size. Unable to extrapolate
+Preseq passed for good: /path/to/work/b1/3bd054.../good.lc_extrap.txt
+```
+
+All three tasks complete successfully. A genuinely broken input, such as a truncated BAM file, still causes the task to fail.
+
+:::tip
+Because the script redirects the error output to a log file, the output does not appear in the error report when the task fails with an execution error. To include it, print the log to standard error before exiting:
+
+```bash
+grep -q ... ${id}.log || { cat ${id}.log >&2; exit \$rc; }
+```
+:::
+
+## Example: STAR
+
+Some tools do not fail on bad data. For example, [STAR](https://github.com/alexdobin/STAR) exits successfully even when almost none of the reads align, such as when a sample is contaminated or comes from the wrong species. In this case, the script needs no error handling. The process detects the domain error from the log alone:
+
+```nextflow
+nextflow.enable.types = true
+
+process STAR_ALIGN {
+    tag id
+    conda 'bioconda::star=2.7.11b'
+
+    input:
+    record(
+        id: String,
+        reads: Path
+    )
+    index: Path
+    gtf: Path
+    min_mapped_reads: Float
+
+    output:
+    record(
+        id: id,
+        bam: file("${id}.Aligned.out.bam"),
+        log: file("${id}.Log.final.out"),
+        percent_mapped: percentMapped(file("${id}.Log.final.out")),
+        failed: percentMapped(file("${id}.Log.final.out")) < min_mapped_reads,
+    )
+
+    script:
+    """
+    STAR --genomeDir ${index} --readFilesIn ${reads} --readFilesCommand zcat \\
+        --sjdbGTFfile ${gtf} --runThreadN ${task.cpus} \\
+        --outFileNamePrefix ${id}. --outSAMtype BAM Unsorted
+    """
+}
+
+def percentMapped(log: Path) -> Float {
+    def m = log.text =~ /Uniquely mapped reads %\s*\|\s*([\d.]+)%/
+    return m.find() ? m.group(1).toFloat() : 0
+}
+```
+
+The helper function extracts the percentage of uniquely mapped reads from the STAR log. The `failed` flag compares this percentage against a minimum threshold. Because the threshold is a process input, the pipeline can set it, for example from a pipeline parameter.
+
+The workflow separates the results the same way as in the Preseq example:
+
+```nextflow
+params {
+    min_mapped_reads: Float = 5
+}
+
+workflow {
+    samples = channel.of(
+        record(id: 'yeast', reads: file('yeast.fastq.gz')),
+        record(id: 'sarscov2', reads: file('sarscov2.fastq.gz')),
+    )
+
+    results = STAR_ALIGN(samples, file('star'), file('genes.gtf'), params.min_mapped_reads)
+
+    passed = results.filter { r -> !r.failed }
+    failed = results.filter { r -> r.failed }
+
+    passed.view { r -> "${r.id}: ${r.percent_mapped}% uniquely mapped" }
+    failed.view { r -> "${r.id}: only ${r.percent_mapped}% uniquely mapped (< ${params.min_mapped_reads}%), skipping" }
+}
+```
+
+Aligning a yeast sample and a SARS-CoV-2 sample against the yeast genome produces the following output:
+
+```console
+sarscov2: only 0.0% uniquely mapped (< 5.0%), skipping
+yeast: 91.22% uniquely mapped
+```
+
+:::note
+The [nf-core/rnaseq](https://github.com/nf-core/rnaseq) pipeline uses this technique to filter out samples with a low mapping rate (`--min_mapped_reads`) or too few reads after trimming (`--min_trimmed_reads`).
+:::
+
+## Example: FASTA validation
+
+Some tools use specific exit codes to report domain errors. For example, [py_fasta_validator](https://github.com/linsalrob/py_fasta_validator) uses a distinct exit code and message for each kind of invalid FASTA file:
+
+| Exit code | Message |
+|---|---|
+| 1 | `<file> does not start with a >` |
+| 2 | `<file> has multiple sequences with the same identifier` |
+| 4 | `<file> has non-sequence characters in it` |
+
+In this case, the script checks the exit code directly:
+
+```nextflow
+nextflow.enable.types = true
+
+process FASTAVALIDATOR {
+    tag id
+    conda 'bioconda::py_fasta_validator=0.6'
+
+    input:
+    record(
+        id: String,
+        fasta: Path
+    )
+
+    output:
+    record(
+        id: id,
+        fasta: fasta,
+        log: file("${id}.log"),
+        valid: !isInvalidFasta(file("${id}.log")),
+    )
+
+    script:
+    """
+    py_fasta_validator -f ${fasta} 2> ${id}.log || {
+        rc=\$?
+        # 1, 2, 4 = invalid FASTA; an unreadable file also exits 1, but without a message
+        [[ \$rc =~ ^(1|2|4)\$ ]] && grep -q -e 'does not start with a >' -e 'same identifier' -e 'non-sequence characters' ${id}.log || exit \$rc
+    }
+    """
+}
+
+def isInvalidFasta(log: Path) -> Boolean {
+    def errors = [
+        'does not start with a >',
+        'same identifier',
+        'non-sequence characters',
+    ]
+    def text = log.text
+    return errors.any { e -> text.contains(e) }
+}
+```
+
+Check the log even when a tool has dedicated exit codes. `py_fasta_validator` also exits with status 1 when it cannot read the input file, but it prints no message. The script and helper function check for specific error messages rather than any log output, because the tool can also print unrelated warnings, such as Python deprecation warnings.
+
+Validating a directory of FASTA files produces the following output:
+
+```console
+Valid FASTA valid: /path/to/data/valid.fasta
+Invalid FASTA bad_chars: bad_chars.fasta has non-sequence characters in it
+Invalid FASTA no_header: no_header.fasta does not start with a >
+Invalid FASTA duplicate_ids: duplicate_ids.fasta has multiple sequences with the same identifier
+```
+
+## Best practices
+
+Follow these guidelines when you handle domain errors as task outputs:
+
+- **Be specific.** Only catch the errors that you know are caused by the data, and re-raise everything else with the original exit code. Catching every error would hide execution errors and prevent the error strategy from retrying them. Preserving the original exit code also lets the error strategy inspect it, for example to retry on exit code 137.
+
+- **Avoid optional outputs.** When a tool does not produce an output on failure, create an empty placeholder in the script rather than declaring the output as optional. Downstream code can then rely on the `failed` flag instead of checking every output for `null`.
+
+- **Keep the log.** Emit the log as an output so you can report why a sample failed, for example by publishing the failed samples as a separate [workflow output][workflow-output-def].
+
+- **Watch out for silent failures.** A domain error check can also match execution errors that look the same in the log. For example, if STAR cannot decompress the input reads, it still exits successfully and reports 0% mapped reads. Check for these cases explicitly, for example by failing the task when there are no input reads.
+
+[data-lineage-page]: ./data-lineage
+[migrating-static-types]: ./static-types
+[modules-page]: ../modules/modules.mdx
+[process-conda]: ../reference/process/directives/conda
+[process-error-strategy]: ../reference/process/directives/error-strategy
+[workflow-output-def]: ../workflow#outputs

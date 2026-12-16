@@ -272,7 +272,7 @@ class XFileSystemProviderTest extends Specification {
             }
         }
         and:
-        XFileSystemConfig.reset(new XFileSystemConfig([NXF_HTTPFS_READ_TIMEOUT: '200', NXF_HTTPFS_MAX_ATTEMPTS: '2', NXF_HTTPFS_DELAY: '10']))
+        XFileSystemConfig.reset(new XFileSystemConfig([NXF_HTTPCLIENT_READ_TIMEOUT: '200ms', NXF_HTTPFS_MAX_ATTEMPTS: '2', NXF_HTTPFS_DELAY: '10']))
         def fsp = new HttpFileSystemProvider()
         def path = fsp.getPath(new URI('http', null, server.inetAddress.hostAddress, server.localPort, '/data.txt', null, null))
 
