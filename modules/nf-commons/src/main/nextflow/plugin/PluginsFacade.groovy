@@ -22,7 +22,6 @@ import java.util.concurrent.ConcurrentHashMap
 
 import groovy.transform.CompileStatic
 import groovy.transform.Memoized
-import groovy.transform.PackageScope
 import groovy.util.logging.Slf4j
 import nextflow.Const
 import nextflow.SysEnv
@@ -44,9 +43,6 @@ import org.pf4j.PluginWrapper
 @Slf4j
 @CompileStatic
 class PluginsFacade implements PluginStateListener {
-
-    @PackageScope
-    final static String LEGACY_PLUGINS_REPO = 'https://raw.githubusercontent.com/nextflow-io/plugins/main/plugins.json'
 
     final static String NEXTFLOW_PLUGINS_REPO = 'https://registry.nextflow.io/api'
 
@@ -82,7 +78,7 @@ class PluginsFacade implements PluginStateListener {
     }
 
     PluginsFacade(Path root, String mode=PROD_MODE, boolean offline=false,
-                  String indexUrl=LEGACY_PLUGINS_REPO) {
+                  String indexUrl=NEXTFLOW_PLUGINS_REPO) {
         this.mode = mode
         this.root = root
         this.offline = offline
@@ -123,9 +119,6 @@ class PluginsFacade implements PluginStateListener {
         if( !url.startsWith('https://') && !url.startsWith('http://') ) {
             throw new IllegalArgumentException("Plugins registry URL must start with 'http://' or 'https://': $url")
         }
-        if( url == LEGACY_PLUGINS_REPO ) {
-            return true
-        }
         final hostname = URI.create(url).authority
         return hostname.endsWith('.nextflow.io')
             || hostname.endsWith('.nextflow.com')
@@ -133,13 +126,17 @@ class PluginsFacade implements PluginStateListener {
     }
 
     protected String getPluginsRegistryUrl() {
+        if( env.get('NXF_PLUGINS_TEST_REPOSITORY') )
+            log.warn "NXF_PLUGINS_TEST_REPOSITORY is no longer supported and will be ignored -- install the plugin locally to test it"
         final url = env.get('NXF_PLUGINS_REGISTRY_URL')
         if( !url ) {
             log.trace "Using default plugins url: ${NEXTFLOW_PLUGINS_REPO}"
             return NEXTFLOW_PLUGINS_REPO
         }
         log.debug "Detected NXF_PLUGINS_REGISTRY_URL=$url"
-        if( !isSupportedIndex(url) ) {
+        if( URI.create(url).path?.endsWith('.json') )
+            log.warn "JSON plugin indexes are no longer supported: ${url} -- unset NXF_PLUGINS_REGISTRY_URL or set it to a plugin registry URL"
+        else if( !isSupportedIndex(url) ) {
             // warn that this is experimental behaviour
             log.warn """\
                 =======================================================================
@@ -626,7 +623,8 @@ class PluginsFacade implements PluginStateListener {
         return result
     }
 
-    synchronized void pullPlugins(List<String> ids) {
+    synchronized void pullPlugins(List<String> ids, Map config) {
+        applyRegistryConfig(config)
         updater.pullPlugins(ids)
     }
 
