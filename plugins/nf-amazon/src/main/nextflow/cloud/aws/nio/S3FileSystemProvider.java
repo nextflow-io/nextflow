@@ -394,6 +394,7 @@ public class S3FileSystemProvider extends FileSystemProvider implements FileSyst
         final SeekableByteChannel seekable = Files .newByteChannel(tempFile, options);
         final List<Tag> tags = ((S3Path) path).getTagsList();
         final String contentType = ((S3Path) path).getContentType();
+        final boolean writable = options.contains(StandardOpenOption.WRITE) || options.contains(StandardOpenOption.APPEND);
 
         return new SeekableByteChannel() {
             @Override
@@ -410,15 +411,10 @@ public class S3FileSystemProvider extends FileSystemProvider implements FileSyst
                 seekable.close();
                 // upload the content where the seekable ends (close)
                 if (Files.exists(tempFile)) {
-                    try (InputStream stream = Files.newInputStream(tempFile)) {
-                        /*
-                         FIXME: if the stream is {@link InputStream#markSupported()} i can reuse the same stream
-                         and evict the close and open methods of probeContentType. By this way:
-                         metadata.setContentType(new Tika().detect(stream, tempFile.getFileName().toString()));
-                        */
+                    if (writable) {
                         s3Path.getFileSystem()
                                 .getClient()
-                                .putObject(s3Path.getBucket(), s3Path.getKey(), stream, tags, contentType, Files.size(tempFile));
+                                .putObject(s3Path.getBucket(), s3Path.getKey(), tempFile, tags, contentType);
                     }
                 }
                 else {

@@ -325,21 +325,35 @@ class LauncherTest extends Specification {
         ['-c', 'lint', 'info']              | 'info'
     }
 
-    def 'should register all commands when printing the help' () {
+    def 'should register only the help command when printing the help' () {
         when:
         def launcher = new Launcher().parseMainArgs(ARGS as String[])
         launcher.checkForHelp()
         then:
         launcher.command instanceof CmdHelp
         (launcher.command as CmdHelp).args == TARGET
-        launcher.allCommands*.name.toSet() == Launcher.COMMANDS.keySet()
+        launcher.allCommands*.name == ['help']
 
         where:
         ARGS            | TARGET
         []              | null
         ['-h']          | null
-        ['run', '-h']   | ['run']
-        ['info', '-h']  | ['info']
+    }
+
+    def 'should print the usage of a command without registering the others' () {
+        when:
+        def launcher = new Launcher().parseMainArgs(ARGS as String[])
+        launcher.checkForHelp()
+        then:
+        launcher.command == null
+        launcher.allCommands*.name == [NAME]
+        capture.toString().contains("Usage: ${NAME} [options]")
+
+        where:
+        ARGS            | NAME
+        ['run', '-h']   | 'run'
+        ['info', '-h']  | 'info'
+        ['lint', '-h']  | 'lint'
     }
 
     def 'should find command when asking help for it' () {
@@ -473,7 +487,7 @@ class LauncherTest extends Specification {
         given:
         def launcher = new Launcher()
         when:
-        launcher.printCommands( [new CmdInfo(), new CmdRun(), new CmdList()] )
+        launcher.printCommands( Launcher.commandDescriptions().subMap(['info', 'run', 'list']) )
         then:
         capture.toString() == '''
                 Commands:

@@ -61,9 +61,12 @@
             "uuid": "11.1.1"
         },
         "docusaurus-plugin-llms": {
-            "minimatch": "11.0.8"
+            "minimatch": "11.0.10"
         },
-        "websocket-driver": "0.8.2"
+        "websocket-driver": "0.8.3",
+        "postman-code-generators": {
+            "shelljs": "0.10.0"
+        }
     },
     "browserslist": {
         "production": [

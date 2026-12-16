@@ -126,7 +126,7 @@ class AgentProtocolSpecTest extends Specification {
         // asserted on the SHAPE, not merely on the one key: this payload is the half a transport is
         // free to relay verbatim, log or persist, and it must stay credential-free by construction.
         final request = new AgentRunnerRequest(
-            model: 'openai/gpt-5-mini',
+            model: 'openai/gpt-6-luna',
             instruction: 'i', goal: 'g', prompt: 'p',
             inputJson: '{}', outputSchema: [type: 'string'],
             toolSpecs: [], skills: [], maxIterations: 3, trace: true,
@@ -149,7 +149,7 @@ class AgentProtocolSpecTest extends Specification {
     def 'the credential leaks into neither the request toString nor the persisted task info'() {
         given:
         final request = new AgentRunnerRequest(
-            model: 'openai/gpt-5-mini',
+            model: 'openai/gpt-6-luna',
             prompt: 'p',
             apiKey: 'sk-must-not-log-4a71',
             baseUrl: 'http://gateway/v1')

@@ -37,7 +37,7 @@ class AgentTaskScriptTest extends Specification {
     }
 
     private static AgentTaskInfo agentInfo() {
-        return new AgentTaskInfo('pi', 'openai/gpt-5-mini', 'be helpful', null, 'do ${x}', 20, null, null, null)
+        return new AgentTaskInfo('pi', 'openai/gpt-6-luna', 'be helpful', null, 'do ${x}', 20, null, null, null)
     }
 
     def 'the capability token is redacted and nothing else is'() {

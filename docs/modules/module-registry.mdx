@@ -93,7 +93,7 @@ $ export NXF_REGISTRY_TOKEN=<token>
 
 ```groovy
 registry {
-    apiKey = '${MYORG_TOKEN}'
+    apiKey = env('MYORG_TOKEN')
 }
 ```
 
@@ -137,7 +137,7 @@ Replace the default registry with your organization's private registry:
 ```groovy
 registry {
     url = 'https://registry.myorg.com'
-    apiKey = '${MYORG_TOKEN}'
+    apiKey = env('MYORG_TOKEN')
 }
 ```
 
@@ -151,18 +151,17 @@ Nextflow queries them in the order listed:
 ```groovy
 registry {
     url = [
-        'https://registry.nextflow.io',
         'https://registry.myorg.com',
-        'https://private.registry.nextflow.io'
+        'https://registry.nextflow.io'
     ]
-    apiKey = '${MYORG_TOKEN}'
+    apiKey = env('MYORG_TOKEN')
 }
 ```
 
-In this example, Nextflow queries `https://registry.nextflow.io` first, then `https://registry.myorg.com`, and finally `https://private.registry.nextflow.io`. The public registry is queried only because it is listed explicitly.
+In this example, Nextflow queries `https://registry.myorg.com` first, then `https://registry.nextflow.io`. The public registry is queried only because it is listed explicitly.
 
 :::note
-The `apiKey` authenticates with the primary (first) registry.
+The `apiKey` authenticates only with the primary (first) registry. The other registries get no key.
 :::
 
 :::tip
