@@ -59,7 +59,6 @@ import java.util.Optional;
 import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.services.s3.model.*;
@@ -70,6 +69,7 @@ import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Sets;
 import nextflow.cloud.aws.AwsClientFactory;
 import nextflow.cloud.aws.config.AwsConfig;
+import nextflow.cloud.aws.nio.util.IOUtils;
 import nextflow.cloud.aws.nio.util.S3MultipartOptions;
 import nextflow.cloud.aws.nio.util.S3ObjectId;
 import nextflow.cloud.aws.nio.util.S3ObjectSummaryLookup;
@@ -368,112 +368,73 @@ public class S3FileSystemProvider extends FileSystemProvider implements FileSyst
         Preconditions.checkArgument(path instanceof S3Path,
                 "path must be an instance of %s", S3Path.class.getName());
         final S3Path s3Path = (S3Path) path;
-        final Path fileName = path.getFileName();
-        if (fileName == null)
-            throw new IOException(String.format("The specified path is a directory: %s", path));
-
-        final boolean writable = options.contains(StandardOpenOption.WRITE)
-                || options.contains(StandardOpenOption.APPEND);
-        final boolean deleteOnClose = options.contains(StandardOpenOption.DELETE_ON_CLOSE);
-        final boolean createAllowed = writable
-                && (options.contains(StandardOpenOption.CREATE) || options.contains(StandardOpenOption.CREATE_NEW));
-        final boolean truncateExisting = writable && options.contains(StandardOpenOption.TRUNCATE_EXISTING);
-
         // we resolve to a file inside the temp folder with the s3path name
-        final Path tempDir = createTempDir();
-        final Path tempFile = tempDir.resolve(fileName.toString());
-        boolean existed = false;
-        final SeekableByteChannel seekable;
+        final Path tempFile = createTempDir().resolve(path.getFileName().toString());
 
         try {
-            try (ResponseInputStream<GetObjectResponse> is = s3Path.getFileSystem().getClient()
-                    .getObject(s3Path.getBucket(), s3Path.getKey())) {
-                if (is == null)
-                    throw new IOException(String.format("The specified path is a directory: %s", path));
+            InputStream is = s3Path.getFileSystem().getClient()
+                    .getObject(s3Path.getBucket(), s3Path.getKey());
 
-                try {
-                    Files.copy(is, tempFile);
-                }
-                catch (IOException | RuntimeException e) {
-                    is.abort();
-                    throw e;
-                }
-                existed = true;
-            }
-            catch (NoSuchFileException e) {
-                // When opening for writing with CREATE/CREATE_NEW the remote object is allowed to
-                // not exist yet — the temp file will be created and uploaded on close. For any
-                // other open mode propagate the original exception so the caller sees the real
-                // s3:// path.
-                if (!createAllowed) {
-                    throw e;
-                }
-                log.trace("S3 object does not exist yet, will be created on close: {}", FilesEx.toUriString(s3Path));
-            }
+            if (is == null)
+                throw new IOException(String.format("The specified path is a directory: %s", path));
 
-            // and we can use the File SeekableByteChannel implementation
-            seekable = Files.newByteChannel(tempFile, options);
+            Files.write(tempFile, IOUtils.toByteArray(is));
         }
-        catch (Throwable t) {
-            cleanupTemp(tempFile, tempDir, t);
-            throw t;
+        catch (NoSuchFileException e) {
+            // When opening for CREATE/CREATE_NEW the remote object is allowed to not exist yet
+            // — the temp file will be created and uploaded on close. For any other open mode
+            // propagate the original exception so the caller sees the real s3:// path.
+            if (!options.contains(StandardOpenOption.CREATE) && !options.contains(StandardOpenOption.CREATE_NEW)) {
+                throw e;
+            }
+            log.trace("S3 object does not exist yet, will be created on close: {}", FilesEx.toUriString(s3Path));
         }
 
-        final boolean initiallyModified = !existed || truncateExisting;
-        final List<Tag> tags = s3Path.getTagsList();
-        final String contentType = s3Path.getContentType();
+        // and we can use the File SeekableByteChannel implementation
+        final SeekableByteChannel seekable = Files .newByteChannel(tempFile, options);
+        final List<Tag> tags = ((S3Path) path).getTagsList();
+        final String contentType = ((S3Path) path).getContentType();
+        final boolean writable = options.contains(StandardOpenOption.WRITE) || options.contains(StandardOpenOption.APPEND);
 
         return new SeekableByteChannel() {
-            private final AtomicBoolean closed = new AtomicBoolean(false);
-            private volatile boolean modified = initiallyModified;
-
             @Override
             public boolean isOpen() {
-                return !closed.get() && seekable.isOpen();
+                return seekable.isOpen();
             }
 
             @Override
             public void close() throws IOException {
-                if (!closed.compareAndSet(false, true)) {
+
+                if (!seekable.isOpen()) {
                     return;
                 }
-                Throwable primary = null;
-                try {
-                    seekable.close();
-                    if (deleteOnClose) {
-                        s3Path.getFileSystem()
-                                .getClient()
-                                .deleteObject(s3Path.getBucket(), s3Path.getKey());
-                    }
-                    else if (modified) {
+                seekable.close();
+                // upload the content where the seekable ends (close)
+                if (Files.exists(tempFile)) {
+                    if (writable) {
                         s3Path.getFileSystem()
                                 .getClient()
                                 .putObject(s3Path.getBucket(), s3Path.getKey(), tempFile, tags, contentType);
                     }
                 }
-                catch (Throwable t) {
-                    primary = t;
-                    throw t;
+                else {
+                    // delete: check option delete_on_close
+                    s3Path.getFileSystem().
+                        getClient().deleteObject(s3Path.getBucket(), s3Path.getKey());
                 }
-                finally {
-                    cleanupTemp(tempFile, tempDir, primary);
-                }
+                // and delete the temp dir
+                Files.deleteIfExists(tempFile);
+                Files.deleteIfExists(tempFile.getParent());
             }
 
             @Override
             public int write(ByteBuffer src) throws IOException {
-                final int written = seekable.write(src);
-                if (written > 0) {
-                    modified = true;
-                }
-                return written;
+                return seekable.write(src);
             }
 
             @Override
             public SeekableByteChannel truncate(long size) throws IOException {
-                seekable.truncate(size);
-                modified = true;
-                return this;
+                return seekable.truncate(size);
             }
 
             @Override
@@ -489,8 +450,7 @@ public class S3FileSystemProvider extends FileSystemProvider implements FileSyst
             @Override
             public SeekableByteChannel position(long newPosition)
                     throws IOException {
-                seekable.position(newPosition);
-                return this;
+                return seekable.position(newPosition);
             }
 
             @Override
@@ -498,31 +458,6 @@ public class S3FileSystemProvider extends FileSystemProvider implements FileSyst
                 return seekable.position();
             }
         };
-    }
-
-    private static void cleanupTemp(Path tempFile, Path tempDir, Throwable primary) {
-        try {
-            Files.deleteIfExists(tempFile);
-        }
-        catch (IOException e) {
-            if (primary != null) {
-                primary.addSuppressed(e);
-            }
-            else {
-                log.debug("Failed to delete temporary file: {}", tempFile, e);
-            }
-        }
-        try {
-            Files.deleteIfExists(tempDir);
-        }
-        catch (IOException e) {
-            if (primary != null) {
-                primary.addSuppressed(e);
-            }
-            else {
-                log.debug("Failed to delete temporary directory: {}", tempDir, e);
-            }
-        }
     }
 
     /**

@@ -362,9 +362,25 @@ public class S3Client {
      * @see software.amazon.awssdk.services.s3.S3Client#putObject
      */
     public PutObjectResponse putObject(String bucket, String keyName, InputStream inputStream, List<Tag> tags, String contentType, long contentLength) throws IOException {
-        PutObjectRequest req = preparePutObjectRequest(
-            PutObjectRequest.builder().bucket(bucket).key(keyName),
-            tags, contentType, null);
+        PutObjectRequest.Builder reqBuilder = PutObjectRequest.builder()
+            .bucket(bucket)
+            .key(keyName);
+        if( cannedAcl != null ) {
+            reqBuilder.acl(cannedAcl);
+        }
+        if( tags != null && !tags.isEmpty()) {
+            reqBuilder.tagging(Tagging.builder().tagSet(tags).build());
+        }
+        if( kmsKeyId != null ) {
+            reqBuilder.ssekmsKeyId(kmsKeyId);
+        }
+        if( storageEncryption!=null ) {
+            reqBuilder.serverSideEncryption(storageEncryption);
+        }
+        if( contentType!=null ) {
+            reqBuilder.contentType(contentType);
+        }
+        PutObjectRequest req = reqBuilder.build();
         if( log.isTraceEnabled() ) {
             log.trace("S3 PutObject request {}", req);
         }
