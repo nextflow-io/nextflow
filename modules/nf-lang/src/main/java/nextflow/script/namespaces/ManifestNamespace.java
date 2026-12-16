@@ -79,6 +79,12 @@ public interface ManifestNamespace extends Namespace {
     """)
     String getIcon();
 
+    @Constant("keywords")
+    @Description("""
+        List of keywords that describe the project.
+    """)
+    List<String> getKeywords();
+
     @Constant("license")
     @Description("""
         Project license.

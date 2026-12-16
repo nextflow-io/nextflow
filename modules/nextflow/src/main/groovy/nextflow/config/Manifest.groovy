@@ -105,6 +105,12 @@ class Manifest implements ConfigScope {
 
     @ConfigOption
     @Description("""
+        List of keywords that describe the project.
+    """)
+    final List<String> keywords
+
+    @ConfigOption
+    @Description("""
         Project license.
     """)
     final String license
@@ -159,6 +165,7 @@ class Manifest implements ConfigScope {
         gitmodules = opts.gitmodules
         homePage = opts.homePage as String
         icon = opts.icon as String
+        keywords = parseKeywords(opts.keywords)
         license = opts.license as String
         mainScript = opts.mainScript as String ?: DEFAULT_MAIN_FILE_NAME
         name = opts.name as String
@@ -186,6 +193,14 @@ class Manifest implements ConfigScope {
         }
     }
 
+    private static List<String> parseKeywords(Object value) {
+        if( !value )
+            return Collections.emptyList()
+        if( value instanceof Collection )
+            return value.collect { it as String }
+        throw new AbortOperationException("Invalid setting for `manifest.keywords` config option -- should be a list of strings")
+    }
+
     Map toMap() {
         return [
             author: author,
@@ -200,6 +215,7 @@ class Manifest implements ConfigScope {
             doi: doi,
             docsUrl: docsUrl,
             icon: icon,
+            keywords: keywords,
             diagram: diagram,
             organization: organization,
             license: license,
