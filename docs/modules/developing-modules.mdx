@@ -15,7 +15,7 @@ Use the `module create` command to scaffold a new module with the required files
 $ nextflow module create myorg/my-module
 ```
 
-The namespace and name must be lowercase, and may contain digits, dots, underscores, and hyphens. The name of the process or workflow *definition* in `main.nf` is independent of the module name -- by convention it is the module name in uppercase, e.g. `HELLO` for module `myorg/hello`.
+The namespace and name must be lowercase, and may contain digits, dots, underscores, and hyphens. See [Style](#style) for how to name the definition in `main.nf`.
 
 If you omit the name, the command prompts you for details:
 
@@ -25,7 +25,7 @@ $ nextflow module create
 
 The command creates a module directory with the following files:
 
-- `main.nf`: The module script containing your process definition.
+- `main.nf`: The module script containing your process or workflow definition.
 - `meta.yml`: The module spec describing metadata, inputs, and outputs.
 - `README.md`: Documentation for the module.
 
@@ -53,11 +53,32 @@ modules/
         └── templates/       # Optional: Process script templates
 ```
 
+A workflow module has the same files, plus a `modules/` directory that holds the modules it includes:
+
+```
+modules/
+└── myorg/
+    └── fastq_qc/
+        ├── .module-info
+        ├── README.md
+        ├── main.nf          # Includes myorg/fastqc
+        ├── meta.yml
+        └── modules/         # Dependencies of this module
+            └── myorg/
+                └── fastqc/
+                    ├── .module-info
+                    ├── README.md
+                    ├── main.nf
+                    └── meta.yml
+```
+
+When you install a workflow module, Nextflow installs each dependency into the `modules/` directory of the module that includes it. A dependency that is itself a workflow module gets its own `modules/` directory. `module publish` leaves the `modules/` directory out of the published module.
+
 Local modules that are not intended for publishing do not need to follow this structure, although it is recommended as a best practice.
 
 ### main.nf
 
-The `main.nf` file contains the process definition. For example, a simple module wrapping FastQC:
+The `main.nf` file contains the process or workflow definition. For example, a process module wrapping FastQC:
 
 ```nextflow
 process FASTQC {
@@ -81,22 +102,172 @@ process FASTQC {
 }
 ```
 
+A workflow module includes other modules and connects them. For example, a workflow module that runs the FastQC module above:
+
+```nextflow
+include { FASTQC } from 'myorg/fastqc'
+
+workflow FASTQ_QC {
+    take:
+    reads
+
+    main:
+    FASTQC(reads)
+
+    emit:
+    html = FASTQC.out.html
+    zip  = FASTQC.out.zip
+}
+```
+
 Registry modules are subject to the following constraints:
 
 - The module must contain a single script called `main.nf`
 - The module must define a single process or named workflow
-- The module may define an entry workflow to override the default behavior of `module run`.
+- A process module may define an entry workflow to override the default behavior of `module run`. A workflow module cannot define an entry workflow.
 - The module may define any number of functions and types
+- The module may include only registry modules, not local scripts
 
-Local scripts can define any number of processes, workflows, functions, and types. As a best practice, each process and named workflow should be defined in its own script.
+Local scripts can define any number of processes, workflows, functions, and types.
+
+### Dependencies
+
+A workflow module includes other modules by name, the same way as a pipeline. Includes in the module's `main.nf` resolve against the module's own `modules/` directory, not the pipeline's.
+
+An include does not specify a version, so the module's `meta.yml` pins each included module in `requires.modules` as `namespace/name@version`:
+
+```yaml
+requires:
+  modules:
+    - myorg/fastqc@1.0.0
+```
+
+`requires.modules` must list exactly the modules that `main.nf` includes, without their own dependencies. Each dependency pins those in its own `meta.yml`.
+
+To add a dependency while developing a workflow module, install it from the module directory, then include it in `main.nf`:
+
+```console
+$ cd modules/myorg/fastq_qc
+$ nextflow module install myorg/fastqc
+```
+
+[`module spec`](#generating-a-module-spec) then fills in `requires.modules` from the includes. It keeps the versions already listed in `meta.yml`, and takes the version of a new dependency from its copy in the module's `modules/` directory.
 
 ### meta.yml
 
-The `meta.yml` file contains the module's metadata, including its name, version, description, authors, and input/output specifications. The registry uses this file to display module information and generate usage templates.
+The `meta.yml` file is the module spec. It contains the module's metadata, inputs, and outputs. The registry uses this file to display module information and generate usage templates.
+
+You do not usually write this file by hand. `module create` writes a starter `meta.yml`, and [`module spec`](#generating-a-module-spec) generates it from `main.nf`: the module kind, inputs, outputs, topics, and `requires.modules`. You then fill in the descriptions and any fields it cannot infer.
+
+The following fields are required:
+
+| Field | Description |
+| --- | --- |
+| `name` | Module name, in the form `namespace/name`. |
+| `version` | Module version, in the form `MAJOR.MINOR.PATCH` with an optional `-suffix`, e.g. `1.0.0`. |
+| `description` | Description of the module. |
+| `license` | SPDX license identifier of the module code, e.g. `MIT`. |
+
+The following fields are optional:
+
+| Field | Description |
+| --- | --- |
+| `kind` | `Process` (default) or `Workflow`. |
+| `keywords` | Keywords for search. |
+| `authors` | Original authors, preferably GitHub handles. |
+| `maintainers` | Current maintainers, preferably GitHub handles. |
+| `requires.nextflow` | Nextflow version constraint, e.g. `">=25.10.0"`. |
+| `requires.modules` | Modules included by the module script, as `namespace/name@version`. See [Dependencies](#dependencies). |
+| `tools` | Software tools used by the module. Process modules only. |
+| `input` | Module inputs. |
+| `output` | Module outputs. |
+| `topics` | Outputs sent to topic channels. Process modules only. |
+
+Each entry in `input`, `output`, and `topics` has a `type` and a `description`. It can also have a `name`, a file `pattern`, a list of allowed values (`enum`), and `ontologies`. The `type` is one of `boolean`, `float`, `integer`, `string`, `list`, `map`, `file`, `directory`, `channel`, `value`, or `record`. Write a tuple as a list of entries.
+
+Each tool in `tools` has a `description` and at least one of `homepage`, `documentation`, `tool_dev_url`, or `doi`. It can also have a `licence` (a list of SPDX identifiers) and a bio.tools `identifier`.
+
+The `input` and `output` sections depend on the module kind:
+
+- For a process module, they describe the process `input:` and `output:` blocks. The number of inputs must match the process. If you declare outputs or topics, their number must match too.
+- For a workflow module, they describe the workflow `take:` and `emit:` sections. If you declare them, their number must match the workflow. `module spec` can infer types only from a workflow with static types, so fill in the types of an untyped workflow by hand.
+
+`module validate` rejects any `TODO` placeholder that `module spec` leaves in a type or description.
+
+The following example shows the spec of the FastQC process module above:
+
+```yaml
+name: myorg/fastqc
+version: 1.0.0
+kind: Process
+description: Run FastQC on sequencing reads
+keywords:
+  - quality control
+  - fastq
+license: MIT
+authors:
+  - "@myname"
+tools:
+  - fastqc:
+      description: A quality control tool for high throughput sequence data
+      homepage: https://www.bioinformatics.babraham.ac.uk/projects/fastqc/
+      licence: ["GPL-2.0-only"]
+input:
+  - - name: meta
+      type: map
+      description: Sample metadata
+    - name: reads
+      type: file
+      description: FastQ files
+      pattern: "*.{fastq,fastq.gz}"
+output:
+  - - name: meta
+      type: map
+      description: Sample metadata
+    - name: html
+      type: file
+      description: FastQC report
+      pattern: "*.html"
+  - - name: meta
+      type: map
+      description: Sample metadata
+    - name: zip
+      type: file
+      description: FastQC report archive
+      pattern: "*.zip"
+```
+
+The following example shows the spec of the `FASTQ_QC` workflow module above:
+
+```yaml
+name: myorg/fastq_qc
+version: 1.0.0
+kind: Workflow
+description: Quality control of sequencing reads with FastQC
+license: MIT
+authors:
+  - "@myname"
+requires:
+  modules:
+    - myorg/fastqc@1.0.0
+input:
+  - name: reads
+    type: channel
+    description: Channel of sample metadata and FastQ files
+output:
+  - name: html
+    type: channel
+    description: FastQC reports
+  - name: zip
+    type: channel
+    description: FastQC report archives
+```
+
+`module validate` checks the `meta.yml` against the [module JSON schema](https://github.com/nextflow-io/schemas/blob/main/module/v1/schema.json).
 
 ### README.md
 
-The `README.md` file provides documentation for the module. It should describe what the module does, the tools it wraps, and any configuration requirements.
+The `README.md` file provides documentation for the module. See [Style](#style) for what to include.
 
 ### resources
 
@@ -178,7 +349,7 @@ Use `-dry-run` to preview the generated spec without writing to disk:
 $ nextflow module spec -dry-run myorg/my-module
 ```
 
-When generating the module spec for the first time, provide required fields directly to avoid `TODO` placeholders in the generated file:
+When generating the module spec for the first time, provide the required fields directly, since `module spec` cannot infer them from `main.nf`:
 
 ```console
 $ nextflow module spec \
@@ -227,6 +398,15 @@ workflow {
     results_ch.view()
 }
 ```
+
+## Style
+
+Follow these conventions when writing a module:
+
+- Name the process or workflow definition after the module, in uppercase, e.g. `HELLO` for module `myorg/hello`. The definition name is independent of the module name, but `module create` follows this convention.
+- Define each process and named workflow in its own script, including in local modules.
+- Describe in `README.md` what the module does, the tools it wraps, and any configuration requirements.
+- List authors and maintainers in `meta.yml` by GitHub handle.
 
 [cli-module-create]: ../reference/cli/module#module-create
 [cli-module-spec]: ../reference/cli/module#module-spec
