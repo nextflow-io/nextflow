@@ -41,7 +41,7 @@ class RegistryClientFactory {
         // the configured registries are authoritative: use exactly the URLs declared in the
         // `registry` scope (which falls back to the default registry when none are configured)
         final urls = cfg.allUrls as List<String>
-        // `getApiKey(url)` is the rule plugins and pipelines use: a private key never reaches the public registry
+        // `getApiKey(url)` is the rule plugins and pipelines use: only the primary registry gets the key
         final Map<String,String> keys = urls.collectEntries { String url -> [(url): cfg.getApiKey(url)] }
         return RegistryClient.withApiKeys(urls, keys, httpClient())
     }
