@@ -52,7 +52,7 @@ class TerminalSize {
      */
     @PackageScope
     synchronized int[] size() {
-        final now = System.currentTimeMillis()
+        final now = now()
         if( timestamp == 0 || now - timestamp > CACHE_MILLIS ) {
             final result = parse(query())
             rows = result ? result[0] : DEFAULT_ROWS
@@ -63,18 +63,21 @@ class TerminalSize {
     }
 
     @PackageScope
+    long now() { System.currentTimeMillis() }
+
+    @PackageScope
     String query() {
         try {
             final proc = new ProcessBuilder('stty', 'size')
                 .redirectInput(new File('/dev/tty'))
                 .redirectError(ProcessBuilder.Redirect.DISCARD)
                 .start()
-            final out = proc.inputStream.text
+            // the output is a few bytes, so it fits in the pipe buffer until the process exits
             if( !proc.waitFor(1, TimeUnit.SECONDS) ) {
                 proc.destroyForcibly()
                 return null
             }
-            return proc.exitValue() == 0 ? out : null
+            return proc.exitValue() == 0 ? proc.inputStream.text : null
         }
         catch( Exception e ) {
             // no controlling terminal or stty not available

@@ -67,4 +67,21 @@ class TerminalSizeTest extends Specification {
         first == [30, 100] as int[]
         second == [30, 100] as int[]
     }
+
+    def 'should query again when the cache expires'() {
+        given:
+        def terminal = Spy(TerminalSize)
+
+        when:
+        def first = terminal.size()
+        def second = terminal.size()
+        def third = terminal.size()
+
+        then:
+        3 * terminal.now() >>> [1_000L, 1_500L, 2_500L]
+        2 * terminal.query() >>> ['30 100', '40 120']
+        first == [30, 100] as int[]
+        second == [30, 100] as int[]
+        third == [40, 120] as int[]
+    }
 }

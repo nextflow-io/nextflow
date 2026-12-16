@@ -16,8 +16,8 @@
 
 package nextflow.trace
 
+import static nextflow.util.Ansi.*
 import static nextflow.util.LoggerHelper.*
-import static org.fusesource.jansi.Ansi.*
 
 import java.util.regex.Pattern
 
@@ -25,12 +25,12 @@ import groovy.transform.CompileStatic
 import nextflow.Session
 import nextflow.SysEnv
 import nextflow.trace.event.TaskEvent
+import nextflow.util.Ansi
+import nextflow.util.AnsiConsole
 import nextflow.util.Duration
 import nextflow.util.SysHelper
 import nextflow.util.TerminalSize
 import nextflow.util.Threads
-import org.fusesource.jansi.Ansi
-import org.fusesource.jansi.AnsiConsole
 /**
  * Implements an observer which display workflow
  * execution progress and notifications using
