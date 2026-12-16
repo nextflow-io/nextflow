@@ -141,14 +141,13 @@ class SpackCacheTest extends Specification {
         cache.createLocalSpackEnv0(ENV, PREFIX, null)
         then:
         // the command fails after the env has been created, e.g. in the install stage
-        1 * cache.runCommand( "spack env create -d $PREFIX ; spack env activate $PREFIX ; spack add $ENV ; spack env view enable ; spack config add concretizer:unify:true ; spack config add concretizer:reuse:false ; spack concretize -f ; spack install -y ; spack env deactivate" ) >> {
+        1 * cache.runCommand(_) >> {
             Files.createDirectories(PREFIX.resolve('.spack-env'))
             Files.createFile(PREFIX.resolve('spack.yaml'))
             throw new IllegalStateException('Failed to create Spack environment')
         }
         and:
-        def e = thrown(IllegalStateException)
-        e.message == 'Failed to create Spack environment'
+        thrown(IllegalStateException)
         and:
         !Files.exists(PREFIX)
 

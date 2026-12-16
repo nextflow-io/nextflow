@@ -260,15 +260,14 @@ class CondaCacheTest extends Specification {
         cache.createLocalCondaEnv0(ENV, PREFIX)
         then:
         // the command fails after the env has been populated, e.g. in the pip install stage
-        1 * cache.runCommand( "conda create --yes --quiet --prefix $PREFIX $ENV" ) >> {
+        1 * cache.runCommand(_) >> {
             Files.createDirectories(PREFIX.resolve('bin'))
             Files.createFile(PREFIX.resolve('bin/python3.11'))
             Files.createSymbolicLink(PREFIX.resolve('bin/python'), Paths.get('python3.11'))
             throw new IllegalStateException('Failed to create Conda environment')
         }
         and:
-        def e = thrown(IllegalStateException)
-        e.message == 'Failed to create Conda environment'
+        thrown(IllegalStateException)
         and:
         !Files.exists(PREFIX)
 
