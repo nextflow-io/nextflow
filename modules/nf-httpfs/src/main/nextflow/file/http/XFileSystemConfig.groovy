@@ -19,6 +19,7 @@ package nextflow.file.http
 import groovy.transform.CompileStatic
 import groovy.transform.PackageScope
 import nextflow.SysEnv
+import nextflow.util.Duration
 import nextflow.util.TestOnly
 
 /**
@@ -28,8 +29,6 @@ import nextflow.util.TestOnly
  */
 @CompileStatic
 class XFileSystemConfig {
-
-    private static volatile XFileSystemConfig instance = new XFileSystemConfig()
 
     static final public String  DEFAULT_RETRY_CODES = '404,410,429,500,502,503,504'
 
@@ -41,9 +40,20 @@ class XFileSystemConfig {
 
     static final public int DEFAULT_MAX_ATTEMPTS = 3
 
-    static final public int DEFAULT_CONNECT_TIMEOUT = 30_000
+    static final public Duration DEFAULT_CONNECT_TIMEOUT = Duration.of('30s')
 
-    static final public int DEFAULT_READ_TIMEOUT = 90_000
+    static final public Duration DEFAULT_READ_TIMEOUT = Duration.of('90s')
+
+    /**
+     * The timeout variables are shared with the other Nextflow HTTP clients, see {@code nextflow.scm.RepositoryProvider}
+     */
+    static final public String CONNECT_TIMEOUT_ENV = 'NXF_HTTPCLIENT_CONNECT_TIMEOUT'
+
+    static final public String READ_TIMEOUT_ENV = 'NXF_HTTPCLIENT_READ_TIMEOUT'
+
+    // created on first use, so an invalid variable surfaces as an IllegalArgumentException
+    // instead of an ExceptionInInitializerError
+    private static volatile XFileSystemConfig instance
 
     private int maxAttempts = DEFAULT_MAX_ATTEMPTS
 
@@ -53,9 +63,9 @@ class XFileSystemConfig {
 
     private List<Integer> retryCodes
 
-    private int connectTimeout = DEFAULT_CONNECT_TIMEOUT
+    private Duration connectTimeout = DEFAULT_CONNECT_TIMEOUT
 
-    private int readTimeout = DEFAULT_READ_TIMEOUT
+    private Duration readTimeout = DEFAULT_READ_TIMEOUT
 
     XFileSystemConfig() {
         this(SysEnv.get())
@@ -66,12 +76,26 @@ class XFileSystemConfig {
         backOffBase = config(env, 'NXF_HTTPFS_BACKOFF_BASE', DEFAULT_BACK_OFF_BASE) as Integer
         backOffDelay = config(env, 'NXF_HTTPFS_DELAY', DEFAULT_BACK_OFF_DELAY) as Integer
         retryCodes = config(env, 'NXF_HTTPFS_RETRY_CODES', DEFAULT_RETRY_CODES).tokenize(',').collect( val -> val as Integer )
-        connectTimeout = config(env, 'NXF_HTTPFS_CONNECT_TIMEOUT', DEFAULT_CONNECT_TIMEOUT) as Integer
-        readTimeout = config(env, 'NXF_HTTPFS_READ_TIMEOUT', DEFAULT_READ_TIMEOUT) as Integer
+        connectTimeout = duration(env, CONNECT_TIMEOUT_ENV, DEFAULT_CONNECT_TIMEOUT)
+        readTimeout = duration(env, READ_TIMEOUT_ENV, DEFAULT_READ_TIMEOUT)
+        if( connectTimeout.toMillis() <= 0 )
+            throw new IllegalArgumentException("Variable ${CONNECT_TIMEOUT_ENV} must be greater than zero - offending value: ${connectTimeout}")
     }
 
     private static String config(Map<String,String> env, String name, def defValue) {
         return env.containsKey(name) ? env.get(name) : defValue.toString()
+    }
+
+    private static Duration duration(Map<String,String> env, String name, Duration defValue) {
+        final value = env.get(name)
+        if( value == null )
+            return defValue
+        try {
+            return Duration.of(value)
+        }
+        catch( IllegalArgumentException e ) {
+            throw new IllegalArgumentException("Variable ${name} is not a valid duration - offending value: ${value}", e)
+        }
     }
 
     static String config(String name, def defValue) {
@@ -86,11 +110,29 @@ class XFileSystemConfig {
 
     List<Integer> retryCodes() { retryCodes }
 
-    int connectTimeout() { connectTimeout }
+    /**
+     * @return The max time to establish a connection, in milliseconds
+     */
+    int connectTimeout() { toMillis(connectTimeout) }
 
-    int readTimeout() { readTimeout }
+    /**
+     * @return The max time to wait for data once connected, in milliseconds, or {@code 0} to wait indefinitely
+     */
+    int readTimeout() { toMillis(readTimeout) }
 
-    static XFileSystemConfig config() { return instance }
+    static private int toMillis(Duration duration) {
+        return (int) Math.min(duration.toMillis(), (long) Integer.MAX_VALUE)
+    }
+
+    static XFileSystemConfig config() {
+        if( instance == null ) {
+            synchronized (XFileSystemConfig) {
+                if( instance == null )
+                    instance = new XFileSystemConfig()
+            }
+        }
+        return instance
+    }
 
     /**
      * Replace the global config used by all providers, or reload it

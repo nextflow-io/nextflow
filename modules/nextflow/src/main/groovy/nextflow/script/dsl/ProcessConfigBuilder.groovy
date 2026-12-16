@@ -216,7 +216,7 @@ class ProcessConfigBuilder extends ProcessBuilder {
                     value.each { k,v -> if(!ext.containsKey(k)) ext.put(k,v) }
                 }
             }
-            else if( !config.containsKey(key) || (ProcessConfig.DEFAULT_CONFIG.containsKey(key) && current==ProcessConfig.DEFAULT_CONFIG.get(key)) ) {
+            else if( !config.containsKey(key) || config.isDefault(key) ) {
                 putWithRepeat(key, value)
             }
         }

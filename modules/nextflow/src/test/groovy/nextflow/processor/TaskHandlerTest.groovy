@@ -485,7 +485,7 @@ class TaskHandlerTest extends Specification {
         def token = 'Y2FwYWJpbGl0eS10b2tlbi0zMi1ieXRlcw'
         def script = "exec '/opt/nf-agent/agent-rpc' '--endpoint' 'driver:41235' " +
             "'--invocation' 'inv-1' '--fingerprint' 'aabb' '--token' '${token}' '--' '/usr/bin/node' 'runner.mjs'"
-        def agentInfo = new AgentTaskInfo('pi', 'openai/gpt-5-mini', 'be helpful', null, 'p', 20, null, null, null)
+        def agentInfo = new AgentTaskInfo('pi', 'openai/gpt-6-luna', 'be helpful', null, 'p', 20, null, null, null)
         def task = new TaskRun(id: new TaskId(7), name: 'agentTask', script: script,
             config: new TaskConfig([(AgentTaskInfo.CONFIG_KEY): agentInfo]))
         task.processor = Mock(TaskProcessor)

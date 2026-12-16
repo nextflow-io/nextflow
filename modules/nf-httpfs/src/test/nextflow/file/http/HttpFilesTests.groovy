@@ -31,6 +31,7 @@ import groovy.transform.CompileStatic
 import org.junit.Rule
 import spock.lang.IgnoreIf
 import spock.lang.Specification
+import spock.lang.Timeout
 
 import static com.github.tomakehurst.wiremock.client.WireMock.*
 
@@ -69,6 +70,35 @@ class HttpFilesTests extends Specification {
     private String stubMissing(String name) {
         wireMockRule.stubFor(get(urlEqualTo(name)).willReturn(aResponse().withStatus(404)))
         return "http://localhost:${wireMockRule.port()}${name}"
+    }
+
+    @Timeout(30)
+    def 'should time out reading a stalled download' () {
+        given:
+        XFileSystemConfig.reset(new XFileSystemConfig([NXF_HTTPCLIENT_READ_TIMEOUT: '1s', NXF_HTTPFS_DELAY: '0']))
+        and:
+        // send half of the declared content, then stall without closing the connection
+        def release = new java.util.concurrent.CountDownLatch(1)
+        HttpServer server = HttpServer.create(new InetSocketAddress(0), 0)
+        server.createContext('/', { HttpExchange exchange ->
+            exchange.sendResponseHeaders(200, 100)
+            exchange.responseBody.write(new byte[50])
+            exchange.responseBody.flush()
+            // bounded, so the test fails instead of hanging if the read timeout is not applied
+            release.await(10, java.util.concurrent.TimeUnit.SECONDS)
+            exchange.close()
+        } as HttpHandler)
+        server.start()
+
+        when:
+        def path = Paths.get(new URI("http://localhost:${server.address.port}/data.bin"))
+        Files.newInputStream(path).withCloseable { it.readAllBytes() }
+        then:
+        thrown(SocketTimeoutException)
+
+        cleanup:
+        release.countDown()
+        server?.stop(0)
     }
 
     def 'should read a http file' () {
