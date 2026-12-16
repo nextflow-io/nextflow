@@ -22,7 +22,6 @@ import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
-import java.util.regex.Pattern
 
 import com.github.zafarkhaja.semver.Version
 import dev.failsafe.Failsafe
@@ -34,7 +33,6 @@ import groovy.transform.CompileStatic
 import groovy.transform.PackageScope
 import groovy.util.logging.Slf4j
 import nextflow.BuildInfo
-import nextflow.SysEnv
 import nextflow.config.RegistryConfig
 import nextflow.extension.Bolts
 import nextflow.extension.FilesEx
@@ -46,7 +44,7 @@ import org.pf4j.PluginRuntimeException
 import org.pf4j.PluginState
 import org.pf4j.PluginWrapper
 import org.pf4j.RuntimeMode
-import org.pf4j.update.DefaultUpdateRepository
+import org.pf4j.update.FileDownloader
 import org.pf4j.update.PluginInfo
 import org.pf4j.update.UpdateManager
 import org.pf4j.update.UpdateRepository
@@ -62,8 +60,6 @@ import org.pf4j.util.FileUtils
 @Slf4j
 @CompileStatic
 class PluginUpdater extends UpdateManager {
-
-    static final public Pattern META_REGEX = ~/(.+)-(\d+\.\d+\.\d+\S*)-meta\.json/
 
     private CustomPluginManager pluginManager
 
@@ -81,13 +77,21 @@ class PluginUpdater extends UpdateManager {
     @PackageScope
     final Map<String,String> aliases = new ConcurrentHashMap<>()
 
+    // last metadata error per plugin id, used as the cause when the plugin is not found
+    private final Map<String,PluginRuntimeException> metadataErrors = new ConcurrentHashMap<>()
+
     protected PluginUpdater(CustomPluginManager pluginManager) {
         super(pluginManager)
         this.pluginManager = pluginManager
     }
 
     PluginUpdater(CustomPluginManager pluginManager, Path pluginsRoot, URL repo, boolean offline) {
-        super(pluginManager, wrap(repo, pluginsRoot, offline))
+        this(pluginManager, wrap(repo, pluginsRoot, offline), pluginsRoot, offline)
+    }
+
+    @PackageScope
+    PluginUpdater(CustomPluginManager pluginManager, List<UpdateRepository> repos, Path pluginsRoot, boolean offline) {
+        super(pluginManager, repos)
         this.offline = offline
         this.pluginsStore = pluginsRoot
         this.pluginManager = pluginManager
@@ -163,19 +167,15 @@ class PluginUpdater extends UpdateManager {
             result.add(new LocalUpdateRepository('downloaded', local))
         }
         else {
-            def remoteRepo = remote.path.endsWith('.json')
-                ? new DefaultUpdateRepository('nextflow.io', remote)
-                : new HttpPluginRepository('registry', remote.toURI())
-
+            final remoteRepo = new HttpPluginRepository(DEFAULT_REGISTRY_ID, remote.toURI())
             log.debug "Using plugin repository: ${remoteRepo.getClass().getSimpleName()} [${remoteRepo.id}]; url=${remote}"
             result.add(remoteRepo)
-            result.addAll(customRepos())
         }
         return result
     }
 
-    /** Ids of the default registry repositories created by {@link #wrap} */
-    private static final List<String> DEFAULT_REGISTRY_REPO_IDS = ['registry', 'nextflow.io']
+    /** Id of the default registry repository created by {@link #wrap} */
+    private static final String DEFAULT_REGISTRY_ID = 'registry'
 
     /**
      * Apply the plugin registry endpoints declared in the {@code registry} config scope.
@@ -198,12 +198,12 @@ class PluginUpdater extends UpdateManager {
     void addRegistryRepos(RegistryConfig registryConfig) {
         if( offline || !registryConfig || registryReposApplied )
             return
-        registryReposApplied = true
         final urls = registryConfig.getAllUrls()
-        // the configured registries take over: drop the default registry repository(ies).
+        registryReposApplied = true
+        // the configured registries take over: drop the default registry repository.
         // Mutate the list directly rather than removeRepository(id): pf4j-update 2.3.0 logs a
         // misleading "Repository with id X not found" warning even on a successful removal.
-        this.@repositories.removeIf { it.id in DEFAULT_REGISTRY_REPO_IDS }
+        this.@repositories.removeIf { it.id == DEFAULT_REGISTRY_ID }
         final existingIds = this.@repositories*.id as Set
         int counter = 0
         for( String url : urls ) {
@@ -211,7 +211,7 @@ class PluginUpdater extends UpdateManager {
             while( repoId in existingIds )
                 repoId = "registry-${counter++}"
             existingIds.add(repoId)
-            final repo = new HttpPluginRepository(repoId, URI.create(url))
+            final repo = new HttpPluginRepository(repoId, URI.create(url), registryConfig.getApiKey(url))
             log.debug "Adding plugin repository: ${repo.getClass().getSimpleName()} [${repo.id}]; url=${url}"
             addRepository(repo)
         }
@@ -254,6 +254,19 @@ class PluginUpdater extends UpdateManager {
     }
 
     /**
+     * Download with the registry that serves the release URL: releases are merged across
+     * registries, so the first registry that has the plugin may not be the one with the release.
+     */
+    @Override
+    protected FileDownloader getFileDownloader(String pluginId) {
+        final fallback = super.getFileDownloader(pluginId)
+        return { URL fileUrl ->
+            final repo = this.@repositories.find { it instanceof HttpPluginRepository && it.serves(fileUrl) }
+            (repo ? repo.fileDownloader : fallback).downloadFile(fileUrl)
+        } as FileDownloader
+    }
+
+    /**
      * Create a copy of a {@link PluginInfo} with its own releases list, so that merging across
      * repositories does not mutate the metadata cached by each repository.
      */
@@ -285,49 +298,6 @@ class PluginUpdater extends UpdateManager {
         for( PluginInfo.PluginRelease r : src.releases )
             if( knownVersions.add(r.version) )
                 target.releases.add(r)
-    }
-
-    static private List<DefaultUpdateRepository> customRepos() {
-        final repos = SysEnv.get('NXF_PLUGINS_TEST_REPOSITORY')
-        if( !repos )
-            return List.of()
-        // warn the user that a custom
-        final msg = """\
-                        =======================================================================
-                        =                                WARNING                                    =
-                        = You are running this script using a un-official plugin repository.        =
-                        =                                                                           =
-                        = ${repos}
-                        =                                                                           =
-                        = This is only meant to be used for plugin testing purposes.                =
-                        =============================================================================
-                        """.stripIndent(true)
-        log.warn(msg)
-        final result = new ArrayList<DefaultUpdateRepository>(10)
-        // the repos string can contain one or more plugin repository uri separated by comma
-        for( String it : repos.tokenize(',') )
-            result.add(customRepo(it))
-        return result
-    }
-
-    static private DefaultUpdateRepository customRepo(String uri) {
-        // Check if it's a plugin meta file. The name must match the pattern `<plugin id>-X.Y.Z-meta.json`
-        final matcher = META_REGEX.matcher(uri.tokenize('/')[-1])
-        if( matcher.matches() ) {
-            try {
-                final pluginId = matcher.group(1)
-                final temp = File.createTempFile('nxf-','json')
-                temp.deleteOnExit()
-                temp.text = /[{"id":"${pluginId}", "releases":[ ${new URL(uri).text} ]}]/
-                uri = 'file://' + temp.absolutePath
-            }
-            catch (FileNotFoundException e) {
-                throw new IllegalArgumentException("Provided repository URL does not exist or cannot be accessed: $uri")
-            }
-        }
-        // create the update repository instance
-        final fileName = uri.tokenize('/')[-1]
-        return new DefaultUpdateRepository('uri', new URL(uri), fileName)
     }
 
     /**
@@ -375,6 +345,8 @@ class PluginUpdater extends UpdateManager {
      * @param id The plugin Id
      */
     protected void fetchMissingMetadata(String id) {
+        // an error from an earlier fetch must not become the cause of this lookup
+        metadataErrors.remove(id)
         if( offline )
             return
         // use direct field access for the same reason as prefetchMetadata()
@@ -385,6 +357,7 @@ class PluginUpdater extends UpdateManager {
             }
             catch( PluginRuntimeException e ) {
                 log.warn "Failed to fetch metadata for plugin ${id} from ${repo.url} - cause: ${e.message}"
+                metadataErrors.put(id, e)
             }
         }
         readCanonicalIds()
@@ -602,6 +575,15 @@ class PluginUpdater extends UpdateManager {
         new File(tmp, "nextflow-plugin-${PluginRef.dirName(id)}-${version}.lock")
     }
 
+    // use the registry error as cause only when no repository knows the plugin
+    private PluginRuntimeException registryError(String id) {
+        return getPluginsMap().containsKey(id) ? null : metadataErrors.get(id)
+    }
+
+    private static String withCause(String msg, Exception cause) {
+        return cause ? "$msg -- cause: ${cause.message}" : msg
+    }
+
     private boolean load0(String id, String requestedVersion) {
         assert id, "Missing plugin Id"
         id = canonical(id)
@@ -614,6 +596,9 @@ class PluginUpdater extends UpdateManager {
             fetchMissingMetadata(id)
             // the registry may have just told us the plugin moved
             id = canonical(id)
+        }
+        else {
+            metadataErrors.remove(id)
         }
 
         def version = requestedVersion
@@ -630,7 +615,8 @@ class PluginUpdater extends UpdateManager {
             final msg = requestedVersion
                 ? "Cannot find version of $id plugin matching $requestedVersion"
                 : "Cannot find latest version of $id plugin"
-            throw new IllegalStateException(msg)
+            final cause = registryError(id)
+            throw new IllegalStateException(withCause(msg, cause), cause)
         }
 
         if( version != requestedVersion ) {
@@ -691,8 +677,20 @@ class PluginUpdater extends UpdateManager {
         // read-only store: load the plain folder of an older Nextflow when the link cannot be written
         if( plainPath && !FilesEx.exists(pluginPath) && !linkToPlain(pluginPath, plainPath, id, version) && isComplete(plainPath) )
             pluginPath = plainPath
-        if( !FilesEx.exists(pluginPath) )
-            pluginPath = safeDownload(id, version)
+        if( !FilesEx.exists(pluginPath) ) {
+            try {
+                pluginPath = safeDownload(id, version)
+            }
+            catch( PluginRuntimeException e ) {
+                final cause = registryError(id)
+                if( !cause )
+                    throw e
+                // '{}' keeps pf4j from formatting the message, which may contain '%'
+                final err = new PluginRuntimeException(cause, '{}', withCause(e.message, cause))
+                err.addSuppressed(e)
+                throw err
+            }
+        }
         if( plainPath && isComplete(pluginPath) && pluginPath != plainPath )
             createLink(plainPath, pluginPath)
         return pluginPath
@@ -752,7 +750,8 @@ class PluginUpdater extends UpdateManager {
         fetchMissingMetadata(id)
         PluginInfo pluginInfo = getPluginsMap().get(id)
         if (pluginInfo == null) {
-            throw new PluginRuntimeException("Plugin $id does not exist in any repository")
+            final cause = registryError(id)
+            throw new PluginRuntimeException(cause, '{}', withCause("Plugin $id does not exist in any repository", cause))
         }
 
         if (!pluginManager.deletePlugin(id)) {
@@ -809,8 +808,10 @@ class PluginUpdater extends UpdateManager {
         final versionManager = pluginManager.getVersionManager()
 
         PluginInfo pluginInfo = getPluginsMap().get(canonical(id))
-        if( !pluginInfo )
-            throw new IllegalArgumentException("Unknown plugin id: $id")
+        if( !pluginInfo ) {
+            final cause = registryError(id)
+            throw new IllegalArgumentException(withCause("Unknown plugin id: $id", cause), cause)
+        }
 
         // note: order releases list by descending version numbers ie. latest version comes first
         def releases = pluginInfo.releases.sort(false) { a,b -> Version.parse(b.version) <=> Version.parse(a.version) }

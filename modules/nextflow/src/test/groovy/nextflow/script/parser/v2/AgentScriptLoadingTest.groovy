@@ -121,7 +121,7 @@ class AgentScriptLoadingTest extends Dsl2Spec {
             nextflow.enable.types = true
 
             agent qa {
-                model 'openai/gpt-5-mini'
+                model 'openai/gpt-6-luna'
                 instruction 'You are helpful.'
 
                 input:
@@ -170,7 +170,7 @@ class AgentScriptLoadingTest extends Dsl2Spec {
             record Answer { answer: String; confidence: Float }
 
             agent eval_agent {
-                model 'openai/gpt-5-mini'
+                model 'openai/gpt-6-luna'
                 instruction 'You are helpful.'
                 tools()
                 maxIterations 20
@@ -199,7 +199,7 @@ class AgentScriptLoadingTest extends Dsl2Spec {
         def definitions = ScriptMeta.get(parser.script).getDefinitions()
         def agent = definitions.find { it instanceof AgentDef && it.name == 'eval_agent' } as AgentDef
         agent != null
-        agent.model == 'openai/gpt-5-mini'
+        agent.model == 'openai/gpt-6-luna'
         agent.instruction == 'You are helpful.'
         agent.maxIterations == 20
         agent.tools == []
@@ -235,7 +235,7 @@ class AgentScriptLoadingTest extends Dsl2Spec {
             }
 
             agent analyst {
-                model 'openai/gpt-5-mini'
+                model 'openai/gpt-6-luna'
                 instruction 'Analyse text.'
 
                 tools 'nf:module_run', 'fs:*'
@@ -280,7 +280,7 @@ class AgentScriptLoadingTest extends Dsl2Spec {
             nextflow.enable.types = true
 
             agent helper {
-                model 'openai/gpt-5-mini'
+                model 'openai/gpt-6-luna'
                 instruction 'You are helpful.'
 
                 skills 'greet', 'github.com/org/repo'
@@ -323,7 +323,7 @@ class AgentScriptLoadingTest extends Dsl2Spec {
             nextflow.enable.types = true
 
             agent qa {
-                model 'openai/gpt-5-mini'
+                model 'openai/gpt-6-luna'
                 instruction 'be concise'
                 goal 'answer the question accurately'
 

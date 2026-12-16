@@ -92,7 +92,7 @@ import nextflow.util.ClassLoaderFactory
 import nextflow.util.CustomThreadFactory
 import nextflow.util.Duration
 import nextflow.util.HistoryFile
-import nextflow.util.LoggerHelper
+import nextflow.util.LoggerState
 import nextflow.util.NameGenerator
 import nextflow.util.SysHelper
 import nextflow.util.ThreadPoolManager
@@ -1044,7 +1044,7 @@ class Session implements ISession {
             log.debug "Session aborted -- Cause: ${cause?.message ?: cause ?: '-'}"
         aborted = true
         error = cause
-        LoggerHelper.aborted = true
+        LoggerState.aborted = true
         try {
             // log the dataflow network status and dump the threads status. These are only
             // diagnostics: an error must not skip the shutdown, which awaitShutdown() waits for

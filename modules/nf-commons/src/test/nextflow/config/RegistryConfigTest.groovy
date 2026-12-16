@@ -87,6 +87,20 @@ class RegistryConfigTest extends Specification {
         SysEnv.pop()
     }
 
+    def 'should give the API key only to the primary registry'() {
+        given:
+        def config = new RegistryConfig([url: ['https://a.com/api/', 'https://b.com/api'], apiKey: 'k'])
+
+        expect:
+        config.getApiKey(REGISTRY) == EXPECTED
+
+        where:
+        REGISTRY                | EXPECTED
+        'https://a.com/api'     | 'k'
+        'https://b.com/api'     | null
+        null                    | null
+    }
+
     def 'should preserve order of URLs in list'() {
         when:
         def config = new RegistryConfig([url: ['https://first.com', 'https://second.com', 'https://third.com']])
