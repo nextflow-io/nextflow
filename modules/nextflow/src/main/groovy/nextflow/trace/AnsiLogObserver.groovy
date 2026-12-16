@@ -22,12 +22,12 @@ import static org.fusesource.jansi.Ansi.*
 import java.util.regex.Pattern
 
 import groovy.transform.CompileStatic
-import jline.TerminalFactory
 import nextflow.Session
 import nextflow.SysEnv
 import nextflow.trace.event.TaskEvent
 import nextflow.util.Duration
 import nextflow.util.SysHelper
+import nextflow.util.TerminalSize
 import nextflow.util.Threads
 import org.fusesource.jansi.Ansi
 import org.fusesource.jansi.AnsiConsole
@@ -276,8 +276,8 @@ class AnsiLogObserver implements TraceObserverV2, LogObserver {
             return
         }
 
-        cols = getEnvTerminalWidth() ?: TerminalFactory.get().getWidth()
-        rows = TerminalFactory.get().getHeight()
+        cols = getEnvTerminalWidth() ?: TerminalSize.width
+        rows = TerminalSize.height
 
         // calc max width
         final now = System.currentTimeMillis()
