@@ -375,6 +375,7 @@ module.exports = {
                 "tutorials/workflow-outputs",
                 "tutorials/static-types",
                 "tutorials/static-types-operators",
+                "tutorials/domain-errors",
                 "tutorials/topic-channels",
                 "tutorials/metrics",
                 "tutorials/flux"
