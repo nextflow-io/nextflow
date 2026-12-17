@@ -26,7 +26,9 @@ Output files are copied from the scratch directory to the work directory using t
 Output files are moved from the scratch directory to the work directory.
 
 :::warning
-The `'move'` mode is discouraged. The scratch directory is typically on node-local storage, so moving output files to the work directory is equivalent to copying them and then deleting them from the scratch directory, which is removed at the end of the task anyway. The `'move'` mode also fails for some combinations of output declarations, such as a glob pattern with `**` and another output under the same directory. Use the default `'copy'` mode instead.
+The `'move'` mode is discouraged. Use the default `'copy'` mode instead.
+
+The scratch directory is usually on node-local storage. Moving output files from it to the work directory gains nothing, because the scratch directory will be deleted anyway. Moving files also fails when multiple output declarations reference the same file.
 :::
 
 ##### `'rclone'`
