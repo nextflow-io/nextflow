@@ -148,7 +148,20 @@ class AnsiTest extends Specification {
         INPUT                                                       | EXPECTED
         'start \033]8;;file:///x unterminated\nline 1\nline 2\n'    | 'start \nline 1\nline 2\n'
         'start \033[12;\nline 1\n'                                  | 'start \nline 1\n'
-        'a\033]' + 'x' * AnsiConsole.StripOutputStream.MAX_SEQUENCE + 'b' | 'ab'
+        'a\033[' + '1' * (AnsiConsole.StripOutputStream.MAX_SEQUENCE + 10) + 'b' | 'a' + '1' * 10 + 'b'
+    }
+
+    def 'should strip hyperlinks longer than the max sequence length'() {
+        given:
+        def buffer = new ByteArrayOutputStream()
+        def stream = new AnsiConsole.StripOutputStream(buffer)
+        def url = 'file:///scratch/' + 'x' * AnsiConsole.StripOutputStream.MAX_SEQUENCE + '/work/fa/71091a'
+
+        when:
+        stream.write("[\033]8;;${url}\007fa/71091a\033]8;;\007] foo\n".toString().getBytes('UTF-8'))
+
+        then:
+        buffer.toString('UTF-8') == '[fa/71091a] foo\n'
     }
 
     def 'should encode console streams with the default charset'() {

@@ -128,8 +128,10 @@ public class AnsiConsole {
         }
 
         private void strip(int b, ByteArrayOutputStream text) {
-            // abandon an unterminated sequence so it can't swallow the rest of the output
-            if( state != State.TEXT && (b == '\n' || ++length > MAX_SEQUENCE) ) {
+            // abandon an unterminated sequence so it can't swallow the rest of the output;
+            // OSC has no length limit because hyperlink URLs can be long
+            final boolean osc = state == State.OSC || state == State.OSC_ESCAPE;
+            if( state != State.TEXT && (b == '\n' || (!osc && ++length > MAX_SEQUENCE)) ) {
                 state = State.TEXT;
                 if( b == '\n' ) text.write(b);
                 return;
