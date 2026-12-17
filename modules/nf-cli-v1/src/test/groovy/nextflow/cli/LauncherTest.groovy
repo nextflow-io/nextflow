@@ -156,6 +156,22 @@ class LauncherTest extends Specification {
 
     }
 
+    def 'should parse stub option regardless of position' () {
+        when:
+        def launcher = new Launcher().parseMainArgs(ARGS as String[])
+        then:
+        launcher.command instanceof CmdRun
+        launcher.command.stubRun == true
+        launcher.command.args == ['my-pipeline']
+        launcher.command.profile == PROFILE
+
+        where:
+        ARGS                                                    | PROFILE
+        ['run', '-stub', '-profile', 'docker', 'my-pipeline']   | 'docker'
+        ['run', '-stub-run', '-profile', 'test', 'my-pipeline'] | 'test'
+        ['run', 'my-pipeline', '-stub']                         | null
+    }
+
 
     def 'should normalise command line options' () {
 
@@ -273,11 +289,6 @@ class LauncherTest extends Specification {
         launcher.normalizeArgs('run','-ansi-log', '-x') == ['run', '-ansi-log','true', '-x']
         launcher.normalizeArgs('run','-ansi-log', 'true', '-x') == ['run', '-ansi-log','true', '-x']
         launcher.normalizeArgs('run','-ansi-log', 'false', '-x') == ['run', '-ansi-log','false', '-x']
-
-        launcher.normalizeArgs('run','-stub', '-x') == ['run', '-stub','true', '-x']
-        launcher.normalizeArgs('run','-stub-run', '-x') == ['run', '-stub-run','true', '-x']
-        launcher.normalizeArgs('run','-stub-run', 'true', '-x') == ['run', '-stub-run', 'true', '-x']
-        launcher.normalizeArgs('run','-stub-run', 'false', '-x') == ['run', '-stub-run', 'false', '-x']
 
         launcher.normalizeArgs( script.toAbsolutePath().toString(), '--x=1' ) == ['run', script.toAbsolutePath().toString(), '--x=1']
 
