@@ -113,7 +113,7 @@ Azure Batch enforces quotas on resources like pools, jobs, and VMs.
 
 - **Active jobs:** Azure Batch limits the number of active jobs. Terminate completed jobs. If you reach this limit, Nextflow throws an error. Terminate or delete jobs before you run additional pipelines.
 
-- **VM cores:** Each Azure VM family has a maximum core quota. If the pool cannot allocate any nodes, tasks on a fixed-size pool fail with the resize error reported by the pool. For an auto-scaling pool created by the current run with the default formula, queued tasks also fail if the initial allocation reports a non-transient resize error and the pool settles at zero nodes with a target of zero. Otherwise, tasks on auto-scaling pools can remain pending. Use the [maxSubmitAwait][process-maxsubmitawait] directive to limit how long tasks remain pending, and optionally `task.submitAttempt` to re-submit them to a different pool.
+- **VM cores:** Each Azure VM family has a maximum core quota. If you request a VM family size for which you lack sufficient core quota, the pool cannot allocate nodes. Tasks on a fixed-size pool fail with the resize error reported by the pool. Tasks on an auto-scaling pool created by the current run with the default formula also fail if the pool never allocates a node and scales down to zero. Tasks on any other auto-scaling pool remain pending until quota becomes available, which can cause your pipeline to hang indefinitely. Use the [maxSubmitAwait][process-maxsubmitawait] directive to limit how long tasks remain pending, and optionally `task.submitAttempt` to re-submit them to a different pool.
 
 To increase your quota, open your Batch account in the Azure portal, select **Quotas** in the left-hand menu, and request an increase.
 
@@ -260,17 +260,14 @@ $tasks = $samples < 70 ? max(0, $PendingTasks.GetSample(1)) : max( $PendingTasks
 $targetVMs = $tasks > 0 ? $tasks : max(0, $TargetDedicatedNodes/2);
 targetPoolSize = max(0, min($targetVMs, {{maxVmCount}}));
 
-// Retry one node during startup only if the pool has no nodes and no task samples.
+// For first interval deploy 1 node, for other intervals scale up/down as per tasks.
+// A failed first resize leaves no task samples, so retry one node for two more intervals.
 bootstrap = $PendingTasks.Count() == 0 && $CurrentDedicatedNodes == 0 && $CurrentLowPriorityNodes == 0 && lifespan < interval * 3;
 $TargetDedicatedNodes = lifespan < interval ? {{vmCount}} : (bootstrap ? 1 : targetPoolSize);
 $NodeDeallocationOption = taskcompletion;
 ```
 
-After the initial interval, a pool with no nodes and no pending-task sample history requests one node for up to two further evaluation intervals. Once a sample exists (including a measured zero), a node appears, or the startup window ends, normal scaling applies. This does not install a permanent minimum or update existing pools.
-
-For a new pool using the default formula, Nextflow waits for a transient `AllocationFailed` or `AllocationTimedout` error to clear. If the pool has never allocated a node and remains steady with zero current and target nodes, Nextflow fails queued tasks when two consecutive successful auto-scale evaluations report no pending-task samples and the resize error persists. Polling the same evaluation more than once does not count. With the default five-minute interval, this can happen about 20 minutes after pool creation.
-
-If a task fails because the initial allocation failed and `errorStrategy` retries it on the same auto-scaling pool, Nextflow checks the pool again before failing the new attempt. Tasks share at most one pool check per minute.
+If the first resize fails, for example because of insufficient core quota, Azure Batch may not collect any pending-task samples for the pool. The `bootstrap` term keeps requesting one node for two more evaluation intervals, so the pool can still grow once quota becomes available.
 
 Use the `azure.batch.pools.<pool-name>.scaleFormula` setting to specify a custom formula.
 

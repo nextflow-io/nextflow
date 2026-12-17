@@ -115,7 +115,7 @@ class AzBatchTaskHandler extends TaskHandler implements FusionAwareTask {
      * {@link #checkIfCompleted()} reports it to the task monitor
      */
     protected void checkPoolAllocation() {
-        final error = batchService.poolAllocationError(taskKey, submitTimeMillis)
+        final error = batchService.poolAllocationError(taskKey)
         if( !error )
             return
         log.debug "[AZURE BATCH] Terminating task $task.name taskId=$taskKey - $error"

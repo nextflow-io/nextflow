@@ -30,7 +30,6 @@ import dev.failsafe.function.CheckedPredicate
 import com.azure.compute.batch.BatchClient
 import com.azure.compute.batch.BatchClientBuilder
 import com.azure.compute.batch.models.AllocationState
-import com.azure.compute.batch.models.AutoScaleRun
 import com.azure.compute.batch.models.AutoUserScope
 import com.azure.compute.batch.models.AutoUserSpecification
 import com.azure.compute.batch.models.AzureFileShareConfiguration
@@ -126,45 +125,15 @@ class AzBatchService implements Closeable {
 
     private final Map<String,String> jobPoolIds = new ConcurrentHashMap<>()
 
-    private final Map<String,PoolAllocationCheck> poolAllocationChecks = new ConcurrentHashMap<>()
+    private final Map<String,Optional<String>> poolAllocationErrors = new ConcurrentHashMap<>()
 
-    private static class PoolAllocationCheck {
-        Duration scaleInterval
-        Instant lastEvaluation
-        boolean previousFailure
-        boolean done
-        long lastCheck
-        String error
+    private final Map<String,Long> poolAllocationChecks = new ConcurrentHashMap<>()
 
-        boolean repeatedFailure(AutoScaleRun run, boolean failed) {
-            final time = run?.timestamp?.toInstant()
-            if( time && lastEvaluation && time.isBefore(lastEvaluation) )
-                return false
-            final stalled = failed && time && !run.error && noTaskSamples(run.results)
-            if( !time || time == lastEvaluation ) {
-                if( !stalled )
-                    previousFailure = false
-                return false
-            }
-            // Allow for scheduling jitter, but don't bridge a missed evaluation.
-            final repeated = stalled && previousFailure && Duration.between(lastEvaluation, time) < scaleInterval.multipliedBy(2)
-            lastEvaluation = time
-            previousFailure = stalled
-            return repeated
-        }
-
-        private static boolean noTaskSamples(String results) {
-            if( !results )
-                return false
-            final values = new HashMap<String,String>()
-            for( String field : results.tokenize(';') ) {
-                final pair = field.split('=', 2)
-                if( pair.length != 2 || !pair[0] || !pair[1] || values.put(pair[0], pair[1]) != null )
-                    return false
-            }
-            return values.get('$samples') == '0' && values.get('$tasks') == '0'
-        }
-    }
+    /**
+     * Autoscale pools created by this run with the default formula, which can drop to
+     * zero nodes when the first resize fails and no task samples are collected
+     */
+    private final Set<String> defaultFormulaPools = ConcurrentHashMap.newKeySet()
 
     AzBatchService(AzBatchExecutor executor) {
         assert executor
@@ -863,10 +832,6 @@ class AzBatchService implements Closeable {
             log.warn "Azure Batch pool '${pool.id}' has recoverable resize errors and no agents; waiting for a fresh resize - ${pool.resizeErrors*.code}"
             return null
         }
-        return resizeErrorMessage(pool)
-    }
-
-    private static String resizeErrorMessage(BatchPool pool) {
         final errors = pool.resizeErrors.collect { it.message ? "${it.code}: ${it.message}".toString() : it.code }
         return "Azure Batch pool '${pool.id}' has resize errors and no agents are available - ${errors.join('; ')}"
     }
@@ -874,52 +839,46 @@ class AzBatchService implements Closeable {
     /**
      * Check whether the pool of a queued task failed to allocate any node.
      *
-     * Share one check per pool per interval. A steady fixed-size pool has a final outcome.
-     * For pools created with the default autoscale formula, monitor the initial allocation
-     * until a node is seen, since the target can drop to zero after a failed resize.
+     * Fixed-size pools are checked because they never retry a failed resize. Autoscale pools can
+     * still grow once quota or capacity frees up, so they are skipped, except a pool created by
+     * this run with the default formula that never allocated a node and settled at a zero target.
+     * The pool is looked up at most once per {@link #POOL_ALLOCATION_CHECK_INTERVAL} until the
+     * outcome is known, then it is kept for the rest of the run and shared by all tasks on that pool.
      *
      * @return The pool resize error message, or {@code null} when the task can keep waiting
      */
-    String poolAllocationError(AzTaskKey key, long submitTimeMillis = 0) {
+    String poolAllocationError(AzTaskKey key) {
         final poolId = jobPoolIds.get(key.jobId)
         if( !poolId )
             return null
-        final check = poolAllocationChecks.computeIfAbsent(poolId, (String id) -> new PoolAllocationCheck())
-        synchronized (check) {
-            if( check.done )
-                return check.error
-            final now = System.currentTimeMillis()
-            // A new attempt on the same autoscale pool must wait for a fresh observation.
-            if( now - check.lastCheck < getPoolAllocationCheckInterval().toMillis() )
-                return submitTimeMillis < check.lastCheck ? check.error : null
-            check.lastCheck = now
-            check.error = null
-            final pool = fetchPoolQuietly(poolId)
-            if( !pool ) {
-                check.previousFailure = false
+        final known = poolAllocationErrors.get(poolId)
+        if( known != null )
+            return known.orElse(null)
+        final now = System.currentTimeMillis()
+        final last = poolAllocationChecks.get(poolId)
+        if( last!=null && now - last < getPoolAllocationCheckInterval().toMillis() )
+            return null
+        poolAllocationChecks.put(poolId, now)
+        final pool = fetchPoolQuietly(poolId)
+        if( !pool )
+            return null
+        if( pool.isEnableAutoScale() ) {
+            if( !defaultFormulaPools.contains(poolId) || pool.currentDedicatedNodes!=0 || pool.currentLowPriorityNodes!=0 ) {
+                poolAllocationErrors.put(poolId, Optional.empty())
                 return null
             }
-            if( pool.isEnableAutoScale() ) {
-                if( !check.scaleInterval || pool.currentDedicatedNodes!=0 || pool.currentLowPriorityNodes!=0 ) {
-                    check.done = true
-                    return null
-                }
-                // Positive or unknown targets do not prove the bootstrap retries are exhausted.
-                final zeroTarget = pool.targetDedicatedNodes==0 && pool.targetLowPriorityNodes==0
-                final failed = zeroTarget && pool.resizeErrors && isRecoverableResizeError(pool)
-                if( check.repeatedFailure(pool.autoScaleRun, failed) ) {
-                    check.error = resizeErrorMessage(pool)
-                    return check.error
-                }
-                if( !zeroTarget )
-                    return null
-            }
-            if( pool.allocationState != AllocationState.STEADY )
+            // the default formula retries one node during the first intervals, so wait for a zero target
+            if( pool.targetDedicatedNodes!=0 || pool.targetLowPriorityNodes!=0 )
                 return null
-            check.done = !pool.isEnableAutoScale()
-            check.error = resizeError(pool)
-            return check.error
         }
+        // a pool just created is still resizing, check it again later
+        if( pool.allocationState != AllocationState.STEADY )
+            return null
+        final error = resizeError(pool)
+        // an autoscale pool with only transient errors may still resize, check it again later
+        if( error || !pool.isEnableAutoScale() )
+            poolAllocationErrors.put(poolId, Optional.ofNullable(error))
+        return error
     }
 
     protected Duration getPoolAllocationCheckInterval() {
@@ -1161,7 +1120,7 @@ class AzBatchService implements Closeable {
         try {
             createPool(spec)
             if( spec.opts?.autoScale && !spec.opts.scaleFormula )
-                poolAllocationChecks.put(spec.poolId, new PoolAllocationCheck(scaleInterval: Duration.ofSeconds(spec.opts.scaleInterval.seconds)))
+                defaultFormulaPools.add(spec.poolId)
         }
         catch (HttpResponseException e) {
             if (e.response.statusCode == 409 && toString(e.response.body)?.contains("PoolExists")) {
@@ -1195,7 +1154,8 @@ class AzBatchService implements Closeable {
             \$targetVMs = \$tasks > 0 ? \$tasks : max(0, \$TargetDedicatedNodes/2);
             targetPoolSize = max(0, min(\$targetVMs, {{maxVmCount}}));
 
-            // A failed first resize can leave the pool without any task samples. Retry one node twice.
+            // For first interval deploy 1 node, for other intervals scale up/down as per tasks.
+            // A failed first resize leaves no task samples, so retry one node for two more intervals.
             bootstrap = \$PendingTasks.Count() == 0 && \$CurrentDedicatedNodes == 0 && \$CurrentLowPriorityNodes == 0 && lifespan < interval * 3;
             \$${target} = lifespan < interval ? {{vmCount}} : (bootstrap ? 1 : targetPoolSize);
             \$NodeDeallocationOption = taskcompletion;
