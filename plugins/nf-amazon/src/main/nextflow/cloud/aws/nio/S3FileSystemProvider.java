@@ -69,7 +69,6 @@ import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Sets;
 import nextflow.cloud.aws.AwsClientFactory;
 import nextflow.cloud.aws.config.AwsConfig;
-import nextflow.cloud.aws.nio.util.IOUtils;
 import nextflow.cloud.aws.nio.util.S3MultipartOptions;
 import nextflow.cloud.aws.nio.util.S3ObjectId;
 import nextflow.cloud.aws.nio.util.S3ObjectSummaryLookup;
@@ -371,14 +370,20 @@ public class S3FileSystemProvider extends FileSystemProvider implements FileSyst
         // we resolve to a file inside the temp folder with the s3path name
         final Path tempFile = createTempDir().resolve(path.getFileName().toString());
 
-        try {
-            InputStream is = s3Path.getFileSystem().getClient()
-                    .getObject(s3Path.getBucket(), s3Path.getKey());
+        try (ResponseInputStream<GetObjectResponse> is = s3Path.getFileSystem().getClient()
+                .getObject(s3Path.getBucket(), s3Path.getKey())) {
 
             if (is == null)
                 throw new IOException(String.format("The specified path is a directory: %s", path));
 
-            Files.write(tempFile, IOUtils.toByteArray(is));
+            try {
+                Files.copy(is, tempFile);
+            }
+            catch (IOException | RuntimeException e) {
+                // abort instead of draining the rest of the object on close
+                is.abort();
+                throw e;
+            }
         }
         catch (NoSuchFileException e) {
             // When opening for CREATE/CREATE_NEW the remote object is allowed to not exist yet
