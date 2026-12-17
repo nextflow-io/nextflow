@@ -18,6 +18,7 @@ package nextflow.script.control;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 import nextflow.script.ast.ScriptNode;
@@ -39,6 +40,20 @@ import static org.codehaus.groovy.ast.tools.GeneralUtils.*;
  * @author Ben Sherman <bentshermann@gmail.com>
  */
 public class ScriptToGroovyHelper {
+
+    /**
+     * Process directives that are evaluated once when the process is created,
+     * and therefore should not be wrapped in a lazy closure.
+     */
+    public static final List<String> NON_DYNAMIC_DIRECTIVES = List.of(
+        "executor",
+        "label",
+        "maxForks",
+        "module",
+        "pod",
+        "publishDir",
+        "secret"
+    );
 
     private SourceUnit sourceUnit;
 
