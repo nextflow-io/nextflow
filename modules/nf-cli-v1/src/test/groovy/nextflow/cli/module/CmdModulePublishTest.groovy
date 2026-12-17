@@ -16,9 +16,8 @@
 
 package nextflow.cli.module
 
-import io.seqera.npr.api.schema.v1.CreatePipelineReleaseRequest
-import io.seqera.npr.api.schema.v1.CreatePipelineReleaseResponse
 import io.seqera.npr.api.schema.v1.ModuleRelease
+import io.seqera.npr.api.schema.v1.PublishPipelineReleaseRequest
 import io.seqera.npr.client.RegistryClient
 import io.seqera.npr.client.RegistryException
 import nextflow.cli.Launcher
@@ -250,7 +249,7 @@ class CmdModulePublishTest extends Specification {
         return cmd
     }
 
-    def 'should publish a pipeline in two steps, retrying the upload once' () {
+    def 'should publish a pipeline in one request' () {
         given:
         def dir = pipelineDir("name = 'acme/hello'\nversion = '1.0.0'\ndescription = 'Hello'")
         def client = Mock(RegistryClient)
@@ -259,14 +258,12 @@ class CmdModulePublishTest extends Specification {
         pipelinePublishCmd(dir, client).run()
 
         then:
-        1 * client.createPipelineRelease('acme/hello', { CreatePipelineReleaseRequest r ->
-            r.version == '1.0.0' && r.description == 'Hello' && r.checksum ==~ /sha256:[0-9a-f]{64}/ && r.size > 0 && !r.repositoryUrl
-        }) >> new CreatePipelineReleaseResponse().releaseId(7L)
-        1 * client.uploadPipelineRelease(7L, _) >> { throw new RegistryException('Timeout', 504) }
-        1 * client.uploadPipelineRelease(7L, _) >> null
+        1 * client.publishPipelineRelease('acme/hello', { PublishPipelineReleaseRequest r ->
+            r.version == '1.0.0' && r.description == 'Hello' && r.checksum ==~ /sha256:[0-9a-f]{64}/
+        }, { Path p -> Files.size(p) > 0 })
     }
 
-    def 'should not retry an upload the registry rejects' () {
+    def 'should report a publish the registry rejects' () {
         given:
         def dir = pipelineDir("name = 'acme/hello'\nversion = '1.0.0'\ndescription = 'Hello'")
         def client = Mock(RegistryClient)
@@ -275,10 +272,9 @@ class CmdModulePublishTest extends Specification {
         pipelinePublishCmd(dir, client).run()
 
         then:
-        1 * client.createPipelineRelease(*_) >> new CreatePipelineReleaseResponse().releaseId(7L)
-        1 * client.uploadPipelineRelease(7L, _) >> { throw new RegistryException('Bad bundle', 400) }
+        1 * client.publishPipelineRelease(*_) >> { throw new RegistryException('Bad bundle', 400) }
         def e = thrown(AbortOperationException)
-        e.message.startsWith('Upload of pipeline acme/hello@1.0.0 failed: Bad bundle')
+        e.message == 'Cannot publish pipeline acme/hello@1.0.0: Bad bundle'
     }
 
     def 'should validate a pipeline without uploading in dry-run mode' () {
@@ -352,11 +348,10 @@ class CmdModulePublishTest extends Specification {
         pipelinePublishCmd(dir, client).run()
 
         then:
-        1 * client.createPipelineRelease('acme/hello', { CreatePipelineReleaseRequest r ->
+        1 * client.publishPipelineRelease('acme/hello', { PublishPipelineReleaseRequest r ->
             r.license == 'MIT' && r.authors == ['@ana', 'Bo Li'] && r.maintainers == ['@ana', '@cy']
                 && !r.keywords
-        }) >> new CreatePipelineReleaseResponse().releaseId(7L)
-        1 * client.uploadPipelineRelease(7L, _)
+        }, _)
     }
 
     def 'should read a list or a comma-separated string' () {

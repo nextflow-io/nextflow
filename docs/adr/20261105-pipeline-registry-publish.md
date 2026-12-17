@@ -40,6 +40,7 @@ How the bundle is uploaded:
 
 1. **One JSON request with the bundle base64-encoded inside**, as module publish does.
 2. **Two steps, as for plugins**: a JSON draft, then a streamed multipart upload.
+3. **One streamed multipart request**: a JSON metadata part, then the bundle.
 
 Whether a CLI release records Git provenance (repository URL, revision, commit):
 
@@ -73,6 +74,11 @@ Whether a CLI release records Git provenance (repository URL, revision, commit):
 - Good, because memory use stays flat. The server checks the size when the draft is created, and the checksum while it receives the bundle.
 - Bad, because publishing takes two calls, and an unfinished upload blocks its version for up to 5 minutes.
 
+### Upload: one streamed request
+
+- Good, because memory use stays flat, and there is no draft to expire or clean up. The server checks the metadata part before it stores the bundle.
+- Bad, because the client sends the whole bundle even when the server refuses the metadata.
+
 ### Provenance: from the checkout
 
 - Good, because the registry page links to the source.
@@ -85,7 +91,7 @@ Whether a CLI release records Git provenance (repository URL, revision, commit):
 
 ## Solution or decision outcome
 
-**Both sources, a two-step upload and no provenance.** A release may have `artifact: { url, checksum }`. When present, `module install` and includes use it; otherwise they use Git. `module publish` on a pipeline folder validates it, creates a draft with the metadata, the bundle checksum and its size, then streams the bundle. A CLI release never records Git provenance. The server design is the registry ADR `adr/20261104-pipeline-publish-and-download.md` (seqeralabs/nextflow-registry#440).
+**Both sources, one streamed request and no provenance.** A release may have `artifact: { url, checksum }`. When present, `module install` and includes use it; otherwise they use Git. `module publish` on a pipeline folder validates it, then sends one request: the metadata with the bundle checksum, then the streamed bundle. A CLI release never records Git provenance. The server design is the registry ADR `adr/20261104-pipeline-publish-and-download.md` (seqeralabs/nextflow-registry#441).
 
 ## Rationale & discussion
 
@@ -107,13 +113,13 @@ Whether a CLI release records Git provenance (repository URL, revision, commit):
   - `README.md` is in the bundle, as for modules;
   - the bundle is at most 50 MB.
 
-  Publish runs these checks before the upload, so a bundle the registry would refuse is never uploaded. A failed check on the server also deletes the draft.
+  Publish runs these checks before the upload, so a bundle the registry would refuse is never uploaded.
 - **Bundle contents**: everything under the pipeline folder, except:
   - `.git/`, `.module-info`, and folders that hold their own `.module-info` (installed registry modules, which an include installs again);
   - files ignored by Git. In a Git checkout this follows Git's rules: nested `.gitignore` files, `.git/info/exclude`, and tracked files are never ignored. Untracked files that are not ignored are included. Outside Git, only the root `.gitignore` applies;
   - symlinks. In a Git checkout, symlinks and nested repositories are skipped with a warning.
 - **Bundle format**: `.tar.gz` with POSIX long names, exec bits kept, a fixed timestamp and no owner names, so the same files always give the same `sha256:` checksum.
-- **Upload failures**: after a server or network error, the upload is retried once with the same draft. If the server rejects the bundle, it deletes the draft and the version can be published again at once. After a second failure of another kind, the unfinished draft blocks the version for up to 5 minutes.
+- **Upload failures**: publish reports the error and does not retry. Nothing is stored until the server accepts the bundle, so the same command can run again at once. A retry after a lost response would fail with "Release already exists".
 
 ### Git provenance
 
@@ -137,10 +143,10 @@ A CLI release records no repository, revision or commit. The client installs the
 
 The client relies on:
 
-- `POST /api/v1/pipelines/{name}/releases` (draft, JSON: version, checksum, size, description, homePage), then `POST /api/v1/pipelines/releases/{releaseId}/upload` (multipart, part `payload`).
+- `POST /api/v1/pipelines/{name}/releases`, multipart: a JSON `metadata` part (version, checksum, description, homePage, license, authors, maintainers), then the `payload` part.
 - `GET /api/v1/pipelines/{name}/{version}/download` with the `X-NF-Module-Checksum` header, as module downloads.
 - The optional `artifact` field on releases; nullable `gitRevision` on releases and `repositoryUrl` on pipelines.
-- The `npr-client` methods `createPipelineRelease`, `uploadPipelineRelease` and `downloadPipelineRelease`.
+- The `npr-client` methods `publishPipelineRelease` and `downloadPipelineRelease`.
 
 ## Open questions
 
@@ -151,4 +157,4 @@ The client relies on:
 ## Links
 
 - Builds on: [Pipeline registry CLI and remote pipeline inclusion](20261103-pipeline-registry-cli.md)
-- Registry: seqeralabs/nextflow-registry #440 (ADR and spec), #441 (implementation)
+- Registry: seqeralabs/nextflow-registry#441 (ADR, spec and implementation)

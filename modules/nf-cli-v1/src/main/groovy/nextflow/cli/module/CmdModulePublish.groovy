@@ -20,7 +20,7 @@ import com.beust.jcommander.Parameter
 import com.beust.jcommander.Parameters
 import groovy.transform.CompileStatic
 import groovy.util.logging.Slf4j
-import io.seqera.npr.api.schema.v1.CreatePipelineReleaseRequest
+import io.seqera.npr.api.schema.v1.PublishPipelineReleaseRequest
 import io.seqera.npr.client.RegistryClient
 import io.seqera.npr.client.RegistryException
 import nextflow.Const
@@ -245,7 +245,7 @@ class CmdModulePublish extends CmdBase {
         if( !(manifest.version ==~ SEMVER) )
             throw new AbortOperationException("Pipeline version must be set in `manifest.version` as a semantic version, e.g. `1.0.0` (found: ${manifest.version ?: 'none'})")
         requireSameName(manifest.name, '`manifest.name`')
-        // required as for modules: search matches it, and the registry refuses a draft without it
+        // required as for modules: search matches it, and the registry refuses a release without it
         if( !manifest.description?.trim() )
             throw new AbortOperationException("Pipeline description must be set in `manifest.description`")
         final files = PipelineBundle.files(dir)
@@ -262,10 +262,9 @@ class CmdModulePublish extends CmdBase {
             final size = MemoryUnit.of(Files.size(bundle))
             if( size > MAX_PIPELINE_BUNDLE_SIZE )
                 throw new AbortOperationException("The pipeline bundle is ${size}, over the ${MAX_PIPELINE_BUNDLE_SIZE} limit")
-            final request = new CreatePipelineReleaseRequest()
+            final request = new PublishPipelineReleaseRequest()
                 .version(manifest.version)
                 .checksum(checksum)
-                .size(size.toBytes())
                 .description(manifest.description)
                 .homePage(manifest.homePage)
                 .license(manifest.license)
@@ -286,18 +285,11 @@ class CmdModulePublish extends CmdBase {
             final registry = client ?: RegistryClientFactory.forConfig(registryUrl ? new RegistryConfig(url: registryUrl, apiKey: registryConfig.apiKey) : registryConfig)
             final ref = "${manifest.name}@${manifest.version}"
             println "Publishing pipeline ${ref}..."
-            final long releaseId
             try {
-                releaseId = registry.createPipelineRelease(manifest.name, request).releaseId
+                registry.publishPipelineRelease(manifest.name, request, bundle)
             }
             catch( RegistryException e ) {
                 throw new AbortOperationException("Cannot publish pipeline ${ref}: ${e.message}", e)
-            }
-            try {
-                upload(registry, releaseId, bundle)
-            }
-            catch( RegistryException e ) {
-                throw new AbortOperationException("Upload of pipeline ${ref} failed: ${e.message} -- publish again; an unfinished upload blocks this version for up to 5 minutes", e)
             }
             println "Published pipeline ${ref}"
         }
@@ -309,18 +301,6 @@ class CmdModulePublish extends CmdBase {
     private static boolean hasEntryWorkflow(Path main) {
         final source = new ScriptParser().parse(main.toFile())
         return !source.errorCollector.hasErrors() && (source.AST as ScriptNode)?.entry != null
-    }
-
-    // the draft still accepts an upload after a server or network error
-    private static void upload(RegistryClient registry, long releaseId, Path bundle) {
-        try {
-            registry.uploadPipelineRelease(releaseId, bundle)
-        }
-        catch( RegistryException e ) {
-            if( e.statusCode in 1..499 )
-                throw e
-            registry.uploadPipelineRelease(releaseId, bundle)
-        }
     }
 
     private void printDryRunInfo(ModuleSpec spec) {
