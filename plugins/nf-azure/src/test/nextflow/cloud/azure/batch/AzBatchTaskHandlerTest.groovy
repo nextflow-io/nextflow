@@ -278,7 +278,7 @@ class AzBatchTaskHandlerTest extends Specification {
 
         then:
         1 * batchService.getTask(taskKey) >> new BatchTask(state: BatchTaskState.ACTIVE)
-        1 * batchService.poolAllocationError(taskKey) >> "Azure Batch pool 'pool-1' has resize errors and no agents are available - AccountVMSeriesCoreQuotaReached"
+        1 * batchService.poolAllocationError(taskKey, handler.submitTimeMillis) >> "Azure Batch pool 'pool-1' has resize errors and no agents are available - AccountVMSeriesCoreQuotaReached"
         1 * batchService.terminate(taskKey)
         !running
         handler.status == TaskStatus.COMPLETED
@@ -314,7 +314,7 @@ class AzBatchTaskHandlerTest extends Specification {
 
         then:
         1 * batchService.getTask(taskKey) >> new BatchTask(state: STATE)
-        CHECKS * batchService.poolAllocationError(taskKey) >> null
+        CHECKS * batchService.poolAllocationError(taskKey, handler.submitTimeMillis) >> null
         running == RUNNING
         handler.status == (RUNNING ? TaskStatus.RUNNING : TaskStatus.SUBMITTED)
 
