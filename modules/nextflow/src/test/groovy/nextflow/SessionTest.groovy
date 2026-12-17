@@ -39,6 +39,7 @@ import nextflow.exception.AbortOperationException
 import nextflow.executor.CachedTaskHandler
 import nextflow.executor.ExecutorFactory
 import nextflow.file.FileHelper
+import nextflow.processor.TaskHandler
 import nextflow.processor.TaskId
 import nextflow.processor.TaskProcessor
 import nextflow.processor.TaskRun
@@ -761,9 +762,7 @@ class SessionTest extends Specification {
         def finished = new AtomicBoolean(false)
         def observer = new TraceObserverV2() {
             @Override
-            void onFlowComplete() { started.countDown() }
-            @Override
-            void onFlowError(TaskEvent event) { sleep OBSERVER_DELAY; finished.set(true) }
+            void onFlowError(TaskEvent event) { started.countDown(); sleep OBSERVER_DELAY; finished.set(true) }
         }
         def session = new Session()
         session.@observersV2 = [observer]
@@ -779,6 +778,55 @@ class SessionTest extends Specification {
 
         cleanup:
         t1?.join()
+    }
+
+    def 'should notify error before completion on abort' () {
+        given:
+        def events = []
+        def observer = new TraceObserverV2() {
+            @Override
+            void onFlowError(TaskEvent event) { events << 'observer:onFlowError' }
+            @Override
+            void onFlowComplete() { events << 'observer:onFlowComplete' }
+        }
+        def session = new Session()
+        session.@observersV2 = [observer]
+        session.onError { events << 'workflow:onError' }
+        session.onShutdown { events << 'workflow:onComplete' }
+
+        when:
+        session.abort(new Exception('boom'))
+
+        then:
+        events == ['observer:onFlowError', 'workflow:onError', 'workflow:onComplete', 'observer:onFlowComplete']
+    }
+
+    def 'should notify error only once when cancel is followed by abort' () {
+        given:
+        def events = []
+        def trace = new TraceRecord()
+        def handler = Mock(TaskHandler) { safeTraceRecord() >> trace }
+        def observer = new TraceObserverV2() {
+            @Override
+            void onFlowError(TaskEvent event) { events << ['onFlowError', event.trace] }
+            @Override
+            void onFlowComplete() { events << ['onFlowComplete'] }
+        }
+        def session = new Session()
+        session.executorFactory = Mock(ExecutorFactory)
+        session.@observersV2 = [observer]
+        session.onError { t -> events << ['workflow:onError', t] }
+
+        when:
+        session.cancel(handler)
+        session.abort(new Exception('interrupted'))
+
+        then:
+        events == [
+            ['onFlowError', trace],
+            ['workflow:onError', trace],
+            ['onFlowComplete']
+        ]
     }
 
     def 'should wait for an abort on another thread when the main thread aborts too' () {

@@ -294,6 +294,8 @@ class Session implements ISession {
 
     private volatile Throwable error
 
+    private final AtomicBoolean errorNotified = new AtomicBoolean(false)
+
     private final AtomicBoolean shutdownInitiated = new AtomicBoolean(false)
 
     /**
@@ -938,6 +940,14 @@ class Session implements ISession {
         if( !shutdownInitiated.compareAndSet(false, true) )
             return
         shutdownThread = Thread.currentThread()
+        if( aborted ) {
+            try {
+                notifyError(null)
+            }
+            catch( Throwable e ) {
+                log.debug "Unexpected error while notifying flow error", e
+            }
+        }
         log.trace "Invoking ${shutdownCallbacks.size()} shutdown callbacks"
         while( shutdownCallbacks.size() ) {
             final hook = shutdownCallbacks.poll()
@@ -1042,8 +1052,8 @@ class Session implements ISession {
         if( aborted ) return
         if( cause !instanceof ScriptCompilationException )
             log.debug "Session aborted -- Cause: ${cause?.message ?: cause ?: '-'}"
-        aborted = true
         error = cause
+        aborted = true
         LoggerState.aborted = true
         try {
             // log the dataflow network status and dump the threads status. These are only
@@ -1058,11 +1068,10 @@ class Session implements ISession {
             catch( Throwable e ) {
                 log.debug "Unable to dump the execution status", e
             }
-            // invoke shutdown callbacks and notify the error, then release the main thread
+            // notify the error and invoke shutdown callbacks, then release the main thread
             // waiting in awaitShutdown() - see #7780
             try {
                 shutdown0()
-                notifyError(null)
             }
             finally {
                 releaseShutdown()
@@ -1346,6 +1355,8 @@ class Session implements ISession {
      * @param e
      */
     void notifyError( TaskHandler handler ) {
+        if( !errorNotified.compareAndSet(false, true) )
+            return
 
         final trace = handler?.safeTraceRecord()
         notifyEvent(observersV1, ob -> ob.onFlowError(handler, trace))
