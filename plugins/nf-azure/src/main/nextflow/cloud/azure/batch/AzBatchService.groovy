@@ -30,6 +30,7 @@ import dev.failsafe.function.CheckedPredicate
 import com.azure.compute.batch.BatchClient
 import com.azure.compute.batch.BatchClientBuilder
 import com.azure.compute.batch.models.AllocationState
+import com.azure.compute.batch.models.AutoScaleRun
 import com.azure.compute.batch.models.AutoUserScope
 import com.azure.compute.batch.models.AutoUserSpecification
 import com.azure.compute.batch.models.AzureFileShareConfiguration
@@ -133,7 +134,43 @@ class AzBatchService implements Closeable {
      * Autoscale pools created by this run with the default formula, which can drop to
      * zero nodes when the first resize fails and no task samples are collected
      */
-    private final Set<String> defaultFormulaPools = ConcurrentHashMap.newKeySet()
+    private final Map<String,AutoScaleHistory> defaultFormulaPools = new ConcurrentHashMap<>()
+
+    private static class AutoScaleHistory {
+        Duration interval
+        Instant lastEvaluation
+        boolean stalled
+
+        boolean repeatedFailure(AutoScaleRun run, boolean failed) {
+            final time = run?.timestamp?.toInstant()
+            if( time && lastEvaluation && time.isBefore(lastEvaluation) )
+                return false
+            final failure = failed && time && !run.error && noTaskSamples(run.results)
+            // A fresh pool observation can show recovery even before the next evaluation.
+            if( !time || time == lastEvaluation ) {
+                if( !failure )
+                    stalled = false
+                return false
+            }
+            // Round to the nearest evaluation interval to allow for jitter without bridging a missed run.
+            final repeated = failure && stalled && Duration.between(lastEvaluation, time).minus(interval).abs() < interval.dividedBy(2)
+            lastEvaluation = time
+            stalled = failure
+            return repeated
+        }
+
+        private static boolean noTaskSamples(String results) {
+            if( !results )
+                return false
+            final values = new HashMap<String,String>()
+            for( String field : results.tokenize(';') ) {
+                final pair = field.split('=', 2)
+                if( pair.length != 2 || !pair[0] || !pair[1] || values.put(pair[0], pair[1]) != null )
+                    return false
+            }
+            return values.get('$samples') == '0' && values.get('$tasks') == '0' && values.get('bootstrap') == '0'
+        }
+    }
 
     AzBatchService(AzBatchExecutor executor) {
         assert executor
@@ -822,13 +859,13 @@ class AzBatchService implements Closeable {
      * @return A message describing the pool resize errors when they leave the pool without
      *      any node and cannot be recovered, or {@code null} otherwise
      */
-    protected String resizeError(BatchPool pool) {
+    protected String resizeError(BatchPool pool, boolean repeatedFailure = false) {
         if( !pool.resizeErrors || pool.currentDedicatedNodes!=0 || pool.currentLowPriorityNodes!=0 )
             return null
         // Azure Batch persists the last resize error on the pool and only clears it on the next resize.
         // For a steady autoscale pool carrying only transient errors, a pending task is what triggers
         // a fresh resize (which clears the stale error), so do not block recovery.
-        if( isRecoverableResizeError(pool) ) {
+        if( !repeatedFailure && isRecoverableResizeError(pool) ) {
             log.warn "Azure Batch pool '${pool.id}' has recoverable resize errors and no agents; waiting for a fresh resize - ${pool.resizeErrors*.code}"
             return null
         }
@@ -860,21 +897,28 @@ class AzBatchService implements Closeable {
             return null
         poolAllocationChecks.put(poolId, now)
         final pool = fetchPoolQuietly(poolId)
-        if( !pool )
+        final history = defaultFormulaPools.get(poolId)
+        if( !pool || (history && pool.isEnableAutoScale() == null) ) {
+            if( history )
+                history.stalled = false
             return null
+        }
+        boolean repeatedFailure = false
         if( pool.isEnableAutoScale() ) {
-            if( !defaultFormulaPools.contains(poolId) || pool.currentDedicatedNodes!=0 || pool.currentLowPriorityNodes!=0 ) {
+            if( !history || pool.currentDedicatedNodes!=0 || pool.currentLowPriorityNodes!=0 ) {
                 poolAllocationErrors.put(poolId, Optional.empty())
                 return null
             }
             // the default formula retries one node during the first intervals, so wait for a zero target
-            if( pool.targetDedicatedNodes!=0 || pool.targetLowPriorityNodes!=0 )
+            final zeroTarget = pool.targetDedicatedNodes==0 && pool.targetLowPriorityNodes==0
+            repeatedFailure = history.repeatedFailure(pool.autoScaleRun, zeroTarget && pool.resizeErrors && isRecoverableResizeError(pool))
+            if( !zeroTarget )
                 return null
         }
         // a pool just created is still resizing, check it again later
         if( pool.allocationState != AllocationState.STEADY )
             return null
-        final error = resizeError(pool)
+        final error = resizeError(pool, repeatedFailure)
         // an autoscale pool with only transient errors may still resize, check it again later
         if( error || !pool.isEnableAutoScale() )
             poolAllocationErrors.put(poolId, Optional.ofNullable(error))
@@ -1120,7 +1164,7 @@ class AzBatchService implements Closeable {
         try {
             createPool(spec)
             if( spec.opts?.autoScale && !spec.opts.scaleFormula )
-                defaultFormulaPools.add(spec.poolId)
+                defaultFormulaPools.put(spec.poolId, new AutoScaleHistory(interval: Duration.ofSeconds(spec.opts.scaleInterval.seconds)))
         }
         catch (HttpResponseException e) {
             if (e.response.statusCode == 409 && toString(e.response.body)?.contains("PoolExists")) {

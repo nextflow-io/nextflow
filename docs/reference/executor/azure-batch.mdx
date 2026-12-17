@@ -269,6 +269,8 @@ $NodeDeallocationOption = taskcompletion;
 
 If the first resize fails, for example because of insufficient core quota, Azure Batch may not collect any pending-task samples for the pool. The `bootstrap` term keeps requesting one node for two more evaluation intervals, so the pool can still grow once quota becomes available.
 
+For a pool created by the current run with the default formula, Nextflow initially treats `AllocationFailed` and `AllocationTimedout` as temporary. If the pool has never allocated a node and remains steady with zero target nodes, Nextflow fails queued tasks with the resize error after two consecutive successful evaluations report no pending-task samples and zero pending tasks. Repeated checks of the same evaluation count only once.
+
 Use the `azure.batch.pools.<pool-name>.scaleFormula` setting to specify a custom formula.
 
 ## Task authentication

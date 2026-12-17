@@ -27,6 +27,7 @@ import dev.failsafe.function.CheckedPredicate
 
 import com.azure.compute.batch.BatchClientBuilder
 import com.azure.compute.batch.models.AllocationState
+import com.azure.compute.batch.models.AutoScaleRun
 import com.azure.compute.batch.models.BatchErrorException
 import com.azure.compute.batch.models.BatchPool
 import com.azure.compute.batch.models.BatchJobCreateParameters
@@ -43,6 +44,7 @@ import com.azure.core.http.HttpResponse
 import com.azure.json.JsonProviders
 import com.azure.identity.ManagedIdentityCredential
 import com.google.common.hash.HashCode
+import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
 import nextflow.Global
 import nextflow.Session
@@ -1470,6 +1472,7 @@ class AzBatchServiceTest extends Specification {
                 state: BatchPoolState.ACTIVE,
                 allocationState: opts.containsKey('allocationState') ? opts.allocationState : AllocationState.STEADY,
                 enableAutoScale: opts.containsKey('enableAutoScale') ? opts.enableAutoScale : true,
+                autoScaleRun: opts.autoScaleRun,
                 currentDedicatedNodes: opts.containsKey('currentDedicatedNodes') ? opts.currentDedicatedNodes : 0,
                 currentLowPriorityNodes: opts.containsKey('currentLowPriorityNodes') ? opts.currentLowPriorityNodes : 0,
                 targetDedicatedNodes: opts.containsKey('targetDedicatedNodes') ? opts.targetDedicatedNodes : 0,
@@ -1680,6 +1683,98 @@ class AzBatchServiceTest extends Specification {
         resizing == null
         recoverable == null
         settled == "Azure Batch pool 'pool-1' has resize errors and no agents are available - AccountVMSeriesCoreQuotaReached"
+    }
+
+    private static final String NO_SAMPLES = '$TargetDedicatedNodes=0;$TargetLowPriorityNodes=0;$NodeDeallocationOption=taskcompletion;$samples=0;$targetVMs=0.5;$tasks=0;bootstrap=0;interval=5m;lifespan=15m0.19s;targetPoolSize=0.5'
+
+    private AutoScaleRun evaluation(String time, String results = NO_SAMPLES, boolean failed = false) {
+        def json = JsonOutput.toJson([timestamp: time, results: results, error: failed ? [code: 'EvaluationFailed'] : null])
+        return AutoScaleRun.fromJson(JsonProviders.createReader(json))
+    }
+
+    def 'should fail queued tasks only after consecutive stalled evaluations for #CODE' () {
+        given:
+        def svc = serviceWithCreatedPool(null)
+        svc.getPoolAllocationCheckInterval() >> JavaDuration.ZERO
+        def key = new AzTaskKey('job-1', 'task-1')
+        def errors = [new ResizeError(code: CODE, message: 'No capacity')]
+        def first = poolWithResizeError(resizeErrors: errors, autoScaleRun: evaluation('2026-12-17T22:16:38.792Z'))
+        def older = poolWithResizeError(resizeErrors: errors, autoScaleRun: evaluation('2026-12-17T22:11:38.781Z'))
+        def second = poolWithResizeError(resizeErrors: errors, autoScaleRun: evaluation('2026-12-17T22:21:38.806Z'))
+
+        when:
+        def waiting = (1..3).collect { svc.poolAllocationError(key) }
+        def error = svc.poolAllocationError(key)
+
+        then:
+        4 * svc.getPool('pool-1') >>> [first, older, first, second]
+        waiting == [null, null, null]
+        error == "Azure Batch pool 'pool-1' has resize errors and no agents are available - $CODE: No capacity"
+
+        when:
+        def cached = svc.poolAllocationError(new AzTaskKey('job-1', 'task-2'))
+
+        then:
+        0 * svc.getPool(_)
+        cached == error
+
+        where:
+        CODE << ['AllocationFailed', 'AllocationTimedout']
+    }
+
+    def 'should not count incomplete evaluations or bridge a recovery or missed interval' () {
+        given:
+        def svc = serviceWithCreatedPool(null)
+        svc.getPoolAllocationCheckInterval() >> JavaDuration.ZERO
+        def key = new AzTaskKey('job-1', 'task-1')
+        def first = poolWithResizeError(autoScaleRun: evaluation('2026-12-17T22:15:00Z'))
+        def middle = poolWithResizeError([autoScaleRun: evaluation('2026-12-17T22:20:00Z')] + CHANGE)
+        def last = poolWithResizeError(autoScaleRun: evaluation('2026-12-17T22:24:59.990Z'))
+
+        when:
+        def results = (1..3).collect { svc.poolAllocationError(key) }
+
+        then:
+        3 * svc.getPool('pool-1') >>> [first, middle, last]
+        results == [null, null, null]
+
+        where:
+        CHANGE << [
+            [targetDedicatedNodes: 1, autoScaleRun: evaluation('2026-12-17T22:15:00Z')],
+            [targetLowPriorityNodes: 1],
+            [targetDedicatedNodes: null],
+            [targetLowPriorityNodes: null],
+            [allocationState: AllocationState.RESIZING],
+            [resizeErrors: null],
+            [enableAutoScale: null],
+            [autoScaleRun: null],
+            [autoScaleRun: evaluation(null)],
+            [autoScaleRun: evaluation('2026-12-17T22:15:00Z')],
+            [autoScaleRun: evaluation('2026-12-17T22:20:00Z', null)],
+            [autoScaleRun: evaluation('2026-12-17T22:20:00Z', NO_SAMPLES, true)],
+            [autoScaleRun: evaluation('2026-12-17T22:20:00Z', '$samples=0.5;$tasks=0;bootstrap=0')],
+            [autoScaleRun: evaluation('2026-12-17T22:20:00Z', '$samples=0;$tasks=1;bootstrap=0')],
+            [autoScaleRun: evaluation('2026-12-17T22:20:00Z', '$samples=0;$tasks=0;bootstrap=1')],
+            [autoScaleRun: evaluation('2026-12-17T22:20:00Z', '$samples=0;bootstrap=0')],
+            [autoScaleRun: evaluation('2026-12-17T22:20:00Z', '$samples=0;$tasks=0;bootstrap=0;$samples=80')],
+        ]
+    }
+
+    def 'should discard a stalled evaluation if the pool recovers before the next evaluation' () {
+        given:
+        def svc = serviceWithCreatedPool(null)
+        svc.getPoolAllocationCheckInterval() >> JavaDuration.ZERO
+        def key = new AzTaskKey('job-1', 'task-1')
+        def first = poolWithResizeError(autoScaleRun: evaluation('2026-12-17T22:15:00Z'))
+        def recovery = poolWithResizeError(targetDedicatedNodes: 1, autoScaleRun: first.autoScaleRun)
+        def next = poolWithResizeError(autoScaleRun: evaluation('2026-12-17T22:20:00Z'))
+
+        when:
+        def results = (1..4).collect { svc.poolAllocationError(key) }
+
+        then:
+        4 * svc.getPool('pool-1') >>> [first, recovery, first, next]
+        results == [null, null, null, null]
     }
 
     def 'should stop checking a new default-formula autoscale pool once it has a node' () {
