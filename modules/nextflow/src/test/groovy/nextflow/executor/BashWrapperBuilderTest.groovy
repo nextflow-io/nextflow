@@ -1775,4 +1775,32 @@ class BashWrapperBuilderTest extends Specification {
         new IOException()                   | false
         new Exception()                     | false
     }
+
+    def 'should unstage overlapping globstar outputs with scratch and move' () {
+        given:
+        def folder = Files.createTempDirectory('test')
+        newBashWrapperBuilder(
+                workDir: folder,
+                targetDir: folder,
+                scratch: true,
+                stageOutMode: 'move',
+                outputFiles: ['out/**/*.txt', 'out/meta', 'out/dangling'],
+                script: 'mkdir -p out/sub out/meta && touch out/sub/a.txt out/meta/b && ln -s missing out/dangling'
+        ).build()
+
+        when:
+        def proc = new ProcessBuilder('bash', folder.resolve('.command.run').toString())
+                .directory(folder.toFile())
+                .start()
+        assert proc.waitFor(60, java.util.concurrent.TimeUnit.SECONDS)
+
+        then:
+        folder.resolve('.exitcode').text.trim() == '0'
+        Files.exists(folder.resolve('out/sub/a.txt'))
+        Files.exists(folder.resolve('out/meta/b'))
+        Files.isSymbolicLink(folder.resolve('out/dangling'))
+
+        cleanup:
+        folder?.deleteDir()
+    }
 }

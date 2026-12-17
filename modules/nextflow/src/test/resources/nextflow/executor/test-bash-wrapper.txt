@@ -64,6 +64,9 @@ nxf_fs_copy() {
 nxf_fs_move() {
   local source=$1
   local target=$2
+  if [[ ! -e "$source" && ! -L "$source" && ( -e "$target/$source" || -L "$target/$source" ) ]]; then
+    return 0
+  fi
   local basedir=$(dirname $1)
   mkdir -p $target/$basedir
   mv -f $source $target/$basedir
