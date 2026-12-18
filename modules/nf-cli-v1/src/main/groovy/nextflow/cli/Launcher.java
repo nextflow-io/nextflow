@@ -358,7 +358,7 @@ public class Launcher {
                 "-with-docker", "-with-podman", "-with-singularity", "-with-apptainer", "-with-charliecloud", "-with-conda",
                 "-with-spack", "-with-weblog", "-with-tower", "-with-wave") )
             result.put(it, "-");
-        for( String it : List.of("-ansi-log", "-stub", "-stub-run", "-N", "-with-notification", "-with-fusion") )
+        for( String it : List.of("-ansi-log", "-N", "-with-notification", "-with-fusion") )
             result.put(it, "true");
         result.put("-dump-channels", "*");
         return result;

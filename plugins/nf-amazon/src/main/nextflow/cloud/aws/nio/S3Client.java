@@ -344,6 +344,23 @@ public class S3Client {
     /**
      * @see software.amazon.awssdk.services.s3.S3Client#putObject
      */
+    public PutObjectResponse putObject(String bucket, String keyName, Path file, List<Tag> tags, String contentType) throws IOException {
+        PutObjectRequest req = preparePutObjectRequest(
+            PutObjectRequest.builder().bucket(bucket).key(keyName),
+            tags, contentType, null);
+        if( log.isTraceEnabled() ) {
+            log.trace("S3 PutObject request {}", req);
+        }
+        try {
+            return runWithPermit(() -> client.putObject(req, RequestBody.fromFile(file)));
+        } catch (SdkException e) {
+            throw convertAwsException(e, "putObject", bucket, keyName);
+        }
+    }
+
+    /**
+     * @see software.amazon.awssdk.services.s3.S3Client#putObject
+     */
     public PutObjectResponse putObject(String bucket, String keyName, InputStream inputStream, List<Tag> tags, String contentType, long contentLength) throws IOException {
         PutObjectRequest.Builder reqBuilder = PutObjectRequest.builder()
             .bucket(bucket)

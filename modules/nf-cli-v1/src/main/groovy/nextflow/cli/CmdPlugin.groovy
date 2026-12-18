@@ -133,7 +133,7 @@ class CmdPlugin extends CmdBase implements UsageAware {
         if( args[0] == 'install' ) {
             if( args.size()!=2 )
                 throw new AbortOperationException("Missing plugin install target - usage: nextflow plugin install <pluginId,..>")
-            Plugins.pull(args[1].tokenize(','))
+            Plugins.pull(args[1].tokenize(','), buildConfig())
         }
         else if( args[0] == 'create' ) {
             createPlugin(args, templateVersion)
