@@ -42,4 +42,13 @@ public interface PluginExecAware {
         return exec(pluginId, cmd, args);
     }
 
+    /**
+     * The command to run when the plugin is invoked without one,
+     * i.e. {@code nextflow plugin <plugin-name>}, or {@code null}
+     * if the plugin has no default command.
+     */
+    default String getDefaultCommand() {
+        return null;
+    }
+
 }

@@ -471,6 +471,14 @@ Use the the format `plugin-name:command` to execute plugin-specific commands:
 nextflow plugin my-plugin:hello --alpha --beta
 ```
 
+<AddedInVersion version="27.04" />
+
+If a plugin defines a default command, you can omit the command:
+
+```bash
+nextflow plugin my-plugin --alpha --beta
+```
+
 See individual plugin documentation for plugin specific commands.
 
 ### Secrets

@@ -43,6 +43,12 @@ The `install` subcommand reads the Nextflow configuration (`nextflow.config` in 
 
 Execute a plugin-specific command. See the documentation of the individual plugin for the commands it provides.
 
+##### `<plugin> [options]`
+
+<AddedInVersion version="27.04" />
+
+Execute the default command of a plugin, if the plugin defines one. See the documentation of the individual plugin for its default command.
+
 ## Examples
 
 Create a plugin scaffold:
@@ -73,6 +79,12 @@ Execute a plugin-specific command:
 
 ```console
 $ nextflow plugin my-plugin:hello --alpha --beta
+```
+
+Execute the default command of a plugin:
+
+```console
+$ nextflow plugin my-plugin --alpha --beta
 ```
 
 [gradle-plugin-create]: ../../guides/gradle-plugin#creating-a-plugin

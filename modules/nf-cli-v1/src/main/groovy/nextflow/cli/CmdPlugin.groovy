@@ -90,9 +90,10 @@ class CmdPlugin extends CmdBase implements UsageAware {
                 default:
                     if( args[0].contains(CMD_SEP) ) {
                         result << 'Execute a plugin-specific command'
-                        result << 'Usage: nextflow plugin <plugin-name>:<command> [args]'
+                        result << 'Usage: nextflow plugin <plugin-name>[:<command>] [args]'
                         result << ''
                         result << 'See the documentation of the individual plugin for its available commands.'
+                        result << 'If the command is omitted, the plugin default command is used, if any.'
                         result << ''
                     }
                     else {
@@ -113,7 +114,7 @@ class CmdPlugin extends CmdBase implements UsageAware {
         result << 'Commands:'
         result << '  install <pluginId,...>            Install a plugin'
         result << '  create [<name> <provider> [dir]]  Create a new plugin project from the template'
-        result << '  <plugin-name>:<command> [args]    Execute a plugin-specific command'
+        result << '  <plugin-name>[:<command>] [args]  Execute a plugin-specific command'
         result << ''
         result << 'See the documentation of an individual plugin for its plugin-specific commands.'
         result << ''
@@ -147,8 +148,9 @@ class CmdPlugin extends CmdBase implements UsageAware {
 
             executePluginCommand(target, cmd)
         }
+        // plugin default command
         else {
-            throw new AbortOperationException("Invalid plugin command: ${args[0]}")
+            executePluginCommand(args.pop(), null, true)
         }
     }
 
@@ -207,7 +209,7 @@ class CmdPlugin extends CmdBase implements UsageAware {
      * @param target    The target plugin and optional version, e.g. `nf-somePlugin@1.0.0`
      * @param cmd       The command that is passed to the plugin.
      */
-    private void executePluginCommand(String target, String cmd) {
+    private void executePluginCommand(String target, String cmd, boolean useDefault=false) {
         // start the plugin
         Plugins.start(target)
 
@@ -217,6 +219,11 @@ class CmdPlugin extends CmdBase implements UsageAware {
         if( !wrapper )
             throw new AbortOperationException("Cannot find target plugin: $target")
         final plugin = wrapper.getPlugin()
+        if( plugin instanceof PluginExecAware && useDefault ) {
+            cmd = plugin.getDefaultCommand()
+            if( !cmd )
+                throw new AbortOperationException("Plugin ${pluginRef.id} has no default command -- usage: nextflow plugin ${target}${CMD_SEP}<command>")
+        }
         if( plugin instanceof PluginExecAware ) {
             // normalize `--key=value` arguments as `--key value`
             final List<String> mapped = []
