@@ -65,6 +65,8 @@ class AuthCommandImpl extends BaseCommandImpl implements AuthCommand {
     static final String OIDC_CLIENT_ID = 'nextflow_cli'
     static final int WORKSPACE_SELECTION_THRESHOLD = 8  // Max workspaces to show in single list; above this uses org-first selection
 
+    private BufferedReader stdinReader
+
     /**
      * Authenticates with Seqera Platform and saves credentials to the Nextflow config.
      *
@@ -736,6 +738,8 @@ class AuthCommandImpl extends BaseCommandImpl implements AuthCommand {
             ]
             return [changed: true, metadata: metadata]
 
+        } catch( AbortOperationException e ) {
+            throw e
         } catch( Exception e ) {
             printColored("Warning: Failed to configure compute environment: ${e.message}", "yellow")
         }
@@ -744,8 +748,10 @@ class AuthCommandImpl extends BaseCommandImpl implements AuthCommand {
     private Boolean promptForYesNo(String prompt, Boolean defaultValue) {
         while( true ) {
             final input = readUserInput(prompt)?.toLowerCase()
+            if( input == null )
+                throw new AbortOperationException("Unexpected end of input")
 
-            if( input?.isEmpty() ) {
+            if( input.isEmpty() ) {
                 return defaultValue
             } else if( input in ['y', 'yes'] ) {
                 return true
@@ -760,8 +766,10 @@ class AuthCommandImpl extends BaseCommandImpl implements AuthCommand {
     private Integer promptForNumber(String prompt, int min, int max, boolean allowEmpty = false) {
         while( true ) {
             final input = readUserInput(prompt)
+            if( input == null )
+                throw new AbortOperationException("Unexpected end of input")
 
-            if( input?.isEmpty() && allowEmpty ) {
+            if( input.isEmpty() && allowEmpty ) {
                 return null
             }
 
@@ -1012,16 +1020,17 @@ class AuthCommandImpl extends BaseCommandImpl implements AuthCommand {
         }
     }
 
-    protected static String readUserInput(String message = null) {
+    protected String readUserInput(String message = null) {
         if (message) {
             System.out.print(message)
             System.out.flush()
         }
         final console = System.console()
-        final line = console != null
-            ? console.readLine()
-            : new BufferedReader(new InputStreamReader(System.in)).readLine()
-        return line?.trim()
+        if( console != null )
+            return console.readLine()?.trim()
+        if( stdinReader == null )
+            stdinReader = new BufferedReader(new InputStreamReader(System.in))
+        return stdinReader.readLine()?.trim()
     }
 
     protected Path getConfigFile() {
