@@ -59,6 +59,7 @@ class TaskFileCollector {
         boolean inputsExcluded = false
 
         for( String filePattern : filePatterns ) {
+            task.checkOutputFilePattern(filePattern)
             List<Path> result = null
 
             final splitter = opts.glob ? FilePatternSplitter.glob().parse(filePattern) : null
