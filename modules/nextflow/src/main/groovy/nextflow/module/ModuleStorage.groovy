@@ -17,6 +17,7 @@
 package nextflow.module
 
 import groovy.transform.CompileStatic
+import groovy.transform.PackageScope
 import groovy.util.logging.Slf4j
 import io.seqera.npr.client.RegistryClient
 import nextflow.Const
@@ -328,7 +329,8 @@ class ModuleStorage {
     }
 
     /** Download the bundle of a release, check its checksum and extract it */
-    private static void extractBundle(RegistryClient client, PipelineSource source, Path target) {
+    @PackageScope
+    static void extractBundle(RegistryClient client, PipelineSource source, Path target) {
         final bundle = Files.createTempFile('nf-pipeline-', '.tar.gz')
         try {
             client.downloadPipelineRelease(source.name, source.version, bundle)
