@@ -240,6 +240,7 @@ class SeqeraExecutor extends Executor implements ExtensionPoint {
         log.debug "[SEQERA] Terminating run: ${runId}; stopReason: ${stopReason}"
         client.terminateRun(runId, new TerminateRunRequestV1b1().stopReason(stopReason))
         runTerminated = true
+        if( batchSubmitter ) batchSubmitter.runTerminated = true
         log.debug "[SEQERA] Run terminated"
     }
 
