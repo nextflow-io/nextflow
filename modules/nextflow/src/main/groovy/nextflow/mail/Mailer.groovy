@@ -28,7 +28,6 @@ import javax.mail.internet.MimeMessage
 import javax.mail.internet.MimeMultipart
 import javax.mail.internet.MimeUtility
 import java.nio.charset.Charset
-import java.util.regex.Matcher
 import java.util.regex.Pattern
 
 import groovy.transform.CompileDynamic
@@ -59,22 +58,6 @@ class Mailer {
     private final static String HTML_ENTITY = "&[a-zA-Z][a-zA-Z0-9]+;"
 
     private final static Pattern HTML_PATTERN = Pattern.compile("("+TAG_START+".*"+TAG_END+")|("+TAG_SELF_CLOSING+")|("+HTML_ENTITY+")", Pattern.DOTALL )
-
-    // script/style bodies and comments are not text
-    private final static Pattern NON_TEXT_PATTERN = Pattern.compile('<(script|style)\\b[^>]*>.*?</\\1\\s*>|<!--.*?-->', Pattern.CASE_INSENSITIVE | Pattern.DOTALL)
-
-    private final static Pattern LINE_BREAK_PATTERN = Pattern.compile('<(br|p)\\b[^>]*>', Pattern.CASE_INSENSITIVE)
-
-    private final static Pattern TAG_PATTERN = Pattern.compile('</?[A-Za-z!?][^>]*>')
-
-    private final static Pattern ENTITY_PATTERN = Pattern.compile('&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]*);')
-
-    private final static Map<String,String> NAMED_ENTITIES = [
-            amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0',
-            copy: '\u00a9', reg: '\u00ae', trade: '\u2122', euro: '\u20ac',
-            hellip: '\u2026', mdash: '\u2014', ndash: '\u2013', bull: '\u2022', middot: '\u00b7',
-            lsquo: '\u2018', rsquo: '\u2019', ldquo: '\u201c', rdquo: '\u201d',
-    ]
 
     private static String DEF_CHARSET = Charset.defaultCharset().toString()
 
@@ -367,35 +350,7 @@ class Mailer {
         if( !guessHtml(html) )
             return html
 
-        String result = html
-        result = NON_TEXT_PATTERN.matcher(result).replaceAll('')
-        result = LINE_BREAK_PATTERN.matcher(result).replaceAll('\n')
-        result = TAG_PATTERN.matcher(result).replaceAll('')
-        return unescapeEntities(result)
-    }
-
-    private static String unescapeEntities(String str) {
-        final matcher = ENTITY_PATTERN.matcher(str)
-        final result = new StringBuilder()
-        while( matcher.find() ) {
-            final replacement = decodeEntity(matcher.group(1)) ?: matcher.group()
-            matcher.appendReplacement(result, Matcher.quoteReplacement(replacement))
-        }
-        matcher.appendTail(result)
-        return result.toString()
-    }
-
-    private static String decodeEntity(String name) {
-        try {
-            if( name.startsWith('#x') || name.startsWith('#X') )
-                return Character.toString(Integer.parseInt(name.substring(2), 16))
-            if( name.startsWith('#') )
-                return Character.toString(Integer.parseInt(name.substring(1)))
-        }
-        catch( IllegalArgumentException e ) {
-            return null
-        }
-        return NAMED_ENTITIES.get(name)
+        return HtmlToText.convert(html)
     }
 
     protected boolean guessHtml(String str) {

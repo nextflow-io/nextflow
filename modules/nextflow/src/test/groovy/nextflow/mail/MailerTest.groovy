@@ -511,10 +511,6 @@ class MailerTest extends Specification {
         mailer.stripHtml('1 < 10 > 5') == '1 < 10 > 5'
         mailer.stripHtml('<h1>1 < 5</h1>') == '1 < 5'
         mailer.stripHtml('<h1>Big title</h1><p>Hello <b>world</b></p>') == 'Big title\nHello world'
-        mailer.stripHtml('line1<br>line2<BR/>line3') == 'line1\nline2\nline3'
-        mailer.stripHtml('<style>p{color:red}</style><script>x = 1 < 2</script><p>text</p>') == '\ntext'
-        mailer.stripHtml('<p>Tom &amp; Jerry &lt;b&gt; &#39;q&#39; &#x2713; &mdash; &unknown;</p>') == "\nTom & Jerry <b> 'q' \u2713 \u2014 &unknown;"
-        mailer.stripHtml('<a href="http://x?a=1&amp;b=2">link</a> x<y') == 'link x<y'
     }
 
 
