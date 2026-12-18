@@ -22,7 +22,6 @@ import java.nio.file.StandardCopyOption
 
 import io.seqera.npr.api.schema.v1.Module
 import io.seqera.npr.api.schema.v1.Pipeline
-import io.seqera.npr.api.schema.v1.PipelineArtifact
 import io.seqera.npr.api.schema.v1.PipelineRelease
 import io.seqera.npr.api.schema.v1.PipelineReleaseStatus
 import io.seqera.npr.client.RegistryClient
@@ -104,7 +103,7 @@ class ModuleResolverPipelineTest extends Specification {
         src.resolve('bin/run.sh').toFile().setExecutable(true)
         def bundle = base.resolve('p.tar.gz')
         def checksum = PipelineBundle.create(src, bundle)
-        def bundled = release('2.0.0', null).gitRevision(null).artifact(new PipelineArtifact().checksum(checksum))
+        def bundled = release('2.0.0', null).gitRevision(null).checksum(checksum)
 
         when:
         resolver().installWithDependencies(ref)
@@ -126,7 +125,7 @@ class ModuleResolverPipelineTest extends Specification {
         src.resolve('main.nf').text = 'hello'
         def bundle = base.resolve('p.tar.gz')
         PipelineBundle.create(src, bundle)
-        def bundled = release('2.0.0', null).artifact(new PipelineArtifact().checksum('sha256:' + '0' * 64))
+        def bundled = release('2.0.0', null).checksum('sha256:' + '0' * 64)
 
         when:
         resolver().installWithDependencies(ref)

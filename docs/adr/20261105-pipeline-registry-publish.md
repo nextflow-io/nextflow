@@ -91,7 +91,7 @@ Whether a CLI release records Git provenance (repository URL, revision, commit):
 
 ## Solution or decision outcome
 
-**Both sources, one streamed request and no provenance.** A release may have `artifact: { url, checksum }`. When present, `module install` and includes use it; otherwise they use Git. `module publish` on a pipeline folder validates it, then sends one request: the metadata with the bundle checksum, then the streamed bundle. A CLI release never records Git provenance. The server design is the registry ADR `adr/20261104-pipeline-publish-and-download.md` (seqeralabs/nextflow-registry#441).
+**Both sources, one streamed request and no provenance.** A bundle release has `checksum`, `size`, `downloadCount` and `url`, as a module release does. When a release has a `checksum`, `module install` and includes use the bundle; otherwise they use Git. `module publish` on a pipeline folder validates it, then sends one request: the metadata with the bundle checksum, then the streamed bundle. A CLI release never records Git provenance. The server design is the registry ADR `adr/20261104-pipeline-publish-and-download.md` (seqeralabs/nextflow-registry#441).
 
 ## Rationale & discussion
 
@@ -102,7 +102,7 @@ Whether a CLI release records Git provenance (repository URL, revision, commit):
   - **name**: `manifest.name`, in the `scope/name` form.
   - **version**: `manifest.version`, a semantic version as the registry requires.
   - **description**: `manifest.description`, required, as `meta.yml` requires one for a module.
-  - **homePage, license**: from the manifest.
+  - **websiteUrl, license**: `manifest.homePage` and `manifest.license`.
   - **authors, maintainers**: from `manifest.contributors` by `contribution` type, as GitHub handles (`@user`) when `github` is set and names otherwise. Without an author contributor, `manifest.author` (comma-separated) gives the authors.
   - **keywords**: not sent yet. The manifest has no keywords option; a follow-up adds `manifest.keywords` and sends it. The registry API already accepts them.
   - There is no `-name` or `-version` option: the manifest is the only source.
@@ -127,7 +127,7 @@ A CLI release records no repository, revision or commit. The client installs the
 
 ### Install from bundle
 
-- When the release has `artifact`, the client downloads the bundle, checks it against `artifact.checksum`, and extracts it, keeping `tests/`, `modules/` and exec bits, and refusing paths that escape the folder.
+- When the release has a `checksum`, the client downloads the bundle, checks it against that checksum, and extracts it, keeping `tests/`, `modules/` and exec bits, and refusing paths that escape the folder.
 - `.module-info` records `artifactChecksum`, the registry checksum of the bundle. A bundle install has no repository, revision or commit.
 - Everything else stays as in remote pipeline inclusion: temporary folder, atomic move, checksum, local edits never overwritten.
 
@@ -143,9 +143,9 @@ A CLI release records no repository, revision or commit. The client installs the
 
 The client relies on:
 
-- `POST /api/v1/pipelines/{name}/releases`, multipart: a JSON `metadata` part (version, checksum, description, homePage, license, authors, maintainers), then the `payload` part.
+- `POST /api/v1/pipelines/{name}/releases`, multipart: a JSON `metadata` part (version, checksum, description, websiteUrl, license, authors, maintainers), then the `payload` part.
 - `GET /api/v1/pipelines/{name}/{version}/download` with the `X-NF-Module-Checksum` header, as module downloads.
-- The optional `artifact` field on releases; nullable `gitRevision` on releases and `repositoryUrl` on pipelines.
+- The optional `checksum` field on releases; nullable `gitRevision` on releases and `repositoryUrl` on pipelines.
 - The `npr-client` methods `publishPipelineRelease` and `downloadPipelineRelease`.
 
 ## Open questions

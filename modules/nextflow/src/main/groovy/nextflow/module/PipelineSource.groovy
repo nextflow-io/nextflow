@@ -79,7 +79,7 @@ class PipelineSource {
             revision: release.gitRevision,
             commitId: release.commitId,
             registryUrl: client.primaryUrl(),
-            artifactChecksum: release.artifact?.checksum)
+            artifactChecksum: release.checksum)
     }
 
     /**

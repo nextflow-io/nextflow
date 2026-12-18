@@ -335,6 +335,7 @@ class CmdModulePublishTest extends Specification {
             version = '1.0.0'
             description = 'Hello'
             license = 'MIT'
+            homePage = 'https://example.org/hello'
             contributors = [
                 [name: 'Ana', github: 'ana', contribution: ['author', 'maintainer']],
                 [name: 'Bo Li', contribution: ['author']],
@@ -349,7 +350,8 @@ class CmdModulePublishTest extends Specification {
 
         then:
         1 * client.publishPipelineRelease('acme/hello', { PublishPipelineReleaseRequest r ->
-            r.license == 'MIT' && r.authors == ['@ana', 'Bo Li'] && r.maintainers == ['@ana', '@cy']
+            r.license == 'MIT' && r.websiteUrl == 'https://example.org/hello'
+                && r.authors == ['@ana', 'Bo Li'] && r.maintainers == ['@ana', '@cy']
                 && !r.keywords
         }, _)
     }
