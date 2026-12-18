@@ -132,6 +132,9 @@ class SeqeraExecutor extends Executor implements ExtensionPoint {
     void shutdown() {
         // Flush any pending batch jobs before terminating run
         session.error
+        // an aborted joined run stays active, so tasks still queued would start in it
+        if( givenRun && session.isAborted() )
+            batchSubmitter?.discardPending = true
         batchSubmitter?.shutdown()
         terminateRun()
     }
@@ -289,6 +292,11 @@ class SeqeraExecutor extends Executor implements ExtensionPoint {
     synchronized boolean terminateRunOnAbort() {
         if( !session.isAborted() )
             return false
+        if( givenRun ) {
+            // the run is not this executor's to end: cancel each task and send none still queued
+            batchSubmitter?.discardPending = true
+            return false
+        }
         if( abortTerminated == null ) {
             try {
                 terminateRun()

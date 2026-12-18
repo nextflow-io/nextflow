@@ -26,12 +26,14 @@ import io.seqera.sched.api.schema.v1b1.GetRunResponseV1b1
 import io.seqera.sched.api.schema.v1b1.PredictionModelV1b1
 import io.seqera.sched.api.schema.v1b1.RunV1b1
 import io.seqera.sched.api.schema.v1b1.SchedulingV1b1
+import io.seqera.sched.api.schema.v1b1.TaskSubmissionV1b1
 import io.seqera.sched.client.SchedClient
 import io.seqera.sched.client.SchedClientConfig
 import nextflow.Session
 import nextflow.SysEnv
 import nextflow.platform.PlatformHelper
 import nextflow.script.WorkflowMetadata
+import nextflow.util.Duration
 import spock.lang.Specification
 
 /**
@@ -974,6 +976,50 @@ class SeqeraExecutorTest extends Specification {
         !second
         and:
         1 * client.terminateRun('run-1', _) >> { throw new RuntimeException('boom') }
+    }
+
+    def 'should cancel the tasks one by one on abort in a joined run'() {
+        given:
+        SysEnv.push([:])
+        def client = Mock(SchedClient)
+        def executor = new SeqeraExecutor()
+        executor.session = Mock(Session) { isAborted() >> true }
+        executor.@client = client
+        executor.@runId = 'run-given'
+        executor.@givenRun = true
+        executor.@batchSubmitter = new SeqeraBatchSubmitter(client, 'run-given', Duration.of('10s'))
+
+        when:
+        def result = executor.terminateRunOnAbort()
+
+        then: 'the run is left to its launcher, so each task sends its own cancel'
+        !result
+        0 * client.terminateRun(_, _)
+        executor.batchSubmitter.discardPending
+    }
+
+    def 'should not send the queued tasks on abort in a joined run'() {
+        given:
+        SysEnv.push([:])
+        def client = Mock(SchedClient)
+        def handler = Mock(SeqeraTaskHandler)
+        def executor = new SeqeraExecutor()
+        executor.session = Mock(Session) { isAborted() >> true }
+        executor.@client = client
+        executor.@runId = 'run-given'
+        executor.@givenRun = true
+        def submitter = new SeqeraBatchSubmitter(client, 'run-given', Duration.of('10s'))
+        executor.@batchSubmitter = submitter
+        submitter.start()
+        submitter.submit(handler, new TaskSubmissionV1b1().image('img1'))
+
+        when:
+        executor.shutdown()
+
+        then: 'the queued task is failed, not started in the still active run'
+        0 * client.createTasks(_, _)
+        0 * client.terminateRun(_, _)
+        1 * handler.onBatchSubmitFailure(_)
     }
 
     /**
