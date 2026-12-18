@@ -21,6 +21,7 @@ import nextflow.SysEnv
 import nextflow.config.spec.ConfigOption
 import nextflow.config.spec.ConfigScope
 import nextflow.config.spec.ScopeName
+import nextflow.platform.PlatformHelper
 import nextflow.script.dsl.Description
 
 /**
@@ -46,19 +47,29 @@ class RegistryConfig implements ConfigScope {
     @Description("API key for authenticating with the primary registry")
     private final String apiKey
 
+    // `tower` scope: Platform endpoint and token
+    private final Map platform
+
     /* required by extension point -- do not remove */
     RegistryConfig() {
         this.url = [DEFAULT_REGISTRY_URL]
         this.apiKey = null
+        this.platform = [:]
     }
 
-    RegistryConfig(Map opts) {
+    RegistryConfig(Map opts, Map platform=[:]) {
         final urlObject = opts.url ?: [DEFAULT_REGISTRY_URL]
         if (urlObject instanceof Collection)
             this.url = (urlObject as Collection<String>).collect { it.replaceAll(/\/+$/, '') }
         else
             this.url = [urlObject.toString().replaceAll(/\/+$/, '')]
         this.apiKey = opts.apiKey as String
+        this.platform = platform ?: [:]
+    }
+
+    /** Registry settings of the given Nextflow config, with its `tower` scope */
+    static RegistryConfig of(Map config) {
+        return new RegistryConfig(config?.registry as Map ?: [:], config?.tower as Map ?: [:])
     }
 
     /**
@@ -89,8 +100,32 @@ class RegistryConfig implements ConfigScope {
         return apiKey ?: SysEnv.get('NXF_REGISTRY_TOKEN')
     }
 
-    /** API key for {@code registryUrl}: only the primary registry gets it */
+    /** API key for {@code registryUrl}: only the primary registry gets it, else the Platform token */
     String getApiKey(String registryUrl) {
-        return registryUrl == getUrl() ? getApiKey() : null
+        return (registryUrl == getUrl() ? getApiKey() : null) ?: platformKey(registryUrl)
+    }
+
+    /** API key for a `module publish` target: the user names it, so it gets the key, else the Platform token */
+    String getPublishKey(String registryUrl) {
+        return getApiKey() ?: platformKey(registryUrl)
+    }
+
+    // the Platform token only goes to the scheme, host and port of the Platform endpoint
+    private String platformKey(String registryUrl) {
+        final token = PlatformHelper.getAccessToken(platform, SysEnv.get())
+        if( !token )
+            return null
+        final api = origin(PlatformHelper.getEndpoint(platform, SysEnv.get()))
+        return api && origin(registryUrl) == api ? token : null
+    }
+
+    private static List origin(String url) {
+        try {
+            final u = URI.create(url).toURL()
+            return [u.protocol, u.host.toLowerCase(), u.port == -1 ? u.defaultPort : u.port]
+        }
+        catch( Exception e ) {
+            return null
+        }
     }
 }

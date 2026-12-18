@@ -15,6 +15,8 @@ By default, only the public Nextflow registry (`https://registry.nextflow.io/api
 
 The API key for the primary (first) registry in `registry.url`, and for the `module publish -registry` target. The other registries get no key. When not set, the `NXF_REGISTRY_TOKEN` environment variable is used.
 
+A registry that gets no key and is served by Seqera Platform (same scheme, host, and port as `tower.endpoint`) gets the Platform access token (`tower.accessToken` or `TOWER_ACCESS_TOKEN`).
+
 ##### `registry.url`
 
 A registry URL, or a list of registry URLs queried in the order they are listed. When set, these replace the default public registry.

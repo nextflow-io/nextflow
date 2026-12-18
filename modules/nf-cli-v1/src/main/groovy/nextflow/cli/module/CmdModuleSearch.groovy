@@ -120,7 +120,7 @@ class CmdModuleSearch extends CmdBase {
             .setBaseDir(baseDir)
             .build()
 
-        final registryConfig = config.navigate('registry') as RegistryConfig ?: new RegistryConfig()
+        final registryConfig = RegistryConfig.of(config)
 
         // Create client to search
         final client = this.client ?: RegistryClientFactory.forConfig(registryConfig)

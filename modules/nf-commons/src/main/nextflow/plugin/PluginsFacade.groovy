@@ -349,7 +349,7 @@ class PluginsFacade implements PluginStateListener {
             return
         // the updater owns the repositories and guards against re-applying the registry config,
         // so re-entrant calls are safe by construction
-        updater?.addRegistryRepos(new RegistryConfig(registryMap))
+        updater?.addRegistryRepos(RegistryConfig.of(config))
     }
 
     synchronized void stop() {
