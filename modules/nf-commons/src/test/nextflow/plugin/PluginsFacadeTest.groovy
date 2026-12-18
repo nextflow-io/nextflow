@@ -20,9 +20,14 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import com.sun.net.httpserver.HttpServer
 import nextflow.SysEnv
 import nextflow.config.RegistryConfig
+import org.slf4j.LoggerFactory
 import spock.lang.Specification
 import spock.lang.Unroll
 /**
@@ -41,7 +46,7 @@ class PluginsFacadeTest extends Specification {
         def folder = Files.createTempDirectory('test')
         def plugins = new PluginsFacade(folder)
         plugins.env = [:]
-        plugins.indexUrl = "http://localhost:${port}/plugins.json"
+        plugins.indexUrl = "http://localhost:${port}/"
 
         when:
         plugins.init()
@@ -602,6 +607,9 @@ class PluginsFacadeTest extends Specification {
 
         @Override
         void addRegistryRepos(RegistryConfig config) { registryConfigs << config }
+
+        @Override
+        void pullPlugins(List<String> plugins) { calls << ['pullPlugins', plugins] }
     }
 
     def 'should prefetch plugin metadata when starting plugins'() {
@@ -673,6 +681,33 @@ class PluginsFacadeTest extends Specification {
         [NXF_PLUGINS_ALLOWED:'nf-amz,nf-gcp']       | 'nf-foo'      | false
     }
 
+    @Unroll
+    def 'should get the plugins registry url' () {
+        given:
+        def facade = new PluginsFacade(env: ENV)
+        and:
+        def logger = (Logger) LoggerFactory.getLogger(PluginsFacade)
+        def appender = new ListAppender<ILoggingEvent>(); appender.start()
+        logger.addAppender(appender)
+
+        when:
+        def url = facade.getPluginsRegistryUrl()
+        def warnings = appender.list.findAll { it.level == Level.WARN }*.formattedMessage
+        then:
+        url == EXPECTED
+        WARNING ? warnings.size() == 1 && warnings[0].contains(WARNING) : warnings.isEmpty()
+
+        cleanup:
+        logger.detachAppender(appender)
+
+        where:
+        ENV                                                                                                   | EXPECTED                                                                  | WARNING
+        [:]                                                                                                   | 'https://registry.nextflow.io/api'                                        | null
+        [NXF_PLUGINS_REGISTRY_URL: 'https://raw.githubusercontent.com/nextflow-io/plugins/main/plugins.json'] | 'https://raw.githubusercontent.com/nextflow-io/plugins/main/plugins.json' | 'JSON plugin indexes are no longer supported'
+        [NXF_PLUGINS_REGISTRY_URL: 'https://registry.example.com/api']                                        | 'https://registry.example.com/api'                                        | 'unofficial plugins registry'
+        [NXF_PLUGINS_TEST_REPOSITORY: 'https://example.com/plugins.json']                                     | 'https://registry.nextflow.io/api'                                        | 'NXF_PLUGINS_TEST_REPOSITORY is no longer supported'
+    }
+
     def 'should apply registry config when url is set' () {
         given:
         def updater = new RecordingUpdater()
@@ -701,6 +736,20 @@ class PluginsFacadeTest extends Specification {
 
         where:
         CONFIG << [ [:], [registry: [:]], [registry: [url: []]] ]
+    }
+
+    def 'should apply registry config when pulling plugins' () {
+        given:
+        def updater = new RecordingUpdater()
+        def facade = new PluginsFacade(Paths.get('plugins'), 'prod')
+        facade.@updater = updater
+
+        when:
+        facade.pullPlugins(['nf-hello'], [registry: [url: ['https://reg.example/api']]])
+
+        then:
+        updater.registryConfigs*.allUrls == [['https://reg.example/api']]
+        updater.calls == [['pullPlugins', ['nf-hello']]]
     }
 
     def 'should apply registry config in dev mode' () {

@@ -142,6 +142,31 @@ class RegistryClientFactoryTest extends Specification {
         verify(getRequestedFor(urlEqualTo('/second/v1/modules/nf-core%2Ffastqc')))
     }
 
+    def 'should send the API key only to the primary registry'() {
+        given:
+        def other = new WireMockServer(wireMockConfig().dynamicPort())
+        other.start()
+        wireMock.stubFor(get(urlEqualTo(MODULES_API_PATH + '/nf-core%2Ffastqc'))
+            .willReturn(aResponse().withStatus(404)))
+        other.stubFor(get(urlEqualTo(MODULES_API_PATH + '/nf-core%2Ffastqc'))
+            .willReturn(aResponse()
+                .withStatus(200)
+                .withHeader('Content-Type', 'application/json')
+                .withBody(JsonOutput.toJson([module: [name: 'nf-core/fastqc', latest: [version: '1.0.0']]]))))
+        and:
+        def config = new RegistryConfig([url: [url, "http://localhost:${other.port()}/api".toString()], apiKey: 'primary-key'])
+
+        when:
+        RegistryClientFactory.forConfig(config).getModule('nf-core/fastqc')
+
+        then:
+        wireMock.verify(getRequestedFor(urlEqualTo(MODULES_API_PATH + '/nf-core%2Ffastqc')).withHeader('Authorization', equalTo('Bearer primary-key')))
+        other.verify(getRequestedFor(urlEqualTo(MODULES_API_PATH + '/nf-core%2Ffastqc')).withoutHeader('Authorization'))
+
+        cleanup:
+        other?.stop()
+    }
+
     def 'should query only the configured registry, without a default fallback'() {
         given:
         def moduleResponse = [

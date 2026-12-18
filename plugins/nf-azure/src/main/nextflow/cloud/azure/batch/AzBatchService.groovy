@@ -129,6 +129,12 @@ class AzBatchService implements Closeable {
 
     private final Map<String,Long> poolAllocationChecks = new ConcurrentHashMap<>()
 
+    /**
+     * Autoscale pools created by this run with the default formula, which can drop to
+     * zero nodes when the first resize fails and no task samples are collected
+     */
+    private final Set<String> defaultFormulaPools = ConcurrentHashMap.newKeySet()
+
     AzBatchService(AzBatchExecutor executor) {
         assert executor
         this.config = executor.azConfig
@@ -535,8 +541,10 @@ class AzBatchService implements Closeable {
         assert jobId, 'Missing Azure Batch jobId argument'
         assert task, 'Missing Azure Batch task argument'
 
+        // Fusion with a node managed identity reads and writes the work dir itself, so no SAS is needed
+        final sasless = useNodeIdentity()
         final sas = config.storage().sasToken
-        if( !sas )
+        if( !sas && !sasless )
             throw new IllegalArgumentException("Missing Azure Blob storage SAS token")
 
         final container = task.getContainer()
@@ -612,8 +620,8 @@ class AzBatchService implements Closeable {
         return new BatchTaskCreateParameters(taskId, cmd)
                 .setUserIdentity(userIdentity(pool.opts.privileged, pool.opts.runAs, AutoUserScope.TASK))
                 .setContainerSettings(containerOpts)
-                .setResourceFiles(resourceFileUrls(task, sas))
-                .setOutputFiles(outputFileUrls(task, sas))
+                .setResourceFiles(sasless ? List.<ResourceFile>of() : resourceFileUrls(task, sas))
+                .setOutputFiles(sasless ? List.<OutputFile>of() : outputFileUrls(task, sas))
                 .setRequiredSlots(slots)
                 .setConstraints(constraints)
     }
@@ -653,6 +661,14 @@ class AzBatchService implements Closeable {
             result.add("-v ${mountPath}/${it.key}:${it.value.mountPath}:rw")
         }
         return result
+    }
+
+    /**
+     * Whether Fusion runs with a node managed identity, so tasks need no SAS token
+     */
+    protected boolean useNodeIdentity() {
+        return FusionHelper.isFusionEnabled((Session)Global.session)
+            && (config.storage().nodeIdentity || config.batch().poolIdentityClientId)
     }
 
     protected List<ResourceFile> resourceFileUrls(TaskRun task, String sas) {
@@ -812,7 +828,6 @@ class AzBatchService implements Closeable {
         // Azure Batch persists the last resize error on the pool and only clears it on the next resize.
         // For a steady autoscale pool carrying only transient errors, a pending task is what triggers
         // a fresh resize (which clears the stale error), so do not block recovery.
-        // Only reachable from checkPool, since queued task checks skip autoscale pools.
         if( isRecoverableResizeError(pool) ) {
             log.warn "Azure Batch pool '${pool.id}' has recoverable resize errors and no agents; waiting for a fresh resize - ${pool.resizeErrors*.code}"
             return null
@@ -824,10 +839,11 @@ class AzBatchService implements Closeable {
     /**
      * Check whether the pool of a queued task failed to allocate any node.
      *
-     * Only fixed-size pools are checked, because they never retry a failed resize, while an
-     * autoscale pool can still grow once quota or capacity frees up. The pool is looked up at
-     * most once per {@link #POOL_ALLOCATION_CHECK_INTERVAL} until its allocation is steady,
-     * then the outcome is kept for the rest of the run and shared by all tasks on that pool.
+     * Fixed-size pools are checked because they never retry a failed resize. Autoscale pools can
+     * still grow once quota or capacity frees up, so they are skipped, except a pool created by
+     * this run with the default formula that never allocated a node and settled at a zero target.
+     * The pool is looked up at most once per {@link #POOL_ALLOCATION_CHECK_INTERVAL} until the
+     * outcome is known, then it is kept for the rest of the run and shared by all tasks on that pool.
      *
      * @return The pool resize error message, or {@code null} when the task can keep waiting
      */
@@ -846,16 +862,22 @@ class AzBatchService implements Closeable {
         final pool = fetchPoolQuietly(poolId)
         if( !pool )
             return null
-        // an autoscale pool can still grow once quota or capacity frees up, so its tasks keep waiting
         if( pool.isEnableAutoScale() ) {
-            poolAllocationErrors.put(poolId, Optional.empty())
-            return null
+            if( !defaultFormulaPools.contains(poolId) || pool.currentDedicatedNodes!=0 || pool.currentLowPriorityNodes!=0 ) {
+                poolAllocationErrors.put(poolId, Optional.empty())
+                return null
+            }
+            // the default formula retries one node during the first intervals, so wait for a zero target
+            if( pool.targetDedicatedNodes!=0 || pool.targetLowPriorityNodes!=0 )
+                return null
         }
         // a pool just created is still resizing, check it again later
         if( pool.allocationState != AllocationState.STEADY )
             return null
         final error = resizeError(pool)
-        poolAllocationErrors.put(poolId, Optional.ofNullable(error))
+        // an autoscale pool with only transient errors may still resize, check it again later
+        if( error || !pool.isEnableAutoScale() )
+            poolAllocationErrors.put(poolId, Optional.ofNullable(error))
         return error
     }
 
@@ -1097,6 +1119,8 @@ class AzBatchService implements Closeable {
     protected void safeCreatePool(AzVmPoolSpec spec) {
         try {
             createPool(spec)
+            if( spec.opts?.autoScale && !spec.opts.scaleFormula )
+                defaultFormulaPools.add(spec.poolId)
         }
         catch (HttpResponseException e) {
             if (e.response.statusCode == 409 && toString(e.response.body)?.contains("PoolExists")) {
@@ -1131,7 +1155,9 @@ class AzBatchService implements Closeable {
             targetPoolSize = max(0, min(\$targetVMs, {{maxVmCount}}));
 
             // For first interval deploy 1 node, for other intervals scale up/down as per tasks.
-            \$${target} = lifespan < interval ? {{vmCount}} : targetPoolSize;
+            // A failed first resize leaves no task samples, so retry one node for two more intervals.
+            bootstrap = \$PendingTasks.Count() == 0 && \$CurrentDedicatedNodes == 0 && \$CurrentLowPriorityNodes == 0 && lifespan < interval * 3;
+            \$${target} = lifespan < interval ? {{vmCount}} : (bootstrap ? 1 : targetPoolSize);
             \$NodeDeallocationOption = taskcompletion;
             """.stripIndent(true)
 

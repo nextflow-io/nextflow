@@ -47,7 +47,7 @@ agent {
 
 ```nextflow
 agent qa {
-    model 'openai/gpt-5-mini'
+    model 'openai/gpt-6-luna'
     instruction 'You are a concise scientific assistant.'
 
     input:
@@ -78,7 +78,7 @@ record Classification {
 }
 
 agent classify {
-    model 'openai/gpt-5-mini'
+    model 'openai/gpt-6-luna'
 
     input:
     text: String
@@ -102,7 +102,7 @@ agent {
     runner = 'langchain4j'
     baseUrl = 'https://openrouter.ai/api/v1'
     apiKey = secrets.OPENROUTER_KEY
-    model = 'openai/gpt-5-mini'
+    model = 'openai/gpt-6-luna'
 }
 ```
 
@@ -112,7 +112,7 @@ The model can be given tools, including the built-in filesystem family. On this 
 
 ```nextflow
 agent reviewer {
-    model 'openai/gpt-5-mini'
+    model 'openai/gpt-6-luna'
     tools 'fs:read', 'fs:grep'
 
     input:

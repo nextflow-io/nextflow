@@ -19,6 +19,7 @@ package io.seqera.config
 import nextflow.config.spec.SpecNode
 import nextflow.platform.AutoLabels
 import nextflow.util.Duration
+import nextflow.util.MemoryUnit
 import spock.lang.Specification
 
 /**
@@ -43,58 +44,59 @@ class ExecutorOptsTest extends Specification {
 
         then:
         config.endpoint == 'https://sched.example.com'
-        config.region == null
-        config.additionalRegions == null
-        config.provider == null
+        config.backend.region == null
+        config.backend.additionalRegions == null
+        config.backend.type == null
         config.keyPairName == null
         config.batchFlushInterval == Duration.of('5 sec')
         config.httpOpts().requestTimeout() == java.time.Duration.ofSeconds(45)
         config.httpOpts().connectTimeout() == java.time.Duration.ofSeconds(10)
-        config.machineRequirement != null
-        config.machineRequirement.provisioning == null
+        config.machine != null
+        config.scheduling != null
+        config.scheduling.provisioning == null
         !config.autoLabels
-        !config.shellEnabled
-        config.fusionMode == null
+        !config.access.shell
+        config.fusion.mode == null
     }
 
     def 'should validate the fusion mode' () {
         expect:
-        new ExecutorOpts([endpoint: 'https://sched.example.com', fusionMode: 'native']).fusionMode == 'native'
-        new ExecutorOpts([endpoint: 'https://sched.example.com', fusionMode: 'wave']).fusionMode == 'wave'
+        new ExecutorOpts([endpoint: 'https://sched.example.com', fusion: [mode: 'native']]).fusion.mode == 'native'
+        new ExecutorOpts([endpoint: 'https://sched.example.com', fusion: [mode: 'wave']]).fusion.mode == 'wave'
 
         when:
-        new ExecutorOpts([endpoint: 'https://sched.example.com', fusionMode: 'host'])
+        new ExecutorOpts([endpoint: 'https://sched.example.com', fusion: [mode: 'host']])
         then:
         def e = thrown(IllegalArgumentException)
-        e.message == "Invalid 'seqera.executor.fusionMode' value: 'host' - valid values: wave, native"
+        e.message == "Invalid 'seqera.executor.fusion.mode' value: 'host' - valid values: wave, native"
     }
 
     def 'should enable on-demand shell access when set' () {
         when:
         def config = new ExecutorOpts([
             endpoint: 'https://sched.example.com',
-            shellEnabled: true
+            access: [shell: true]
         ])
 
         then:
-        config.shellEnabled
+        config.access.shell
     }
 
     def 'should create config with custom region' () {
         when:
         def config = new ExecutorOpts([
             endpoint: 'https://sched.example.com',
-            region: 'us-west-2'
+            backend: [region: 'us-west-2']
         ])
 
         then:
         config.endpoint == 'https://sched.example.com'
-        config.region == 'us-west-2'
+        config.backend.region == 'us-west-2'
     }
 
     def 'should parse additional regions' () {
         expect:
-        new ExecutorOpts([endpoint: 'https://sched.example.com', additionalRegions: VALUE]).additionalRegions*.region == EXPECTED
+        new ExecutorOpts([endpoint: 'https://sched.example.com', backend: [additionalRegions: VALUE]]).backend.additionalRegions*.region == EXPECTED
 
         where:
         VALUE                                           | EXPECTED
@@ -117,30 +119,30 @@ class ExecutorOptsTest extends Specification {
         when:
         def config = new ExecutorOpts([
             endpoint: 'https://sched.example.com',
-            additionalRegions: [
+            backend: [additionalRegions: [
                 'us-east-1',
                 [region: 'us-west-2', network: [vpcId: 'vpc-1', subnetIds: ['subnet-1', 'subnet-2'], securityGroups: ['sg-1', 'sg-2']]],
                 [region: 'eu-west-1', network: [subnetIds: ['subnet-3']]],
                 [region: 'ap-south-1', network: [:]]
-            ]
+            ]]
         ])
 
         then:
-        config.additionalRegions == [
+        config.backend.additionalRegions == [
             new AdditionalRegionOpts('us-east-1'),
             new AdditionalRegionOpts('us-west-2', 'vpc-1', ['subnet-1', 'subnet-2'], ['sg-1', 'sg-2']),
             new AdditionalRegionOpts('eu-west-1', null, ['subnet-3'], null),
             new AdditionalRegionOpts('ap-south-1')
         ]
-        !config.additionalRegions[0].hasNetwork()
-        config.additionalRegions[1].hasNetwork()
-        config.additionalRegions[2].hasNetwork()
-        !config.additionalRegions[3].hasNetwork()
+        !config.backend.additionalRegions[0].hasNetwork()
+        config.backend.additionalRegions[1].hasNetwork()
+        config.backend.additionalRegions[2].hasNetwork()
+        !config.backend.additionalRegions[3].hasNetwork()
     }
 
     def 'should reject invalid additional regions' () {
         when:
-        new ExecutorOpts([endpoint: 'https://sched.example.com', additionalRegions: VALUE])
+        new ExecutorOpts([endpoint: 'https://sched.example.com', backend: [additionalRegions: VALUE]])
 
         then:
         def e = thrown(IllegalArgumentException)
@@ -150,13 +152,13 @@ class ExecutorOptsTest extends Specification {
         VALUE                                                       | MESSAGE
         [[network: [vpcId: 'vpc-1']]]                               | "Missing 'region'"
         [[region: ' ']]                                             | "Missing 'region'"
-        [[region: 'us-east-1', subnets: ['subnet-1']]]              | "Unknown option 'subnets' in 'seqera.executor.additionalRegions'"
+        [[region: 'us-east-1', subnets: ['subnet-1']]]              | "Unknown option 'subnets' in 'seqera.executor.backend.additionalRegions'"
         [[region: 'us-east-1', network: 'vpc-1']]                   | "Invalid 'network'"
-        [[region: 'us-east-1', network: [vpc: 'vpc-1']]]            | "Unknown option 'vpc' in 'seqera.executor.additionalRegions.network'"
-        [[region: 'us-east-1', network: [subnetIds: 'subnet-1']]]   | "Invalid 'subnetIds' in 'seqera.executor.additionalRegions.network' for region 'us-east-1' - expected a list"
-        [[region: 'us-east-1', network: [securityGroups: 'sg-1']]]  | "Invalid 'securityGroups' in 'seqera.executor.additionalRegions.network' for region 'us-east-1' - expected a list"
-        ['us-east-1', [region: 'US-East-1 ']]                       | "Duplicate region 'US-East-1' in 'seqera.executor.additionalRegions'"
-        42                                                          | "Invalid 'seqera.executor.additionalRegions' value: 42 - expected a list or a comma-separated string"
+        [[region: 'us-east-1', network: [vpc: 'vpc-1']]]            | "Unknown option 'vpc' in 'seqera.executor.backend.additionalRegions.network'"
+        [[region: 'us-east-1', network: [subnetIds: 'subnet-1']]]   | "Invalid 'subnetIds' in 'seqera.executor.backend.additionalRegions.network' for region 'us-east-1' - expected a list"
+        [[region: 'us-east-1', network: [securityGroups: 'sg-1']]]  | "Invalid 'securityGroups' in 'seqera.executor.backend.additionalRegions.network' for region 'us-east-1' - expected a list"
+        ['us-east-1', [region: 'US-East-1 ']]                       | "Duplicate region 'US-East-1' in 'seqera.executor.backend.additionalRegions'"
+        42                                                          | "Invalid 'seqera.executor.backend.additionalRegions' value: 42 - expected a list or a comma-separated string"
     }
 
     def 'should declare additional regions as a list or a string in the config spec' () {
@@ -164,7 +166,7 @@ class ExecutorOptsTest extends Specification {
         def root = SpecNode.Scope.of(SeqeraConfig, '')
 
         expect:
-        root.getOption(['executor', 'additionalRegions']).types() == [List, String]
+        root.getOption(['executor', 'backend', 'additionalRegions']).types() == [List, String]
     }
 
     def 'should create config with custom batch flush interval' () {
@@ -178,22 +180,41 @@ class ExecutorOptsTest extends Specification {
         config.batchFlushInterval == Duration.of('5 sec')
     }
 
-    def 'should create config with machine requirement settings' () {
+    def 'should create config with the machine, scheduling, fusion and access scopes' () {
         when:
         def config = new ExecutorOpts([
             endpoint: 'https://sched.example.com',
-            machineRequirement: [
-                provisioning: 'spotFirst',
-                maxSpotAttempts: 3,
-                machineTypes: ['m6g', 'c6g']
-            ]
+            machine: [types: ['m6g', 'c6g'], disk: [size: '100 GB', allocation: 'ssd', mountPath: '/data']],
+            scheduling: [provisioning: 'spotFirst', maxSpotAttempts: 3, onDemandCostRatio: 2.5, predictionModel: 'qr/v3', maxCpusPerUser: 16],
+            fusion: [mode: 'native'],
+            access: [shell: true]
         ])
 
         then:
-        config.machineRequirement != null
-        config.machineRequirement.provisioning == 'spotFirst'
-        config.machineRequirement.maxSpotAttempts == 3
-        config.machineRequirement.machineTypes == ['m6g', 'c6g']
+        config.machine.types == ['m6g', 'c6g']
+        config.machine.disk.size == MemoryUnit.of('100 GB')
+        config.machine.disk.allocation == 'ssd'
+        config.machine.disk.mountPath == '/data'
+        config.scheduling.provisioning == 'spotFirst'
+        config.scheduling.maxSpotAttempts == 3
+        config.scheduling.onDemandCostRatio == 2.5d
+        config.scheduling.predictionModel == 'qr/v3'
+        config.scheduling.maxCpusPerUser == 16
+        config.fusion.mode == 'native'
+        config.access.shell
+    }
+
+    def 'should reject a non-positive maxCpusPerUser' () {
+        when:
+        new ExecutorOpts([endpoint: 'https://sched.example.com', scheduling: [maxCpusPerUser: VALUE]])
+
+        then:
+        def e = thrown(IllegalArgumentException)
+        e.message.contains("'seqera.executor.scheduling.maxCpusPerUser'")
+        e.message.contains('positive integer')
+
+        where:
+        VALUE << [0, -1, -16]
     }
 
     def 'should create config with retry policy' () {
@@ -261,22 +282,22 @@ class ExecutorOptsTest extends Specification {
         when:
         def config = new ExecutorOpts([
             endpoint: 'https://sched.example.com',
-            region: 'eu-west-1',
+            backend: [region: 'eu-west-1'],
             keyPairName: 'my-key',
             batchFlushInterval: '2 sec',
             httpClient: [requestTimeout: '5 sec'],
-            machineRequirement: [
+            scheduling: [
                 provisioning: 'spot'
             ]
         ])
 
         then:
         config.endpoint == 'https://sched.example.com'
-        config.region == 'eu-west-1'
+        config.backend.region == 'eu-west-1'
         config.keyPairName == 'my-key'
         config.batchFlushInterval == Duration.of('2 sec')
         config.httpOpts().requestTimeout() == java.time.Duration.ofSeconds(5)
-        config.machineRequirement.provisioning == 'spot'
+        config.scheduling.provisioning == 'spot'
     }
 
     def 'should parse the auto labels with the runtime helper' () {
@@ -304,47 +325,83 @@ class ExecutorOptsTest extends Specification {
         err.message.contains('valid names')
     }
 
-    def 'should create config with prediction model' () {
+    def 'should move the deprecated option #KEY to #PATH' () {
+        given:
+        def input = [endpoint: 'https://sched.example.com']
+        LegacyOptions.put(input, KEY, VALUE)
+
         when:
-        def config = new ExecutorOpts([
+        def opts = new ExecutorOpts(input)
+        def actual = PATH.tokenize('.').inject((Object)opts) { obj, name -> obj."$name" }
+
+        then:
+        actual == EXPECTED
+
+        where:
+        KEY                                    | VALUE          | PATH                          | EXPECTED
+        'provider'                             | 'gcp'          | 'backend.type'                | 'gcp'
+        'region'                               | 'us-east-1'    | 'backend.region'              | 'us-east-1'
+        'computeEnvId'                         | 'ce-1'         | 'backend.computeEnvId'        | 'ce-1'
+        'additionalRegions'                    | ['us-west-2']  | 'backend.additionalRegions.region' | ['us-west-2']
+        'providerConfig'                       | [a: 'b']       | 'backend.config'              | [a: 'b']
+        'predictionModel'                      | 'qr/v3'        | 'scheduling.predictionModel'  | 'qr/v3'
+        'fusionMode'                           | 'native'       | 'fusion.mode'                 | 'native'
+        'shellEnabled'                         | true           | 'access.shell'                | true
+        'schedulingRequirement.maxCpusPerUser' | 8              | 'scheduling.maxCpusPerUser'   | 8
+        'machineRequirement.provisioning'      | 'spot'         | 'scheduling.provisioning'     | 'spot'
+        'machineRequirement.maxSpotAttempts'   | 2              | 'scheduling.maxSpotAttempts'  | 2
+        'machineRequirement.onDemandCostRatio' | 1.5            | 'scheduling.onDemandCostRatio'| 1.5d
+        'machineRequirement.machineTypes'      | ['m5']         | 'machine.types'               | ['m5']
+        'machineRequirement.machineFamilies'   | ['c5']         | 'machine.types'               | ['c5']
+        'machineRequirement.diskSize'          | '50 GB'        | 'machine.disk.size'           | MemoryUnit.of('50 GB')
+        'machineRequirement.diskAllocation'    | 'ssd'          | 'machine.disk.allocation'     | 'ssd'
+        'machineRequirement.diskMountPath'     | '/data'        | 'machine.disk.mountPath'      | '/data'
+    }
+
+    def 'should cover every deprecated option in the table above' () {
+        expect:
+        LegacyOptions.CONFIG.keySet() == [
+            'provider', 'region', 'computeEnvId', 'additionalRegions', 'providerConfig', 'predictionModel',
+            'fusionMode', 'shellEnabled', 'schedulingRequirement.maxCpusPerUser',
+            'machineRequirement.provisioning', 'machineRequirement.maxSpotAttempts', 'machineRequirement.onDemandCostRatio',
+            'machineRequirement.machineTypes', 'machineRequirement.machineFamilies', 'machineRequirement.diskSize',
+            'machineRequirement.diskAllocation', 'machineRequirement.diskMountPath'
+        ] as Set
+    }
+
+    def 'should prefer the new option over the deprecated one' () {
+        when:
+        def opts = new ExecutorOpts([
             endpoint: 'https://sched.example.com',
-            predictionModel: 'qr/v1'
+            region: 'us-east-1',
+            backend: [region: 'eu-west-1'],
+            machineRequirement: [provisioning: 'spot', diskSize: '50 GB'],
+            scheduling: [provisioning: 'ondemand']
         ])
 
-        then:
-        config.predictionModel == 'qr/v1'
+        then: 'the new name wins, the deprecated ones left are still applied'
+        opts.backend.region == 'eu-west-1'
+        opts.scheduling.provisioning == 'ondemand'
+        opts.machine.disk.size == MemoryUnit.of('50 GB')
     }
 
-    def 'should default prediction model to null' () {
+    def 'should accept a ConfigObject without leaking empty scopes' () {
+        given:
+        def config = new ConfigObject()
+        config.endpoint = 'https://sched.example.com'
+        config.region = 'us-east-1'
+        config.machineRequirement.provisioning = 'spot'
+
         when:
-        def config = new ExecutorOpts([
-            endpoint: 'https://sched.example.com'
-        ])
+        def normalized = LegacyOptions.normalize(config)
+        def opts = new ExecutorOpts(config)
 
         then:
-        config.predictionModel == null
-    }
-
-    def 'should create config with schedulingRequirement.maxCpusPerUser' () {
-        when:
-        def config = new ExecutorOpts([
-            endpoint: 'https://sched.example.com',
-            schedulingRequirement: [maxCpusPerUser: 16]
-        ])
-
-        then:
-        config.schedulingRequirement.maxCpusPerUser == 16
-    }
-
-    def 'should default schedulingRequirement.maxCpusPerUser to null' () {
-        when:
-        def config = new ExecutorOpts([
-            endpoint: 'https://sched.example.com'
-        ])
-
-        then:
-        config.schedulingRequirement != null
-        config.schedulingRequirement.maxCpusPerUser == null
+        opts.backend.region == 'us-east-1'
+        opts.scheduling.provisioning == 'spot'
+        and: 'no deprecated or empty scope is left behind'
+        normalized.keySet() == ['endpoint', 'backend', 'scheduling'] as Set
+        !normalized.values().any { it instanceof ConfigObject }
     }
 
     def 'should create config with taskEnvironment' () {
@@ -379,92 +436,28 @@ class ExecutorOptsTest extends Specification {
         config.taskEnvironment == [:]
     }
 
-    def 'should create config with providerConfig' () {
+    def 'should create config with the backend scope' () {
         when:
         def config = new ExecutorOpts([
             endpoint: 'https://sched.example.com',
-            providerConfig: [subnetId: 'subnet-1', securityGroup: 'sg-2']
+            backend: [type: 'aws', region: 'us-west-2', computeEnvId: 'ce-12345', config: [subnetId: 'subnet-1']]
         ])
 
         then:
-        config.providerConfig == [subnetId: 'subnet-1', securityGroup: 'sg-2']
-    }
-
-    def 'should handle null providerConfig' () {
-        when:
-        def config = new ExecutorOpts([
-            endpoint: 'https://sched.example.com'
-        ])
-
-        then:
-        config.providerConfig == null
-    }
-
-    def 'should create config with computeEnvId' () {
-        when:
-        def config = new ExecutorOpts([
-            endpoint: 'https://sched.example.com',
-            computeEnvId: 'ce-12345'
-        ])
-
-        then:
-        config.computeEnvId == 'ce-12345'
-    }
-
-    def 'should default computeEnvId to null' () {
-        when:
-        def config = new ExecutorOpts([
-            endpoint: 'https://sched.example.com'
-        ])
-
-        then:
-        config.computeEnvId == null
-    }
-
-    def 'should create config with provider' () {
-        when:
-        def config = new ExecutorOpts([
-            endpoint: 'https://sched.example.com',
-            provider: 'aws'
-        ])
-
-        then:
-        config.provider == 'aws'
-    }
-
-    def 'should default provider to null' () {
-        when:
-        def config = new ExecutorOpts([
-            endpoint: 'https://sched.example.com'
-        ])
-
-        then:
-        config.provider == null
-    }
-
-    def 'should create config with provider and region' () {
-        when:
-        def config = new ExecutorOpts([
-            endpoint: 'https://sched.example.com',
-            provider: 'aws',
-            region: 'us-west-2'
-        ])
-
-        then:
-        config.provider == 'aws'
-        config.region == 'us-west-2'
+        config.backend.type == 'aws'
+        config.backend.region == 'us-west-2'
+        config.backend.computeEnvId == 'ce-12345'
+        config.backend.config == [subnetId: 'subnet-1']
     }
 
     def 'should create config with strategy' () {
         when:
         def config = new ExecutorOpts([
             endpoint: 'https://sched.example.com',
-            provider: 'aws',
             strategy: 'vm'
         ])
 
         then:
-        config.provider == 'aws'
         config.strategy == 'vm'
     }
 

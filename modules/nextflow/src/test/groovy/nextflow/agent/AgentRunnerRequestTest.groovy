@@ -23,7 +23,7 @@ class AgentRunnerRequestTest extends Specification {
     def 'should build via named args with goal as the last field'() {
         when:
         def req = new AgentRunnerRequest(
-            model: 'openai/gpt-5-mini',
+            model: 'openai/gpt-6-luna',
             instruction: 'sys',
             prompt: 'p',
             maxIterations: 7,
@@ -37,7 +37,7 @@ class AgentRunnerRequestTest extends Specification {
             skills: [new SkillDescriptor('greet', 'a greeting skill', 'say hi', [])])
 
         then:
-        req.model == 'openai/gpt-5-mini'
+        req.model == 'openai/gpt-6-luna'
         req.instruction == 'sys'
         req.prompt == 'p'
         req.maxIterations == 7
@@ -111,9 +111,9 @@ class AgentRunnerRequestTest extends Specification {
 
     def 'credential returns the resolved key when one resolved'() {
         expect:
-        new AgentRunnerRequest(model: 'openai/gpt-5-mini', apiKey: 'sk-real').credential() == 'sk-real'
+        new AgentRunnerRequest(model: 'openai/gpt-6-luna', apiKey: 'sk-real').credential() == 'sk-real'
         and: 'an endpoint does not displace it'
-        new AgentRunnerRequest(model: 'openai/gpt-5-mini', apiKey: 'sk-real', baseUrl: 'http://local/v1').credential() == 'sk-real'
+        new AgentRunnerRequest(model: 'openai/gpt-6-luna', apiKey: 'sk-real', baseUrl: 'http://local/v1').credential() == 'sk-real'
         and: 'nor does a non-openai provider: the key was scoped to it by core before it got here'
         new AgentRunnerRequest(model: 'anthropic/claude-sonnet-4', apiKey: 'sk-real').credential() == 'sk-real'
     }
@@ -127,7 +127,7 @@ class AgentRunnerRequestTest extends Specification {
             AgentRunnerRequest.PLACEHOLDER_API_KEY
 
         and: 'with no endpoint there is nothing to talk to, so no placeholder is invented'
-        new AgentRunnerRequest(model: 'openai/gpt-5-mini').credential() == null
+        new AgentRunnerRequest(model: 'openai/gpt-6-luna').credential() == null
     }
 
     def 'the placeholder is never sent for a non-openai provider'() {
@@ -137,7 +137,7 @@ class AgentRunnerRequestTest extends Specification {
         expect:
         new AgentRunnerRequest(model: 'anthropic/claude-sonnet-4', baseUrl: 'http://gateway/v1').credential() == null
         and: 'the same holds for a model id with no provider prefix'
-        new AgentRunnerRequest(model: 'gpt-5-mini', baseUrl: 'http://gateway/v1').credential() == null
+        new AgentRunnerRequest(model: 'gpt-6-luna', baseUrl: 'http://gateway/v1').credential() == null
     }
 
     def 'credentialFor is the same rule for a caller holding only the pair'() {
@@ -193,7 +193,7 @@ class AgentRunnerRequestTest extends Specification {
 
     def 'credential() applies D5 only where the placeholder could have been substituted'() {
         when: 'an openai-protocol model points at a provider API with nothing resolved'
-        new AgentRunnerRequest(model: 'openai/gpt-5-mini', baseUrl: 'https://api.openai.com/v1').credential()
+        new AgentRunnerRequest(model: 'openai/gpt-6-luna', baseUrl: 'https://api.openai.com/v1').credential()
 
         then:
         thrown(AbortOperationException)
@@ -244,8 +244,8 @@ class AgentRunnerRequestTest extends Specification {
 
     def 'the withheld flag defaults to false, so an untouched request behaves exactly as before'() {
         expect:
-        !new AgentRunnerRequest(model: 'openai/gpt-5-mini', apiKey: 'sk-real').credentialWithheld
-        new AgentRunnerRequest(model: 'openai/gpt-5-mini', apiKey: 'sk-real').credential() == 'sk-real'
+        !new AgentRunnerRequest(model: 'openai/gpt-6-luna', apiKey: 'sk-real').credentialWithheld
+        new AgentRunnerRequest(model: 'openai/gpt-6-luna', apiKey: 'sk-real').credential() == 'sk-real'
     }
 
     def 'the D5 error names agent.apiProvider, the third way out'() {

@@ -249,6 +249,32 @@ class CondaCacheTest extends Specification {
         result == PREFIX
     }
 
+    def 'should delete a non-empty env directory when the creation fails' () {
+        given:
+        def ENV = 'bwa=1.1.1'
+        def folder = Files.createTempDirectory('test')
+        def PREFIX = folder.resolve('env')
+        def cache = Spy(CondaCache)
+
+        when:
+        cache.createLocalCondaEnv0(ENV, PREFIX)
+        then:
+        // the command fails after the env has been populated, e.g. in the pip install stage
+        1 * cache.runCommand(_) >> {
+            Files.createDirectories(PREFIX.resolve('bin'))
+            Files.createFile(PREFIX.resolve('bin/python3.11'))
+            Files.createSymbolicLink(PREFIX.resolve('bin/python'), Paths.get('python3.11'))
+            throw new IllegalStateException('Failed to create Conda environment')
+        }
+        and:
+        thrown(IllegalStateException)
+        and:
+        !Files.exists(PREFIX)
+
+        cleanup:
+        folder?.deleteDir()
+    }
+
     def 'should create a conda environment - using mamba' () {
         given:
         def ENV = 'bwa=1.1.1'
