@@ -17,7 +17,9 @@
 package nextflow.processor
 
 
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 
 import nextflow.Session
@@ -622,5 +624,31 @@ class TaskPollingMonitorTest extends Specification {
         and:
         task.errorAction == ErrorStrategy.TERMINATE
         processor.state.val.completed == 1
+    }
+
+    def 'should kill a task submitted after cleanup' () {
+        given:
+        def entered = new CountDownLatch(1)
+        def release = new CountDownLatch(1)
+        def session = Mock(Session) { getDisableJobsCancellation() >> false }
+        def monitor = new TaskPollingMonitor(name: 'foo', session: session, pollInterval: Duration.of('1min'))
+        def task = new TaskRun()
+        def handler = Mock(TaskHandler) {
+            getTask() >> task
+            submit() >> { entered.countDown(); assert release.await(5, TimeUnit.SECONDS) }
+        }
+
+        when:
+        def thread = Thread.start { monitor.submit(handler) }
+        assert entered.await(5, TimeUnit.SECONDS)
+        monitor.cleanup()
+        release.countDown()
+        thread.join(5_000)
+
+        then:
+        1 * handler.kill()
+        0 * session.notifyTaskSubmit(_)
+        task.aborted
+        monitor.runningQueue.isEmpty()
     }
 }
