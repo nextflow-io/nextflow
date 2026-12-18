@@ -1930,4 +1930,61 @@ class SeqeraTaskHandlerTest extends Specification {
         1 * executor.terminateRunOnAbort() >> false
         1 * client.cancelTask('tsk-1')
     }
+
+    def 'should cancel the task one by one on abort in a joined run'() {
+        given:
+        def client = Mock(SchedClient)
+        def executor = new SeqeraExecutor()
+        executor.session = Mock(nextflow.Session) { isAborted() >> true }
+        executor.@client = client
+        executor.@runId = 'run-given'
+        executor.@givenRun = true
+        def handler = new SeqeraTaskHandler(Mock(TaskRun) { getWorkDir() >> Paths.get('/work/ab/cd') }, executor)
+        handler.taskId = 'tsk-1'
+
+        when:
+        handler.killTask()
+
+        then: 'the run is the launcher\'s, so the task is cancelled on its own'
+        0 * client.terminateRun(_, _)
+        1 * client.cancelTask('tsk-1')
+    }
+
+    def 'should cancel a task killed while its batch was being sent once it gets its id'() {
+        given:
+        def client = Mock(SchedClient)
+        def executor = Mock(SeqeraExecutor) {
+            getClient() >> client
+            terminateRunOnAbort() >> false
+        }
+        def handler = new SeqeraTaskHandler(Mock(TaskRun) { getWorkDir() >> Paths.get('/work/ab/cd'); lazyName() >> 'foo' }, executor)
+
+        when: 'killed before the scheduler returns the task id'
+        handler.killTask()
+
+        then:
+        0 * client.cancelTask(_)
+
+        when: 'the id is set'
+        handler.setBatchTaskId('tsk-2')
+
+        then:
+        1 * client.cancelTask('tsk-2')
+    }
+
+    def 'should not cancel a task that was not killed when it gets its id'() {
+        given:
+        def client = Mock(SchedClient)
+        def executor = Mock(SeqeraExecutor) {
+            getClient() >> client
+        }
+        def handler = new SeqeraTaskHandler(Mock(TaskRun) { getWorkDir() >> Paths.get('/work/ab/cd'); lazyName() >> 'foo' }, executor)
+
+        when:
+        handler.setBatchTaskId('tsk-3')
+
+        then:
+        0 * client.cancelTask(_)
+        0 * executor.terminateRunOnAbort()
+    }
 }
