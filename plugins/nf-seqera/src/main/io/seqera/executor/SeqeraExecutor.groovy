@@ -47,7 +47,8 @@ import org.pf4j.ExtensionPoint
 /**
  * Nextflow executor that delegates task execution to the Seqera scheduler API.
  *
- * <p>This executor creates a run on the Seqera scheduler, submits tasks in batches
+ * <p>This executor creates a run on the Seqera scheduler, or joins the one its launcher
+ * created when {@link #RUN_ID_ENV} is set, submits tasks in batches
  * via {@link SeqeraBatchSubmitter}, and monitors their lifecycle through the scheduler API.
  * It requires Fusion file system to be enabled and all processes to specify a container image.
  *
@@ -62,6 +63,12 @@ class SeqeraExecutor extends Executor implements ExtensionPoint {
 
     private static final String DEFAULT_FUSION_VERSION = '2.6'
 
+    /**
+     * Id of a scheduler run created by the launcher (e.g. Seqera Platform) for this pipeline.
+     * When set, the executor submits its tasks to that run instead of creating one.
+     */
+    public static final String RUN_ID_ENV = 'NXF_SEQERA_RUN_ID'
+
     private ExecutorOpts seqeraConfig
 
     private SchedClient client
@@ -69,6 +76,11 @@ class SeqeraExecutor extends Executor implements ExtensionPoint {
     private volatile String runId
 
     private volatile String workflowId
+
+    /**
+     * Whether the run was given through {@link #RUN_ID_ENV}: the launcher owns it and ends it
+     */
+    private volatile boolean givenRun
 
     /**
      * The prediction model the scheduler resolved for the run, which falls back to the
@@ -120,6 +132,9 @@ class SeqeraExecutor extends Executor implements ExtensionPoint {
     void shutdown() {
         // Flush any pending batch jobs before terminating run
         session.error
+        // an aborted joined run stays active, so tasks still queued would start in it
+        if( givenRun && session.isAborted() )
+            batchSubmitter?.discardPending = true
         batchSubmitter?.shutdown()
         terminateRun()
     }
@@ -158,10 +173,38 @@ class SeqeraExecutor extends Executor implements ExtensionPoint {
                 .build()
     }
 
+    /**
+     * Create the run, or join the one given through {@link #RUN_ID_ENV}, then start submitting tasks to it.
+     * A given run carries none of the labels this executor computes, so the run label baseline stays
+     * empty and every task sends its full set.
+     */
     protected void createRun() {
+        this.workflowId = session.workflowMetadata?.platform?.workflowId
+        final given = SysEnv.get(RUN_ID_ENV)
+        this.givenRun = given as boolean
+        this.runId = given ?: submitRun()
+        // publish the scheduler run id so the Tower observer can propagate it to Platform
+        session.workflowMetadata?.platform?.setSchedRunId(runId)
+        log.debug "[SEQERA] ${givenRun ? 'Joined' : 'Created'} run id: ${runId}; workflowId: '${workflowId}'"
+        this.runPredictionModel = fetchRunPredictionModel()
+        // abort the session on a fatal submit error
+        this.batchSubmitter = new SeqeraBatchSubmitter(
+            client,
+            runId,
+            seqeraConfig.batchFlushInterval,
+            SeqeraBatchSubmitter.KEEP_ALIVE_INTERVAL,
+            { Throwable t -> session.abort(t) }
+        )
+        this.batchSubmitter.start()
+    }
+
+    /**
+     * Create the run from the executor config.
+     *
+     * @return the id of the created run
+     */
+    protected String submitRun() {
         final towerConfig = session.config.tower as Map ?: Collections.emptyMap()
-        final workflowId = session.workflowMetadata?.platform?.workflowId
-        this.workflowId = workflowId
         final workflowUrl = session.workflowMetadata?.platform?.workflowUrl
         final workspaceId = PlatformHelper.getWorkspaceId(towerConfig, SysEnv.get()) as Long
         final computeEnvId = PlatformHelper.getComputeEnvId(towerConfig, SysEnv.get()) ?: seqeraConfig.backend.computeEnvId
@@ -192,21 +235,7 @@ class SeqeraExecutor extends Executor implements ExtensionPoint {
                 .fusion(new FusionV1b1().mode(fusionMode).snapshot(snapshot))
                 .access(seqeraConfig.access.shell ? new AccessV1b1().shell(true) : null)
         log.debug "[SEQERA] Creating run: ${request}"
-        final response = client.createRun(request)
-        this.runId = response.getId()
-        // publish the scheduler run id so the Tower observer can propagate it to Platform
-        session.workflowMetadata?.platform?.setSchedRunId(runId)
-        log.debug "[SEQERA] Run created id: ${runId}; workflowId: '${workflowId}'; workflowUrl: '${workflowUrl}'"
-        this.runPredictionModel = fetchRunPredictionModel()
-        // Initialize and start batch submitter with error callback to abort on fatal errors
-        this.batchSubmitter = new SeqeraBatchSubmitter(
-            client,
-            runId,
-            seqeraConfig.batchFlushInterval,
-            SeqeraBatchSubmitter.KEEP_ALIVE_INTERVAL,
-            { Throwable t -> session.abort(t) }
-        )
-        this.batchSubmitter.start()
+        return client.createRun(request).getId()
     }
 
     /**
@@ -236,6 +265,11 @@ class SeqeraExecutor extends Executor implements ExtensionPoint {
         if (!runId || runTerminated) {
             return
         }
+        if( givenRun ) {
+            // the launcher ends a run it created; ending it here would also stop this pipeline's own job
+            log.debug "[SEQERA] Leaving run ${runId} to its launcher"
+            return
+        }
         final stopReason = truncate(session.fault?.report, 10_000)
         log.debug "[SEQERA] Terminating run: ${runId}; stopReason: ${stopReason}"
         client.terminateRun(runId, new TerminateRunRequestV1b1().stopReason(stopReason))
@@ -258,6 +292,11 @@ class SeqeraExecutor extends Executor implements ExtensionPoint {
     synchronized boolean terminateRunOnAbort() {
         if( !session.isAborted() )
             return false
+        if( givenRun ) {
+            // the run is not this executor's to end: cancel each task and send none still queued
+            batchSubmitter?.discardPending = true
+            return false
+        }
         if( abortTerminated == null ) {
             try {
                 terminateRun()

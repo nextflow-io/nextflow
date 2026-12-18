@@ -73,6 +73,17 @@ class SeqeraTaskHandler extends TaskHandler implements FusionAwareTask {
     private volatile String taskId
 
     /**
+     * Guards {@link #taskId} against {@link #killPending}, so a kill racing with the submission cancels the task once
+     */
+    private final Object submitLock = new Object()
+
+    /**
+     * Set when the task is killed before the scheduler returns its id: the task is cancelled as soon as
+     * {@link #setBatchTaskId} sets it. See {@link #killTask()}
+     */
+    private boolean killPending
+
+    /**
      * Cached task from the last getTask call, used for the retry verdict and trace record metadata
      */
     private volatile TaskV1b1 cachedTask
@@ -145,7 +156,7 @@ class SeqeraTaskHandler extends TaskHandler implements FusionAwareTask {
             .resources(resources)               // cpus, memory, accelerators and limits
             .machine(machine)                   // machine type and disk requirements
             .scheduling(scheduling)             // provisioning, spot attempts and prediction model
-            .fusion(toFusion(snapshotHint, snapshotEnabled))
+            .fusion(toFusion(snapshotEnabled))
             .nextflow(new NextflowV1b1()
                 .taskId(task.id?.intValue())
                 .hash(task.hash?.toString())
@@ -200,17 +211,13 @@ class SeqeraTaskHandler extends TaskHandler implements FusionAwareTask {
     }
 
     /**
-     * The task Fusion settings. A {@code seqera/fusion.snapshot} hint is sent as is, {@code true} or
-     * {@code false}, since a task without the setting inherits the run-level one, which follows
-     * {@code fusion.snapshots}. Without the hint, the setting is sent only when snapshots are enabled.
+     * The task Fusion settings. The snapshot setting is always sent, {@code true} or {@code false}: a task
+     * without it inherits the run's, which follows the compute environment when the launcher created the run.
      *
-     * @param snapshotHint the {@code seqera/fusion.snapshot} hint value, or {@code null} when not set
      * @param snapshotEnabled whether the task runs with Fusion snapshots
      */
-    protected static FusionV1b1 toFusion(Boolean snapshotHint, boolean snapshotEnabled) {
-        if( snapshotHint != null )
-            return new FusionV1b1().snapshot(snapshotHint)
-        return snapshotEnabled ? new FusionV1b1().snapshot(true) : null
+    protected static FusionV1b1 toFusion(boolean snapshotEnabled) {
+        return new FusionV1b1().snapshot(snapshotEnabled)
     }
 
     protected int maxSpotAttempts(SchedulingOpts opts, boolean snapshotEnabled) {
@@ -265,9 +272,18 @@ class SeqeraTaskHandler extends TaskHandler implements FusionAwareTask {
      * Called by batch submitter after successful batch submission
      */
     void setBatchTaskId(String taskId) {
-        this.taskId = taskId
-        this.status = TaskStatus.SUBMITTED
+        final boolean killed
+        synchronized (submitLock) {
+            this.taskId = taskId
+            this.status = TaskStatus.SUBMITTED
+            killed = killPending
+        }
         log.debug "[SEQERA] Process `${task.lazyName()}` submitted > taskId=$taskId; work-dir=${task.getWorkDirStr()}"
+        if( killed ) {
+            // the task was killed while its batch was being sent: cancel it now that it has an id
+            log.debug "[SEQERA] Process `${task.lazyName()}` killed while being submitted > cancelling taskId=$taskId"
+            killTask()
+        }
     }
 
     /**
@@ -454,9 +470,14 @@ class SeqeraTaskHandler extends TaskHandler implements FusionAwareTask {
 
     @Override
     protected void killTask() {
-        if( !taskId ) {
-            log.trace "[SEQERA] Skip cancel - taskId not yet assigned"
-            return
+        synchronized (submitLock) {
+            if( !taskId ) {
+                // queued or being sent: a queued task is never sent on abort, and one being sent
+                // is cancelled by setBatchTaskId once the scheduler returns its id
+                log.trace "[SEQERA] Defer cancel - taskId not yet assigned"
+                killPending = true
+                return
+            }
         }
         if( executor.terminateRunOnAbort() ) {
             log.trace "[SEQERA] Skip cancel taskId=${taskId} - run terminated"
