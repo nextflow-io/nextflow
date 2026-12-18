@@ -10,7 +10,7 @@ Groovy vs an LLM call).
 
 ```nextflow
 process reduce_with_process {          agent reduce_with_agent {
-    input:                                 model 'openai/gpt-5-mini'
+    input:                                 model 'openai/gpt-6-luna'
         findings: Bag<Finding>             instruction '...'
     output:                                input:
         report: String                         findings: Bag<Finding>

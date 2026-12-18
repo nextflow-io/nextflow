@@ -27,8 +27,8 @@ import com.google.common.util.concurrent.ThreadFactoryBuilder
 import groovy.transform.CompileStatic
 import groovy.transform.TupleConstructor
 import groovy.util.logging.Slf4j
-import io.seqera.sched.api.schema.v1a1.InputFilesMetrics
-import io.seqera.sched.api.schema.v1a1.Task
+import io.seqera.sched.api.schema.v1b1.InputFilesV1b1
+import io.seqera.sched.api.schema.v1b1.TaskSubmissionV1b1
 import io.seqera.sched.client.SchedClient
 import nextflow.SysEnv
 import nextflow.processor.TaskRun
@@ -65,8 +65,8 @@ class SeqeraBatchSubmitter {
     @TupleConstructor
     static class PendingTask {
         SeqeraTaskHandler handler
-        Task task
-        CompletableFuture<InputFilesMetrics> metricsFuture
+        TaskSubmissionV1b1 task
+        CompletableFuture<InputFilesV1b1> metricsFuture
     }
 
     /** Queued by {@link #shutdown()} to wake the sender thread from its poll */
@@ -126,7 +126,7 @@ class SeqeraBatchSubmitter {
      * Enqueue a task for batch submission.
      * Starts async computation of input files metrics immediately.
      */
-    void submit(SeqeraTaskHandler handler, Task task) {
+    void submit(SeqeraTaskHandler handler, TaskSubmissionV1b1 task) {
         if (completed) {
             throw new IllegalStateException("Batch submitter has been shutdown")
         }
@@ -137,13 +137,13 @@ class SeqeraBatchSubmitter {
     /**
      * Start the async computation of the input files metrics of a task
      */
-    protected CompletableFuture<InputFilesMetrics> computeMetrics(TaskRun task) {
+    protected CompletableFuture<InputFilesV1b1> computeMetrics(TaskRun task) {
         try {
             return profiler.computeAsync(task?.inputFiles)
         }
         catch (Exception e) {
             // a failure must not prevent the task submission, resolveMetrics reports it
-            return CompletableFuture.<InputFilesMetrics>failedFuture(e)
+            return CompletableFuture.<InputFilesV1b1>failedFuture(e)
         }
     }
 
@@ -279,11 +279,11 @@ class SeqeraBatchSubmitter {
             resolveMetrics(batch)
 
             // Extract Task objects for API call
-            final List<Task> tasks = batch.collect { it.task }
+            final List<TaskSubmissionV1b1> tasks = batch.collect { it.task }
 
             // Submit batch to API
             final response = client.createTasks(runId, tasks)
-            final List<String> taskIds = response.getTaskIds()
+            final List<String> taskIds = response.getIds()
 
             // Validate response
             if (taskIds.size() != batch.size()) {

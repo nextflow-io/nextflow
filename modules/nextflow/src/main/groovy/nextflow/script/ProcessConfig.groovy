@@ -16,6 +16,7 @@
 
 package nextflow.script
 
+import groovy.transform.CompileStatic
 import groovy.transform.PackageScope
 import groovy.util.logging.Slf4j
 import nextflow.Const
@@ -32,20 +33,20 @@ import static nextflow.util.CacheHelper.HashMode
  * @author Paolo Di Tommaso <paolo.ditommaso@gmail.com>
  */
 @Slf4j
+@CompileStatic
 class ProcessConfig implements Map<String,Object>, Cloneable {
 
     /**
      * Default directives values
      */
-    @PackageScope
-    static final Map<String,Object> DEFAULT_CONFIG = [
+    static final Map<String,Object> DEFAULT_CONFIG = Collections.unmodifiableMap([
             debug: false,
             cacheable: true,
             shell: BashWrapperBuilder.BASH,
             maxRetries: 1,
             maxErrors: -1,
             errorStrategy: ErrorStrategy.TERMINATE
-    ]
+    ] as Map<String,Object>)
 
     /**
      * Map instance that holds the process configuration
@@ -53,6 +54,12 @@ class ProcessConfig implements Map<String,Object>, Cloneable {
     @Delegate
     @PackageScope
     protected Map<String,Object> configProperties
+
+    /**
+     * Keys that still hold the built-in value from {@link #DEFAULT_CONFIG}
+     * i.e. that were not set explicitly by the process or the config
+     */
+    private Set<String> defaultKeys = new HashSet<>()
 
     /**
      * Reference to the main script object
@@ -79,6 +86,7 @@ class ProcessConfig implements Map<String,Object>, Cloneable {
         ownerScript = script
         configProperties = new LinkedHashMap()
         configProperties.putAll( DEFAULT_CONFIG )
+        defaultKeys.addAll( DEFAULT_CONFIG.keySet() )
     }
 
     ProcessConfig( BaseScript script, String name ) {
@@ -95,6 +103,7 @@ class ProcessConfig implements Map<String,Object>, Cloneable {
     ProcessConfig clone() {
         def copy = (ProcessConfig)super.clone()
         copy.@configProperties = new LinkedHashMap<>(configProperties)
+        copy.@defaultKeys = new HashSet<>(defaultKeys)
         return copy
     }
 
@@ -159,6 +168,25 @@ class ProcessConfig implements Map<String,Object>, Cloneable {
             put(name, value)
     }
 
+    @Override
+    Object put( String name, Object value ) {
+        defaultKeys.remove(name)
+        return configProperties.put(name, value)
+    }
+
+    @Override
+    Object remove( Object name ) {
+        defaultKeys.remove(name)
+        return configProperties.remove(name)
+    }
+
+    /**
+     * Whether the given directive still holds its built-in default value.
+     */
+    boolean isDefault( String name ) {
+        return defaultKeys.contains(name)
+    }
+
     BaseScript getOwnerScript() { ownerScript }
 
     String getProcessName() { processName }
@@ -175,7 +203,7 @@ class ProcessConfig implements Map<String,Object>, Cloneable {
         if( value instanceof Boolean )
             return value
 
-        if( value instanceof String && value in Const.BOOL_NO )
+        if( value instanceof String && value in (List) Const.BOOL_NO )
             return false
 
         return true

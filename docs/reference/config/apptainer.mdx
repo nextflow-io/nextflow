@@ -31,6 +31,10 @@ Comma separated list of environment variable names to be included in the contain
 
 Directory where remote Apptainer images are retrieved. When using a computing cluster it must be a shared folder accessible to all compute nodes.
 
+##### `apptainer.newPidNamespace`
+
+Run containers in a new PID namespace using the `--pid` option, so that termination signals are propagated to the task process (default: `true`).
+
 ##### `apptainer.noHttps`
 
 Pull the Apptainer image with http protocol (default: `false`).

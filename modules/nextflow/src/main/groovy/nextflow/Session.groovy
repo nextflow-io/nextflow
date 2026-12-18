@@ -92,7 +92,7 @@ import nextflow.util.ClassLoaderFactory
 import nextflow.util.CustomThreadFactory
 import nextflow.util.Duration
 import nextflow.util.HistoryFile
-import nextflow.util.LoggerHelper
+import nextflow.util.LoggerState
 import nextflow.util.NameGenerator
 import nextflow.util.SysHelper
 import nextflow.util.ThreadPoolManager
@@ -852,6 +852,8 @@ class Session implements ISession {
         processesBarrier.awaitCompletion()
         log.debug "Session await > all processes finished"
         terminated = true
+        // wake up the task monitors so they don't wait for the next poll to notice the termination
+        executorFactory?.signalExecutors()
         monitorsBarrier.awaitCompletion()
         log.debug "Session await > all barriers passed"
         if( !aborted ) {
@@ -1042,7 +1044,7 @@ class Session implements ISession {
             log.debug "Session aborted -- Cause: ${cause?.message ?: cause ?: '-'}"
         aborted = true
         error = cause
-        LoggerHelper.aborted = true
+        LoggerState.aborted = true
         try {
             // log the dataflow network status and dump the threads status. These are only
             // diagnostics: an error must not skip the shutdown, which awaitShutdown() waits for
@@ -1526,16 +1528,16 @@ class Session implements ISession {
         new HashMap<String, String>(System.getenv())
     }
 
-    @CompileDynamic
     def fetchContainers() {
 
         def result = [:]
         if( config.process instanceof Map ) {
+            final process = (Map<String,?>) config.process
 
             /*
              * look for `container` definition at process level
              */
-            config.process.each { String name, value ->
+            process.each { String name, value ->
                 if( name.startsWith('withName:') ) {
                     name = name.substring('withName:'.length())
                 }
@@ -1548,7 +1550,7 @@ class Session implements ISession {
             /*
              * default container definition
              */
-            def container = config.process.container
+            def container = process.container
             if( container ) {
                 if( result ) {
                     result['default'] = resolveClosure(container)

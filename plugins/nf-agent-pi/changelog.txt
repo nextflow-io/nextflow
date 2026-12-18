@@ -1,5 +1,17 @@
 nf-agent-pi changelog
 =====================
+0.7.1 - 15 Dec 2026
+- Bump minimatch to 11.0.10 in nf-agent-pi (#8187) [e99bc48bc]
+- Fix npm advisories in nf-agent-pi (#8150) [fee285cb2]
+- Override deps in nf-agent-pi to fix npm advisories (#8143) [eeb9e1ed9]
+
+0.7.0 - 17 Nov 2026
+- Compile the pi agent harness into a Bun executable (#8026) [b6ee0914a]
+- Remove Bouncy Castle from nf-k8s (#8007) [9093cce81]
+- Upgrade to Groovy 5 (#6220) [ba84754db]
+- Remove remaining vulnerable Guava versions (GHSA-xxph-c9ww-hj94) (#7972) [e7672a002]
+- Override undici to 8.12.3 in nf-agent-pi to fix npm advisories (#7943) [9d1a60f8e]
+
 0.6.0 - 12 Oct 2026
 - Address limitations in agent inputs and outputs (#7750) [1c62dbf4d]
 

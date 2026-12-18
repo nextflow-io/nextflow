@@ -18,9 +18,14 @@ package io.seqera.executor
 
 import io.seqera.config.ExecutorOpts
 import io.seqera.config.SeqeraConfig
-import io.seqera.sched.api.schema.v1a1.CreateRunRequest
-import io.seqera.sched.api.schema.v1a1.FusionMode
-import io.seqera.sched.api.schema.v1a1.CreateRunResponse
+import io.seqera.sched.api.schema.v1b1.BackendTypeV1b1
+import io.seqera.sched.api.schema.v1b1.CreateRunRequestV1b1
+import io.seqera.sched.api.schema.v1b1.CreateRunResponseV1b1
+import io.seqera.sched.api.schema.v1b1.FusionModeV1b1
+import io.seqera.sched.api.schema.v1b1.GetRunResponseV1b1
+import io.seqera.sched.api.schema.v1b1.PredictionModelV1b1
+import io.seqera.sched.api.schema.v1b1.RunV1b1
+import io.seqera.sched.api.schema.v1b1.SchedulingV1b1
 import io.seqera.sched.client.SchedClient
 import io.seqera.sched.client.SchedClientConfig
 import nextflow.Session
@@ -46,7 +51,7 @@ class SeqeraExecutorTest extends Specification {
 
         when:
         def config = buildClientConfig(
-            [endpoint: 'https://sched.example.com', region: 'us-west-2'],
+            [endpoint: 'https://sched.example.com', backend: [region: 'us-west-2']],
             [endpoint: 'https://api.platform.example.com', accessToken: 'config-access-token', refreshToken: 'config-refresh-token']
         )
 
@@ -124,7 +129,7 @@ class SeqeraExecutorTest extends Specification {
 
         when:
         def config = buildClientConfig(
-            [endpoint: 'https://sched.example.com', region: 'us-west-2'],
+            [endpoint: 'https://sched.example.com', backend: [region: 'us-west-2']],
             [:]
         )
 
@@ -141,7 +146,7 @@ class SeqeraExecutorTest extends Specification {
 
         when:
         def config = buildClientConfig(
-            [endpoint: 'https://sched.example.com', region: 'us-west-2'],
+            [endpoint: 'https://sched.example.com', backend: [region: 'us-west-2']],
             [accessToken: 'my-token']
         )
 
@@ -162,7 +167,7 @@ class SeqeraExecutorTest extends Specification {
 
         when:
         def config = buildClientConfig(
-            [endpoint: 'https://sched.example.com', region: 'us-west-2'],
+            [endpoint: 'https://sched.example.com', backend: [region: 'us-west-2']],
             [endpoint: 'https://api.config.example.com', accessToken: 'config-access-token', refreshToken: 'config-refresh-token']
         )
 
@@ -280,11 +285,11 @@ class SeqeraExecutorTest extends Specification {
     def 'createRun populates CreateRunRequest.labels with config-level resourceLabels merged with auto-labels'() {
         given:
         SysEnv.push([:])
-        CreateRunRequest captured = null
+        CreateRunRequestV1b1 captured = null
         def mockClient = Mock(SchedClient) {
             createRun(_) >> { args ->
-                captured = args[0] as CreateRunRequest
-                new CreateRunResponse().runId('run-1')
+                captured = args[0] as CreateRunRequestV1b1
+                new CreateRunResponseV1b1().id('run-1')
             }
         }
         def autoLabels = [
@@ -295,7 +300,7 @@ class SeqeraExecutorTest extends Specification {
         ]
         def sessionConfig = [
             process: [resourceLabels: [team: 'platform', priority: 3]],
-            seqera: [executor: [endpoint: 'https://sched.example.com', provider: 'aws', region: 'us-east-1']],
+            seqera: [executor: [endpoint: 'https://sched.example.com', backend: [type: 'aws', region: 'us-east-1']]],
             tower: [:]
         ]
         def session = Mock(Session) {
@@ -305,7 +310,7 @@ class SeqeraExecutorTest extends Specification {
             getWorkDir() >> java.nio.file.Paths.get('/work')
             getRunName() >> 'test-run'
         }
-        def seqeraOpts = new ExecutorOpts(endpoint: 'https://sched.example.com', batchFlushInterval: '100ms', provider: 'aws', region: 'us-east-1')
+        def seqeraOpts = new ExecutorOpts(endpoint: 'https://sched.example.com', batchFlushInterval: '100ms', backend: [type: 'aws', region: 'us-east-1'])
         def executor = new SeqeraExecutor()
         executor.session = session
         executor.@seqeraConfig = seqeraOpts
@@ -330,11 +335,11 @@ class SeqeraExecutorTest extends Specification {
     def 'createRun honours the deprecated seqera.executor.autoLabels over tower.autoLabels'() {
         given:
         SysEnv.push([:])
-        CreateRunRequest captured = null
+        CreateRunRequestV1b1 captured = null
         def mockClient = Mock(SchedClient) {
             createRun(_) >> { args ->
-                captured = args[0] as CreateRunRequest
-                new CreateRunResponse().runId('run-1')
+                captured = args[0] as CreateRunRequestV1b1
+                new CreateRunResponseV1b1().id('run-1')
             }
         }
         // a real session, so that the label set the executor sends is the one resolved by
@@ -363,14 +368,14 @@ class SeqeraExecutorTest extends Specification {
         executor.batchSubmitter?.shutdown()
     }
 
-    def 'createRun passes provider, strategy and region to CreateRunRequest'() {
+    def 'createRun passes the backend, region and fusion mode to CreateRunRequest'() {
         given:
         SysEnv.push([:])
-        CreateRunRequest captured = null
+        CreateRunRequestV1b1 captured = null
         def mockClient = Mock(SchedClient) {
             createRun(_) >> { args ->
-                captured = args[0] as CreateRunRequest
-                new CreateRunResponse().runId('run-1')
+                captured = args[0] as CreateRunRequestV1b1
+                new CreateRunResponseV1b1().id('run-1')
             }
         }
         def workflowMeta = Mock(WorkflowMetadata) {
@@ -384,10 +389,12 @@ class SeqeraExecutorTest extends Specification {
         }
         def seqeraOpts = new ExecutorOpts(
             endpoint: 'https://sched.example.com', batchFlushInterval: '100ms',
-            provider: 'aws',
-            strategy: 'vm',
-            region: 'eu-west-1',
-            fusionMode: 'native'
+            backend: [
+                type: 'aws',
+                region: 'eu-west-1',
+                additionalRegions: ['eu-central-1', [region: 'eu-west-2', network: [vpcId: 'vpc-1', subnetIds: ['subnet-1'], securityGroups: ['sg-1']]]]
+            ],
+            fusion: [mode: 'native']
         )
         def executor = new SeqeraExecutor()
         executor.session = session
@@ -399,23 +406,68 @@ class SeqeraExecutorTest extends Specification {
 
         then:
         captured != null
-        captured.getProvider() == 'aws'
-        captured.getStrategy() == 'vm'
-        captured.getRegion() == 'eu-west-1'
-        captured.getFusionMode() == FusionMode.NATIVE
+        captured.getBackend().getType() == BackendTypeV1b1.AWS_VM
+        captured.getBackend().getRegion() == 'eu-west-1'
+        captured.getBackend().getAdditionalRegions()*.getRegion() == ['eu-central-1', 'eu-west-2']
+        captured.getBackend().getAdditionalRegions()[0].getNetwork() == null
+        captured.getBackend().getAdditionalRegions()[1].getNetwork().getVpcId() == 'vpc-1'
+        captured.getBackend().getAdditionalRegions()[1].getNetwork().getSubnetIds() == ['subnet-1']
+        captured.getBackend().getAdditionalRegions()[1].getNetwork().getSecurityGroups() == ['sg-1']
+        captured.getFusion().getMode() == FusionModeV1b1.NATIVE
 
         cleanup:
         executor.batchSubmitter?.shutdown()
     }
 
-    def 'createRun passes maxCpusPerUser to CreateRunRequest.schedulingRequirement'() {
+    def 'createRun sends an empty additionalRegions only for a literal empty list'() {
         given:
         SysEnv.push([:])
-        CreateRunRequest captured = null
+        CreateRunRequestV1b1 captured = null
         def mockClient = Mock(SchedClient) {
             createRun(_) >> { args ->
-                captured = args[0] as CreateRunRequest
-                new CreateRunResponse().runId('run-1')
+                captured = args[0] as CreateRunRequestV1b1
+                new CreateRunResponseV1b1().id('run-1')
+            }
+        }
+        def workflowMeta = Mock(WorkflowMetadata) {
+            getPlatform() >> null
+        }
+        def session = Mock(Session) {
+            getConfig() >> [tower: [:]]
+            getWorkflowMetadata() >> workflowMeta
+            getWorkDir() >> java.nio.file.Paths.get('/work')
+            getRunName() >> 'test-run'
+        }
+        def executor = new SeqeraExecutor()
+        executor.session = session
+        executor.@seqeraConfig = new ExecutorOpts(OPTS + [endpoint: 'https://sched.example.com', batchFlushInterval: '100ms'])
+        executor.@client = mockClient
+
+        when:
+        executor.createRun()
+
+        then:
+        captured.getBackend().getAdditionalRegions() == EXPECTED
+
+        cleanup:
+        executor.batchSubmitter?.shutdown()
+
+        where:
+        OPTS                        | EXPECTED
+        [:]                         | null
+        [backend: [additionalRegions: []]]     | []
+        [backend: [additionalRegions: '']]     | null
+        [backend: [additionalRegions: [null]]] | null
+    }
+
+    def 'createRun passes maxCpusPerUser to CreateRunRequest.scheduling'() {
+        given:
+        SysEnv.push([:])
+        CreateRunRequestV1b1 captured = null
+        def mockClient = Mock(SchedClient) {
+            createRun(_) >> { args ->
+                captured = args[0] as CreateRunRequestV1b1
+                new CreateRunResponseV1b1().id('run-1')
             }
         }
         def workflowMeta = Mock(WorkflowMetadata) {
@@ -429,7 +481,7 @@ class SeqeraExecutorTest extends Specification {
         }
         def seqeraOpts = new ExecutorOpts(
             endpoint: 'https://sched.example.com', batchFlushInterval: '100ms',
-            schedulingRequirement: [maxCpusPerUser: 16]
+            scheduling: [maxCpusPerUser: 16]
         )
         def executor = new SeqeraExecutor()
         executor.session = session
@@ -441,21 +493,21 @@ class SeqeraExecutorTest extends Specification {
 
         then:
         captured != null
-        captured.getSchedulingRequirement() != null
-        captured.getSchedulingRequirement().getMaxCpusPerUser() == 16
+        captured.getScheduling() != null
+        captured.getScheduling().getMaxCpusPerUser() == 16
 
         cleanup:
         executor.batchSubmitter?.shutdown()
     }
 
-    def 'createRun omits schedulingRequirement when maxCpusPerUser is not set'() {
+    def 'createRun omits the scheduling and access blocks when not set'() {
         given:
         SysEnv.push([:])
-        CreateRunRequest captured = null
+        CreateRunRequestV1b1 captured = null
         def mockClient = Mock(SchedClient) {
             createRun(_) >> { args ->
-                captured = args[0] as CreateRunRequest
-                new CreateRunResponse().runId('run-1')
+                captured = args[0] as CreateRunRequestV1b1
+                new CreateRunResponseV1b1().id('run-1')
             }
         }
         def workflowMeta = Mock(WorkflowMetadata) {
@@ -480,20 +532,180 @@ class SeqeraExecutorTest extends Specification {
 
         then:
         captured != null
-        captured.getSchedulingRequirement() == null
+        captured.getScheduling() == null
+        // the fusion snapshot is always sent, so the compute environment default does not apply
+        captured.getFusion().getMode() == null
+        captured.getFusion().getSnapshot() == false
+        captured.getAccess() == null
 
         cleanup:
         executor.batchSubmitter?.shutdown()
     }
 
-    def 'createRun passes providerConfig to CreateRunRequest'() {
+    def 'createRun sends the fusion snapshot setting explicitly'() {
         given:
         SysEnv.push([:])
-        CreateRunRequest captured = null
+        CreateRunRequestV1b1 captured = null
         def mockClient = Mock(SchedClient) {
             createRun(_) >> { args ->
-                captured = args[0] as CreateRunRequest
-                new CreateRunResponse().runId('run-1')
+                captured = args[0] as CreateRunRequestV1b1
+                new CreateRunResponseV1b1().id('run-1')
+            }
+        }
+        def workflowMeta = Mock(WorkflowMetadata) {
+            getPlatform() >> null
+        }
+        def session = Mock(Session) {
+            getConfig() >> [tower: [:], fusion: FUSION]
+            getWorkflowMetadata() >> workflowMeta
+            getWorkDir() >> java.nio.file.Paths.get('/work')
+            getRunName() >> 'test-run'
+        }
+        def seqeraOpts = new ExecutorOpts(
+            endpoint: 'https://sched.example.com', batchFlushInterval: '100ms', fusion: [mode: 'native']
+        )
+        def executor = new SeqeraExecutor()
+        executor.session = session
+        executor.@seqeraConfig = seqeraOpts
+        executor.@client = mockClient
+
+        when:
+        executor.createRun()
+
+        then:
+        captured.getFusion().getMode() == FusionModeV1b1.NATIVE
+        captured.getFusion().getSnapshot() == EXPECTED
+
+        cleanup:
+        executor.batchSubmitter?.shutdown()
+
+        where:
+        FUSION                              | EXPECTED
+        [enabled: true, snapshots: true]    | true
+        [enabled: true, snapshots: false]   | false
+        [enabled: true]                     | false
+        [enabled: false, snapshots: true]   | false
+    }
+
+    def 'createRun keeps the prediction model the scheduler resolved for the run'() {
+        given:
+        SysEnv.push([:])
+        def mockClient = Mock(SchedClient) {
+            createRun(_) >> new CreateRunResponseV1b1().id('run-1')
+            getRun('run-1') >> RESPONSE
+        }
+        def workflowMeta = Mock(WorkflowMetadata) {
+            getPlatform() >> null
+        }
+        def session = Mock(Session) {
+            getConfig() >> [tower: [:]]
+            getWorkflowMetadata() >> workflowMeta
+            getWorkDir() >> java.nio.file.Paths.get('/work')
+            getRunName() >> 'test-run'
+        }
+        def seqeraOpts = new ExecutorOpts(
+            endpoint: 'https://sched.example.com', batchFlushInterval: '100ms', scheduling: SCHEDULING
+        )
+        def executor = new SeqeraExecutor()
+        executor.session = session
+        executor.@seqeraConfig = seqeraOpts
+        executor.@client = mockClient
+
+        when:
+        executor.createRun()
+
+        then:
+        executor.getRunPredictionModel() == EXPECTED
+
+        cleanup:
+        executor.batchSubmitter?.shutdown()
+
+        where:
+        SCHEDULING                  | RESPONSE                                                                                                      | EXPECTED
+        // the compute environment default resolved by the scheduler
+        [:]                         | new GetRunResponseV1b1().run(new RunV1b1().scheduling(new SchedulingV1b1().predictionModel(PredictionModelV1b1.QR_V3))) | 'qr/v3'
+        [predictionModel: 'none']   | new GetRunResponseV1b1().run(new RunV1b1().scheduling(new SchedulingV1b1().predictionModel(PredictionModelV1b1.NONE)))  | 'none'
+        [:]                         | new GetRunResponseV1b1().run(new RunV1b1())                                                                   | null
+        // the run cannot be fetched, fall back to the configured model
+        [predictionModel: 'qr/v3']  | null                                                                                                          | 'qr/v3'
+    }
+
+    def 'createRun falls back to the configured prediction model when the run fetch fails'() {
+        given:
+        SysEnv.push([:])
+        def mockClient = Mock(SchedClient) {
+            createRun(_) >> new CreateRunResponseV1b1().id('run-1')
+            getRun('run-1') >> { throw new RuntimeException('boom') }
+        }
+        def workflowMeta = Mock(WorkflowMetadata) {
+            getPlatform() >> null
+        }
+        def session = Mock(Session) {
+            getConfig() >> [tower: [:]]
+            getWorkflowMetadata() >> workflowMeta
+            getWorkDir() >> java.nio.file.Paths.get('/work')
+            getRunName() >> 'test-run'
+        }
+        def seqeraOpts = new ExecutorOpts(
+            endpoint: 'https://sched.example.com', batchFlushInterval: '100ms', scheduling: [predictionModel: 'qr/v3']
+        )
+        def executor = new SeqeraExecutor()
+        executor.session = session
+        executor.@seqeraConfig = seqeraOpts
+        executor.@client = mockClient
+
+        when:
+        executor.createRun()
+
+        then:
+        executor.getRunPredictionModel() == 'qr/v3'
+
+        cleanup:
+        executor.batchSubmitter?.shutdown()
+    }
+
+    def 'createRun enables the shell access only when access.shell is set'() {
+        given:
+        SysEnv.push([:])
+        CreateRunRequestV1b1 captured = null
+        def mockClient = Mock(SchedClient) {
+            createRun(_) >> { args ->
+                captured = args[0] as CreateRunRequestV1b1
+                new CreateRunResponseV1b1().id('run-1')
+            }
+        }
+        def workflowMeta = Mock(WorkflowMetadata) {
+            getPlatform() >> null
+        }
+        def session = Mock(Session) {
+            getConfig() >> [tower: [:]]
+            getWorkflowMetadata() >> workflowMeta
+            getWorkDir() >> java.nio.file.Paths.get('/work')
+            getRunName() >> 'test-run'
+        }
+        def executor = new SeqeraExecutor()
+        executor.session = session
+        executor.@seqeraConfig = new ExecutorOpts(endpoint: 'https://sched.example.com', batchFlushInterval: '100ms', access: [shell: true])
+        executor.@client = mockClient
+
+        when:
+        executor.createRun()
+
+        then:
+        captured.getAccess().getShell() == true
+
+        cleanup:
+        executor.batchSubmitter?.shutdown()
+    }
+
+    def 'createRun passes backend.config to CreateRunRequest'() {
+        given:
+        SysEnv.push([:])
+        CreateRunRequestV1b1 captured = null
+        def mockClient = Mock(SchedClient) {
+            createRun(_) >> { args ->
+                captured = args[0] as CreateRunRequestV1b1
+                new CreateRunResponseV1b1().id('run-1')
             }
         }
         def workflowMeta = Mock(WorkflowMetadata) {
@@ -507,7 +719,7 @@ class SeqeraExecutorTest extends Specification {
         }
         def seqeraOpts = new ExecutorOpts(
             endpoint: 'https://sched.example.com', batchFlushInterval: '100ms',
-            providerConfig: [subnetId: 'subnet-1', securityGroup: 'sg-2']
+            backend: [config: [subnetId: 'subnet-1', securityGroup: 'sg-2']]
         )
         def executor = new SeqeraExecutor()
         executor.session = session
@@ -519,17 +731,67 @@ class SeqeraExecutorTest extends Specification {
 
         then:
         captured != null
-        captured.getProviderConfig() == [subnetId: 'subnet-1', securityGroup: 'sg-2']
+        captured.getBackend().getConfig() == [subnetId: 'subnet-1', securityGroup: 'sg-2']
 
         cleanup:
         executor.batchSubmitter?.shutdown()
+    }
+
+    def 'createRun sends the same request for the deprecated config names'() {
+        given:
+        SysEnv.push([:])
+        def requests = []
+        def mockClient = Mock(SchedClient) {
+            createRun(_) >> { args ->
+                requests << (args[0] as CreateRunRequestV1b1)
+                new CreateRunResponseV1b1().id('run-1')
+            }
+        }
+        def session = Mock(Session) {
+            getConfig() >> [tower: [:]]
+            getWorkflowMetadata() >> Mock(WorkflowMetadata) { getPlatform() >> null }
+            getWorkDir() >> java.nio.file.Paths.get('/work')
+            getRunName() >> 'test-run'
+        }
+        def current = [
+            backend: [type: 'aws', region: 'eu-west-1', computeEnvId: 'ce-1', additionalRegions: ['eu-west-2'], config: [subnetId: 'subnet-1']],
+            machine: [types: ['m6i'], disk: [size: '100 GB', allocation: 'ssd', mountPath: '/data']],
+            scheduling: [provisioning: 'spotFirst', maxSpotAttempts: 3, onDemandCostRatio: 2.5, predictionModel: 'qr/v3', maxCpusPerUser: 16],
+            fusion: [mode: 'native'],
+            access: [shell: true]
+        ]
+        def legacy = [
+            provider: 'aws', region: 'eu-west-1', computeEnvId: 'ce-1', additionalRegions: ['eu-west-2'], providerConfig: [subnetId: 'subnet-1'],
+            machineRequirement: [machineTypes: ['m6i'], diskSize: '100 GB', diskAllocation: 'ssd', diskMountPath: '/data',
+                                 provisioning: 'spotFirst', maxSpotAttempts: 3, onDemandCostRatio: 2.5],
+            predictionModel: 'qr/v3',
+            schedulingRequirement: [maxCpusPerUser: 16],
+            fusionMode: 'native',
+            shellEnabled: true
+        ]
+
+        when:
+        for( def opts : [current, legacy] ) {
+            def executor = new SeqeraExecutor()
+            executor.session = session
+            executor.@seqeraConfig = new ExecutorOpts(opts + [endpoint: 'https://sched.example.com', batchFlushInterval: '100ms'])
+            executor.@client = mockClient
+            executor.createRun()
+            executor.batchSubmitter?.shutdown()
+        }
+
+        then:
+        requests.size() == 2
+        requests[0].getBackend().getType() == BackendTypeV1b1.AWS_VM
+        requests[0].getScheduling().getMaxCpusPerUser() == 16
+        requests[1] == requests[0]
     }
 
     def 'createRun publishes the run id to the platform metadata'() {
         given:
         SysEnv.push([:])
         def mockClient = Mock(SchedClient) {
-            createRun(_) >> new CreateRunResponse().runId('run-xyz')
+            createRun(_) >> new CreateRunResponseV1b1().id('run-xyz')
         }
         def platformMeta = Mock(nextflow.script.PlatformMetadata)
         def workflowMeta = Mock(WorkflowMetadata) {
@@ -541,7 +803,7 @@ class SeqeraExecutorTest extends Specification {
             getWorkDir() >> java.nio.file.Paths.get('/work')
             getRunName() >> 'test-run'
         }
-        def seqeraOpts = new ExecutorOpts(endpoint: 'https://sched.example.com', batchFlushInterval: '100ms', provider: 'aws', region: 'eu-west-1')
+        def seqeraOpts = new ExecutorOpts(endpoint: 'https://sched.example.com', batchFlushInterval: '100ms', backend: [type: 'aws', region: 'eu-west-1'])
         def executor = new SeqeraExecutor()
         executor.session = session
         executor.@seqeraConfig = seqeraOpts

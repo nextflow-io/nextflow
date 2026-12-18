@@ -886,6 +886,27 @@ class TaskRunTest extends Specification {
         session.getContainerConfig(null) >> new PodmanConfig(registry:'xyz')
         and:
         config == new PodmanConfig(registry:'xyz')
+
+        when:
+        config = task.getContainerConfig()
+        then:
+        1 * executor.containerConfigEngine() >> null
+        1 * executor.isContainerNative() >> true
+        and:
+        session.getContainerConfig(null) >> null
+        and:
+        config instanceof DockerConfig
+        config.isEnabled()
+
+        when:
+        config = task.getContainerConfig()
+        then:
+        1 * executor.containerConfigEngine() >> null
+        1 * executor.isContainerNative() >> true
+        and:
+        session.getContainerConfig(null) >> new PodmanConfig(enabled: true)
+        and:
+        config == new PodmanConfig(enabled: true)
     }
 
     def 'should get container info' () {
@@ -1037,7 +1058,7 @@ class TaskRunTest extends Specification {
     def 'should echo the final answer of an agent task'() {
         given:
         def session = Mock(Session)
-        def agentInfo = new nextflow.agent.AgentTaskInfo('pi', 'openai/gpt-5-mini', 'be helpful', null, 'p', 20, null, null, null)
+        def agentInfo = new nextflow.agent.AgentTaskInfo('pi', 'openai/gpt-6-luna', 'be helpful', null, 'p', 20, null, null, null)
         def task = new TaskRun(config: new TaskConfig([(nextflow.agent.AgentTaskInfo.CONFIG_KEY): agentInfo]))
         task.stdout = 'log line\n{"type":"complete","output":"the answer"}'
 
@@ -1051,7 +1072,7 @@ class TaskRunTest extends Specification {
     def 'should echo the raw output of an agent task without a result frame'() {
         given:
         def session = Mock(Session)
-        def agentInfo = new nextflow.agent.AgentTaskInfo('pi', 'openai/gpt-5-mini', 'be helpful', null, 'p', 20, null, null, null)
+        def agentInfo = new nextflow.agent.AgentTaskInfo('pi', 'openai/gpt-6-luna', 'be helpful', null, 'p', 20, null, null, null)
         def task = new TaskRun(config: new TaskConfig([(nextflow.agent.AgentTaskInfo.CONFIG_KEY): agentInfo]))
         task.stdout = 'log line\nnot a frame'
 

@@ -65,6 +65,29 @@ When used with `wave.freeze` or `wave.mirror`, the SOCI-enabled container is pub
 ##### `wave.strategy`
 The strategy to be used when resolving multiple Wave container requirements (default: `'container,dockerfile,conda'`).
 
+##### `wave.visibility`
+
+<AddedInVersion version="27.04" />
+
+The visibility of the Wave records that the pipeline creates. Can be `'public'` or `'private'` (default: unset, which Wave treats as `'public'`).
+
+Wave records include the container request and the build, mirror, and scan that it produces. Only members of the Seqera Platform workspace that created a private record can read it through the Wave `/v1` API and the Wave web pages.
+
+Visibility applies to the records, not the container image. Anyone with the image's Wave token can still pull it. Wave's deprecated read endpoints also return a private record to any caller that has its ID, until Wave secures or retires those endpoints.
+
+Wave decides the visibility of each record. It applies `'private'` only when both of the following conditions are met. Otherwise, it creates the record as public and returns no error.
+
+- The request includes Seqera Platform credentials. Set `tower.accessToken`, or launch the pipeline from Seqera Platform.
+- The target container repository is not the community registry. Setting `wave.build.repository` to the community registry also makes the record public. A conda or pip `wave.freeze` build pushes to the community registry unless you set `wave.build.repository`. Wave refuses an image or Dockerfile freeze build without `wave.build.repository`.
+
+When `wave.visibility` is `'private'`, Nextflow logs a warning if `tower.accessToken` is not set, or if `wave.freeze` is enabled without `wave.build.repository`.
+
+Wave versions that predate this option ignore it and create public records. Workspaces do not share private builds or their build cache. The first private build of a container in each workspace is a full build.
+
+:::note
+Wave rejects a `'private'` request whose `tower.workspaceId` names a workspace the user is not a member of. It does not downgrade the request to public.
+:::
+
 ##### `wave.build.cacheRepository`
 
 The container repository used to cache image layers built by the Wave service.

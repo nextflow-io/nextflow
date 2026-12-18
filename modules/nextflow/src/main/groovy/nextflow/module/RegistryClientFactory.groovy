@@ -20,6 +20,7 @@ import groovy.transform.CompileStatic
 import io.seqera.http.HxClient
 import io.seqera.npr.client.RegistryClient
 import nextflow.config.RegistryConfig
+import nextflow.scm.RepositoryProvider
 import nextflow.util.ProxyConfig
 import nextflow.util.RetryConfig
 
@@ -39,15 +40,25 @@ class RegistryClientFactory {
         final cfg = config ?: new RegistryConfig()
         // the configured registries are authoritative: use exactly the URLs declared in the
         // `registry` scope (which falls back to the default registry when none are configured)
-        return new RegistryClient(
-            cfg.allUrls as List<String>,
-            cfg.apiKey,
-            HxClient.newBuilder()
-                .withProxyConfig(ProxyConfig.proxyConfig())
-                .retryConfig(RetryConfig.config())
-                .followRedirects(HttpClient.Redirect.NORMAL)
-                .build()
-        )
+        final urls = cfg.allUrls as List<String>
+        // `getApiKey(url)` is the rule plugins and pipelines use: only the primary registry gets the key
+        final Map<String,String> keys = urls.collectEntries { String url -> [(url): cfg.getApiKey(url)] }
+        return RegistryClient.withApiKeys(urls, keys, httpClient())
+    }
+
+    /** Client for the given registries; a null {@code apiKey} sends no credentials */
+    static RegistryClient forUrls(List<String> urls, String apiKey) {
+        return new RegistryClient(urls, apiKey, httpClient())
+    }
+
+    private static HxClient httpClient() {
+        return HxClient.newBuilder()
+            .withProxyConfig(ProxyConfig.proxyConfig())
+            .retryConfig(RetryConfig.config())
+            // same NXF_HTTPCLIENT_CONNECT_TIMEOUT as the Git provider
+            .connectTimeout(RepositoryProvider.httpClientOpts().connectTimeout())
+            .followRedirects(HttpClient.Redirect.NORMAL)
+            .build()
     }
 
     static RegistryClient instance(RegistryConfig config) {

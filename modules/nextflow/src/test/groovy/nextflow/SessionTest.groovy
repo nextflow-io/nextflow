@@ -37,6 +37,7 @@ import nextflow.container.PodmanConfig
 import nextflow.container.SarusConfig
 import nextflow.exception.AbortOperationException
 import nextflow.executor.CachedTaskHandler
+import nextflow.executor.ExecutorFactory
 import nextflow.file.FileHelper
 import nextflow.processor.TaskId
 import nextflow.processor.TaskProcessor
@@ -444,7 +445,7 @@ class SessionTest extends Specification {
     def 'should validate agent selectors against the agent names' () {
         given:
         def session = new Session([agent: [
-            model: 'openai/gpt-5-mini',
+            model: 'openai/gpt-6-luna',
             'withName:critic': [cpus: 2],
             'withName:planer': [cpus: 4],
             'withLabel:reasoning': [cpus: 8] ]])
@@ -1077,5 +1078,18 @@ class SessionTest extends Specification {
 
         cleanup:
         session.getArrayLauncherPool().shutdown()
+    }
+
+    def 'should signal the executors once the session is terminated' () {
+        given:
+        def factory = Mock(ExecutorFactory)
+        def session = new Session()
+        session.executorFactory = factory
+
+        when:
+        session.await()
+
+        then:
+        1 * factory.signalExecutors() >> { assert session.isTerminated() }
     }
 }

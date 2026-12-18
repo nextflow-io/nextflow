@@ -26,21 +26,26 @@ import java.nio.file.FileAlreadyExistsException
 import java.nio.file.FileStore
 import java.nio.file.FileSystem
 import java.nio.file.FileSystemLoopException
+import java.nio.file.FileVisitOption
+import java.nio.file.FileVisitResult
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.NoSuchFileException
 import java.nio.file.OpenOption
 import java.nio.file.Path
 import java.nio.file.Paths
+import java.nio.file.SimpleFileVisitor
 import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.BasicFileAttributes
 import java.nio.file.attribute.FileAttribute
 import java.nio.file.attribute.FileAttributeView
+import java.nio.file.attribute.PosixFilePermissions
 import java.nio.file.spi.FileSystemProvider
 
 import com.google.common.jimfs.Configuration
 import com.google.common.jimfs.Jimfs
 import nextflow.SysEnv
+import spock.lang.IgnoreIf
 import spock.lang.Specification
 import spock.lang.Unroll
 /**
@@ -633,6 +638,222 @@ class FileHelperTest extends Specification {
         folder.deleteDir()
     }
 
+    def 'should not visit files inside a hidden directory' () {
+        given:
+        def folder = Files.createTempDirectory('test')
+        and:
+        folder.resolve('sub/outs').mkdirs()
+        folder.resolve('sub/outs/keep.txt').text = 'keep me'
+        and:
+        // a file whose own name is *not* dot-prefixed, but that lives inside a hidden directory
+        // e.g. the metadata files created by Fusion under `<workDir>/.fusion/v1/...`
+        folder.resolve('.fusion/v1/sub/outs').mkdirs()
+        folder.resolve('.fusion/v1/sub/outs/md.json').text = 'fusion internal'
+
+        when: 'hidden files are excluded by default'
+        def result = []
+        FileHelper.visitFiles(folder, '**/outs/**', type: 'file', relative: true) { result << it.toString() }
+        then:
+        result.sort() == ['sub/outs/keep.txt']
+
+        when: 'hidden files are explicitly requested'
+        result = []
+        FileHelper.visitFiles(folder, '**/outs/**', type: 'file', relative: true, hidden: true) { result << it.toString() }
+        then:
+        result.sort() == ['.fusion/v1/sub/outs/md.json', 'sub/outs/keep.txt']
+
+        cleanup:
+        folder?.deleteDir()
+    }
+
+    def 'should visit files inside a hidden directory named by the pattern' () {
+        given:
+        def folder = Files.createTempDirectory('test')
+        and:
+        folder.resolve('.fusion/v1/.nested').mkdirs()
+        folder.resolve('.fusion/v1/md.json').text = 'fusion internal'
+        // these are hidden in a position the pattern does not authorise
+        folder.resolve('.fusion/v1/.nested/deep.json').text = 'nested hidden dir'
+        folder.resolve('.fusion/.dotfile').text = 'nested hidden file'
+        and:
+        folder.resolve('sub/.hidden').mkdirs()
+        folder.resolve('sub/.hidden/data.txt').text = 'data'
+
+        when: 'the hidden component is the first one'
+        def result = []
+        FileHelper.visitFiles(folder, '.fusion/**', type: 'file', relative: true) { result << it.toString() }
+        then:
+        // note: a pattern naming a hidden component includes any hidden path, unlike bash
+        // that would only return `.fusion/v1/md.json`
+        result.sort() == ['.fusion/.dotfile', '.fusion/v1/.nested/deep.json', '.fusion/v1/md.json']
+
+        when: 'the hidden component is *not* the first one'
+        result = []
+        FileHelper.visitFiles(folder, 'sub/.hidden/*', type: 'file', relative: true) { result << it.toString() }
+        then:
+        result.sort() == ['sub/.hidden/data.txt']
+
+        cleanup:
+        folder?.deleteDir()
+    }
+
+    def 'should not visit a hidden file in a visible directory' () {
+        given:
+        def folder = Files.createTempDirectory('test')
+        and:
+        folder.resolve('sub').mkdirs()
+        folder.resolve('sub/file.txt').text = 'visible'
+        folder.resolve('sub/.secret.txt').text = 'hidden'
+
+        when:
+        def result = []
+        FileHelper.visitFiles(folder, '**', type: 'file', relative: true) { result << it.toString() }
+        then:
+        result.sort() == ['sub/file.txt']
+
+        when:
+        result = []
+        FileHelper.visitFiles(folder, '**', type: 'file', relative: true, hidden: true) { result << it.toString() }
+        then:
+        result.sort() == ['sub/.secret.txt', 'sub/file.txt']
+
+        cleanup:
+        folder?.deleteDir()
+    }
+
+    def 'should visit files when the start folder is itself hidden' () {
+        given:
+        // mimic a task work directory nested under a dot-directory e.g. /scratch/.tmp/ab/cdef
+        def root = Files.createTempDirectory('test')
+        def folder = root.resolve('.tmp/ab/cdef')
+        folder.mkdirs()
+        and:
+        folder.resolve('outs').mkdirs()
+        folder.resolve('outs/keep.txt').text = 'keep me'
+        folder.resolve('.fusion/v1/outs').mkdirs()
+        folder.resolve('.fusion/v1/outs/md.json').text = 'fusion internal'
+
+        when:
+        def result = []
+        FileHelper.visitFiles(folder, 'outs/**', type: 'file', relative: true) { result << it.toString() }
+        then:
+        result.sort() == ['outs/keep.txt']
+
+        cleanup:
+        root?.deleteDir()
+    }
+
+    def 'should keep the legacy behaviour when using regex syntax' () {
+        given:
+        def folder = Files.createTempDirectory('test')
+        and:
+        folder.resolve('rx/.hid').mkdirs()
+        folder.resolve('rx/.hid/keep.json').text = 'keep me'
+
+        when: 'a regex pattern is used, hidden directories are not pruned'
+        def result = []
+        FileHelper.visitFiles(folder, /rx\/\.hid\/keep\.json/, syntax: 'regex', type: 'file', relative: true) { result << it.toString() }
+        then:
+        result == ['rx/.hid/keep.json']
+
+        cleanup:
+        folder?.deleteDir()
+    }
+
+    @Unroll
+    def 'should check hidden component for #PATTERN' () {
+        expect:
+        FileHelper.hasHiddenComponent(PATTERN) == EXPECTED
+
+        where:
+        PATTERN             | EXPECTED
+        null                | false
+        ''                  | false
+        '*'                 | false
+        '**'                | false
+        'foo/**'            | false
+        'foo.txt'           | false
+        '*.txt'             | false
+        '.'                 | false
+        '..'                | false
+        '../foo'            | false
+        './foo'             | false
+        'foo/./bar'         | false
+        'foo/../bar'        | false
+        '.git'              | true
+        '..foo'             | true
+        '.git/config'       | true
+        './.git/config'     | true
+        '*/.git/config'     | true
+        '**/.*/outs/*'      | true
+        '\\.git/config'     | true
+        '{.foo,bar}/*'      | true
+        '*/{bar,.foo}/*'    | true
+    }
+
+    @Unroll
+    def 'should apply the dot rule as bash does for #PATTERN' () {
+        given:
+        // expected values verified against bash 5.3, zsh 5.9 and CPython glob
+        def folder = Files.createTempDirectory('test')
+        folder.resolve('.foo').mkdirs()
+        folder.resolve('pub').mkdirs()
+        folder.resolve('.foo/bar.txt').text = 'hidden dir'
+        folder.resolve('.secret.txt').text = 'hidden file'
+        folder.resolve('pub/bar.txt').text = 'visible dir'
+        folder.resolve('visible.txt').text = 'visible file'
+
+        when:
+        def result = []
+        FileHelper.visitFiles(folder, PATTERN, type: 'file', relative: true) { result << it.toString() }
+        then:
+        result.sort() == EXPECTED
+
+        cleanup:
+        folder?.deleteDir()
+
+        where:
+        PATTERN      | EXPECTED
+        '*.txt'      | ['visible.txt']
+        '*/bar.txt'  | ['pub/bar.txt']
+        '.*/bar.txt' | ['.foo/bar.txt']
+    }
+
+    @Unroll
+    def 'should authorise a hidden directory named by the pattern for #PATTERN' () {
+        given:
+        // expected values verified against bash 5.3 and zsh 5.9
+        // note: the hidden dirs are nested below `sub` because the Java glob `**` does not
+        // match zero directories, unlike the bash and zsh one
+        def folder = Files.createTempDirectory('test')
+        folder.resolve('sub/.hiddenmid/outs').mkdirs()
+        folder.resolve('sub/.other/outs').mkdirs()
+        folder.resolve('sub/vis/outs').mkdirs()
+        folder.resolve('sub/.hiddenmid/outs/b.txt').text = 'b'
+        folder.resolve('sub/.other/outs/d.txt').text = 'd'
+        folder.resolve('sub/vis/outs/c.txt').text = 'c'
+
+        when:
+        def result = []
+        FileHelper.visitFiles(folder, PATTERN, type: 'file', relative: true) { result << it.toString() }
+        then:
+        result.sort() == EXPECTED
+
+        cleanup:
+        folder?.deleteDir()
+
+        where:
+        PATTERN                 | EXPECTED
+        // a literal dotted component authorises only that name
+        '**/.hiddenmid/outs/*'  | ['sub/.hiddenmid/outs/b.txt']
+        // a dotted glob component authorises any hidden name
+        '**/.*/outs/*'          | ['sub/.hiddenmid/outs/b.txt', 'sub/.other/outs/d.txt']
+        // a dotted brace alternative names the hidden dir as well
+        '**/{.hiddenmid,vis}/outs/*' | ['sub/.hiddenmid/outs/b.txt', 'sub/vis/outs/c.txt']
+        // no dotted component, all hidden dirs are pruned -- this is the issue #7480 case
+        '**/outs/**'            | ['sub/vis/outs/c.txt']
+    }
+
     def 'get max depth'() {
         expect:
         FileHelper.getMaxDepth(1,null) == 1
@@ -646,6 +867,201 @@ class FileHelperTest extends Specification {
         FileHelper.getMaxDepth(null,'a/b/c/d') == 3
         FileHelper.getMaxDepth(null,'/a/b/c/d') == 3
         FileHelper.getMaxDepth(null,'a/**') == Integer.MAX_VALUE
+    }
+
+    @Unroll
+    def 'should build prefix matchers for #SYNTAX:#PATTERN' () {
+        expect:
+        FileHelper.getPrefixMatchers(SYNTAX, PATTERN, Paths.get('/work/ab/cdef'))?.size() == EXPECTED
+
+        where:
+        SYNTAX  | PATTERN                              | EXPECTED
+        'glob'  | 'a/b'                                | 1
+        'glob'  | 'out-busco/*/run_*/full_table.tsv'   | 3
+        'glob'  | 'dir?/sub[a-z]/file.txt'             | 2
+        'glob'  | '.hidden/sub/*'                      | 2
+        'regex' | 'a/b'                                | null
+        'glob'  | '*.txt'                              | null
+        'glob'  | 'a/**/b'                             | null
+        'glob'  | '{a,b}/c'                            | null
+        'glob'  | 'a\\/b'                              | null
+        'glob'  | '/a/b'                               | null
+        'glob'  | 'a/b/'                               | null
+        'glob'  | 'a//b'                               | null
+        'glob'  | './a/b'                              | null
+        'glob'  | 'a/../b'                             | null
+    }
+
+    def 'should disable prefix pruning for relative folders and non-unix file systems' () {
+        given:
+        def unixFs = Jimfs.newFileSystem(Configuration.unix())
+        def winFs = Jimfs.newFileSystem(Configuration.windows())
+        Files.createDirectories(unixFs.getPath('/work/rel/sub'))
+        Files.writeString(unixFs.getPath('/work/rel/sub/a.txt'), 'ok')
+        def relFolder = unixFs.getPath('rel')
+
+        when:
+        def result = []
+        FileHelper.visitFiles(relFolder, 'rel/sub/*.txt') { result << it.toString() }
+
+        then:
+        FileHelper.getPrefixMatchers('glob', 'a/b', relFolder) == null
+        FileHelper.getPrefixMatchers('glob', 'a/b', winFs.getPath('C:\\work')) == null
+        result == ['rel/sub/a.txt']
+
+        cleanup:
+        unixFs?.close()
+        winFs?.close()
+    }
+
+    @IgnoreIf({ System.getProperty('user.name') == 'root' })
+    @Unroll
+    def 'should not enter directories that cannot match #PATTERN' () {
+        given:
+        def folder = Files.createTempDirectory('test')
+        Files.createDirectories(folder.resolve('out-busco/x/run_y'))
+        Files.writeString(folder.resolve('out-busco/x/run_y/full_table.tsv'), 'ok')
+        // an unreadable directory fails the walk if it is entered
+        def locked = Files.createDirectories(folder.resolve('lineages/lin1'))
+        Files.setPosixFilePermissions(locked, PosixFilePermissions.fromString('---------'))
+
+        when:
+        def result = []
+        FileHelper.visitFiles(folder, PATTERN, relative: true, type: TYPE, maxDepth: MAX_DEPTH) { result << it.toString() }
+
+        then:
+        result == EXPECTED
+
+        cleanup:
+        Files.setPosixFilePermissions(locked, PosixFilePermissions.fromString('rwx------'))
+        folder?.deleteDir()
+
+        where:
+        PATTERN                            | TYPE  | MAX_DEPTH | EXPECTED
+        'out-busco/*/run_*/full_table.tsv' | 'any' | null      | ['out-busco/x/run_y/full_table.tsv']
+        'out-busco/*/run_*'                | 'dir' | 10        | ['out-busco/x/run_y']
+    }
+
+    @Unroll
+    def 'should match unpruned walk across patterns and options on #FS_LABEL' () {
+        given:
+        def holder = createDiffTree(FS_KIND)
+        Path folder = holder.folder as Path
+        def patterns = [
+            'out-busco/*/run_*/full_table.tsv',
+            'out-busco/?/run_?/full_table.tsv',
+            'out-busco/*/run_*',
+            'dir[12]/*.txt',
+            'dir[!1]/*.txt',
+            'dir[.-0]/*.txt',
+            'dir1/*/*.txt',
+            '.hidden/sub/*',
+            'out-busco/.*/run_*/*',
+            'out-busco/*/.run_*/*',
+            '*.txt',
+            '**/full_table.tsv',
+            '{out-busco,dir1}/*/*',
+            'dir\\[x\\]/*',
+        ]
+        def optionSets = [
+            [relative: true],
+            [type: 'dir', relative: true],
+            [type: 'dir', followLinks: false, relative: true],
+            [hidden: true, relative: true],
+            [maxDepth: 1, relative: true],
+            [type: 'dir', maxDepth: 10, relative: false],
+        ]
+
+        when:
+        int nonEmptyCases = 0
+        def mismatches = []
+        for( String pattern : patterns ) {
+            for( Map opts : optionSets ) {
+                def actual = []
+                FileHelper.visitFiles(opts, folder, pattern) { Path p -> actual << p.toString() }
+                def expected = visitFilesUnpruned(opts, folder, pattern)
+                if( expected ) nonEmptyCases++
+                if( actual.sort() != expected.sort() )
+                    mismatches << "pattern='$pattern' opts=$opts -> actual=$actual expected=$expected"
+            }
+        }
+        def regexOpts = [syntax: 'regex', type: 'file', relative: true]
+        def actualRx = []
+        FileHelper.visitFiles(regexOpts, folder, /out-busco\/[^\/]+\/run_[^\/]+\/full_table\.tsv/) { Path p -> actualRx << p.toString() }
+        if( actualRx.sort() != visitFilesUnpruned(regexOpts, folder, /out-busco\/[^\/]+\/run_[^\/]+\/full_table\.tsv/).sort() )
+            mismatches << "regex mismatch -> actual=$actualRx"
+
+        then:
+        mismatches == []
+        nonEmptyCases > 30
+
+        cleanup:
+        (holder.cleanup as Closure)?.call()
+
+        where:
+        FS_LABEL                        | FS_KIND
+        'default filesystem'            | 'default'
+        'Jimfs (non-default FS)'        | 'jimfs'
+    }
+
+    private static Map createDiffTree(String kind) {
+        def jfs = kind == 'default' ? null : Jimfs.newFileSystem(Configuration.unix())
+        Path backing = kind == 'default' ? Files.createTempDirectory('nf-diff-walk-') : Files.createDirectories(jfs.getPath('/work'))
+        Path folder = backing
+
+        ['out-busco/x/run_y/full_table.tsv', 'out-busco/x/run_y/.dot.tsv', 'out-busco/x/run_y/sub/deep.tsv',
+         'out-busco/x/nope/full_table.tsv', 'out-busco/x/.run_h/full_table.tsv', 'out-busco/.hid/run_y/full_table.tsv',
+         'out-busco/ab/run_1/full_table.tsv', 'lineages/lin1/hmms/f1.hmm',
+         'dir1/a.txt', 'dir2/b.txt', 'dir./d.txt', 'dir0/e.txt', 'dir[x]/g.txt',
+         '.hidden/sub/file.txt', 'root.txt', '.root_hidden.txt'].each { String rel ->
+            def target = backing.resolve(rel)
+            Files.createDirectories(target.parent)
+            Files.writeString(target, rel)
+        }
+        Files.createSymbolicLink(backing.resolve('lineages_link'), backing.resolve('lineages'))
+        Files.createSymbolicLink(backing.resolve('out-busco/x/run_y/link_table.tsv'), backing.resolve('out-busco/x/run_y/full_table.tsv'))
+        Files.createSymbolicLink(backing.resolve('dir1/dir_link'), backing.resolve('dir2'))
+
+        return [folder: folder, cleanup: { jfs ? jfs.close() : backing.deleteDir() }]
+    }
+
+    // frozen pre-#8132 visitFiles reference used by the differential walk test
+    private static List<String> visitFilesUnpruned(Map options, Path folder, String filePattern) {
+        final type = options.type ?: 'any'
+        final walkOptions = options.followLinks == false ? EnumSet.noneOf(FileVisitOption.class) : EnumSet.of(FileVisitOption.FOLLOW_LINKS)
+        final int maxDepth = FileHelper.getMaxDepth(options.maxDepth, filePattern)
+        final syntax = options.syntax ?: 'glob'
+        final isGlob = syntax == 'glob'
+        final includeHidden = options.hidden as Boolean ?: (isGlob ? FileHelper.hasHiddenComponent(filePattern) : filePattern.startsWith('.'))
+        final includeDir = type in ['dir','any']
+        final includeFile = type in ['file','any']
+        final relative = options.relative == true
+        final matcher = FileHelper.getPathMatcherFor("$syntax:${filePattern}", folder.fileSystem)
+        final result = []
+
+        Files.walkFileTree(folder, walkOptions, Integer.MAX_VALUE, new SimpleFileVisitor<Path>() {
+            @Override
+            FileVisitResult preVisitDirectory(Path fullPath, BasicFileAttributes attrs) throws IOException {
+                final int depth = fullPath.nameCount - folder.nameCount
+                final path = FileHelper.relativize0(folder, fullPath)
+                final hidden = fullPath.getFileName()?.toString()?.startsWith('.')
+                if( depth>0 && isGlob && !includeHidden && hidden )
+                    return FileVisitResult.SKIP_SUBTREE
+                if( depth>0 && includeDir && matcher.matches(path) && attrs.isDirectory() && (includeHidden || !hidden) )
+                    result << (relative ? path : FileHelper.stripTrailingSlash(fullPath)).toString()
+                return depth > maxDepth ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE
+            }
+
+            @Override
+            FileVisitResult visitFile(Path fullPath, BasicFileAttributes attrs) throws IOException {
+                final path = fullPath.isAbsolute() ? folder.relativize(fullPath) : fullPath
+                final hidden = fullPath.getFileName()?.toString()?.startsWith('.')
+                if( includeFile && matcher.matches(path) && (attrs.isRegularFile() || (options.followLinks == false && attrs.isSymbolicLink())) && (includeHidden || !hidden) )
+                    result << (relative ? path : fullPath).toString()
+                return FileVisitResult.CONTINUE
+            }
+        })
+        return result
     }
 
 
@@ -1370,13 +1786,30 @@ class FileHelperTest extends Specification {
         !Files.exists(folder)
 
         when:
-        // the pseudo-directory exemption applies to gs paths only, a local path must still fail
+        // the exemption applies to object-store paths only, a local path must still fail
         FileHelper.deleteDirEntry(missing)
         then:
         thrown(NoSuchFileException)
 
         cleanup:
         folder?.deleteDir()
+    }
+
+    def 'should ignore a missing #SCHEME prefix directory' () {
+        given:
+        def provider = new FakeFileSystemProvider(SCHEME) {
+            void delete(Path path) { throw new NoSuchFileException('dir') }
+        }
+        def fs = [provider: { provider }] as FileSystem
+        def dir = [getFileSystem: { fs }, toUri: { new URI("$SCHEME://bucket/dir") }] as Path
+
+        when:
+        FileHelper.deleteDirEntry(dir)
+        then:
+        noExceptionThrown()
+
+        where:
+        SCHEME << ['gs', 's3', 'az']
     }
 
     def 'should register a provider without installing it in the JDK' () {

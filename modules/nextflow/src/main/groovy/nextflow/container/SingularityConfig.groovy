@@ -67,6 +67,12 @@ class SingularityConfig implements ConfigScope, ContainerConfig {
 
     @ConfigOption
     @Description("""
+        Run containers in a new PID namespace using the `--pid` option, so that termination signals are propagated to the task process (default: `true`). Ignored when `ociMode` is enabled.
+    """)
+    final Boolean newPidNamespace
+
+    @ConfigOption
+    @Description("""
         Pull the Singularity image with http protocol (default: `false`).
     """)
     final boolean noHttps
@@ -117,6 +123,7 @@ class SingularityConfig implements ConfigScope, ContainerConfig {
         engineOptions = opts.engineOptions
         envWhitelist = ContainerHelper.parseEnvWhitelist(opts.envWhitelist)
         libraryDir = opts.libraryDir
+        newPidNamespace = opts.newPidNamespace as Boolean
         noHttps = opts.noHttps as boolean
         ociAutoPull = opts.ociAutoPull as boolean
         ociMode = opts.ociMode as Boolean

@@ -88,4 +88,9 @@ class RegistryConfig implements ConfigScope {
     String getApiKey() {
         return apiKey ?: SysEnv.get('NXF_REGISTRY_TOKEN')
     }
+
+    /** API key for {@code registryUrl}: only the primary registry gets it */
+    String getApiKey(String registryUrl) {
+        return registryUrl == getUrl() ? getApiKey() : null
+    }
 }

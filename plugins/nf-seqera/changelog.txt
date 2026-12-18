@@ -1,5 +1,24 @@
 nf-seqera changelog
 ====================
+0.28.0 - 15 Dec 2026
+- Send the time directive to the Seqera scheduler as maxDurationSecs (#8121) [05e168d93]
+- Add fusion.snapshot hint to the Seqera executor (#8169) [220e2f7e4]
+- Move the Seqera executor to the scheduler v1b1 API (#8192) [e069be8cc]
+- Add additionalRegions setting to the Seqera executor (#8135) [d1f181728]
+- Report the configured provider in the Seqera executor trace name (#8110) [273c22a94]
+- Add azure.storage.nodeIdentity and revert #8092 (#8107) [e1d238a05]
+
+0.27.0 - 17 Nov 2026
+- Use managed identity for Fusion on Azure with Seqera executor (#8092) [4bb8bd966]
+- Add `cuda` option to the accelerator directive (#8032) [189dfd37e]
+- Use duration and memory literals in docs and config descriptions (#7955) [eeff98cbb]
+- Bump sched-client to 0.113.0 in nf-seqera (idempotent task submit) (#7952) [192a10c18]
+- Rerun Seqera tasks the scheduler marks retryable as new tasks (#7933) [ed1a16590]
+- Bump sched-client to 0.111.0 in nf-seqera [114f1fe75]
+- Make Wave optional for the Seqera executor and skip the Wave Fusion layer (#7744) [68ce7a483]
+- Fix serial input files metrics computation in nf-seqera (#7899) [5e5e2a024]
+- Upgrade to Groovy 5 (#6220) [ba84754db]
+
 0.26.0 - 6 Oct 2026
 - Bump sched-client to 0.100.0 in nf-seqera [fe446ce6d]
 - Report sched multi-attempt tasks with the final attempt's start time (#7755) [ab6f7c60a]

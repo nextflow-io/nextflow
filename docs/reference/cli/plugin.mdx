@@ -35,6 +35,10 @@ Create a plugin scaffold using the [Nextflow plugin template](https://github.com
 
 Install a plugin. Specify multiple plugins as a comma-separated list. Each plugin id is a name and an optional version, separated by a `@`.
 
+<ChangedInVersion version="27.04">
+The `install` subcommand reads the Nextflow configuration (`nextflow.config` in the launch directory, `$NXF_HOME/config`, and files given with `-c`) and installs plugins from the [configured plugin registries][plugin-registries], using `registry.apiKey` for the primary registry.
+</ChangedInVersion>
+
 ##### `<plugin>:<subcommand> [options]`
 
 Execute a plugin-specific command. See the documentation of the individual plugin for the commands it provides.
@@ -72,4 +76,5 @@ $ nextflow plugin my-plugin:hello --alpha --beta
 ```
 
 [gradle-plugin-create]: ../../guides/gradle-plugin#creating-a-plugin
+[plugin-registries]: ../../plugins/plugin-registry#configuring-plugin-registries
 [plugins-page]: ../../plugins
