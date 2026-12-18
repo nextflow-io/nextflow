@@ -15,7 +15,7 @@ Use the `module create` command to scaffold a new module with the required files
 $ nextflow module create myorg/my-module
 ```
 
-The namespace and name must be lowercase, and may contain digits, dots, underscores, and hyphens. See [Style](#style) for how to name the definition in `main.nf`.
+The namespace and name must be lowercase, and may contain digits, dots, underscores, and hyphens. The name of the process or workflow *definition* in `main.nf` is independent of the module name -- by convention it is the module name in uppercase, e.g. `HELLO` for module `myorg/hello`.
 
 If you omit the name, the command prompts you for details:
 
@@ -109,7 +109,7 @@ Registry modules are subject to the following constraints:
 - The module may define any number of functions and types
 - The module may include only registry modules, not local scripts
 
-Local scripts can define any number of processes, workflows, functions, and types.
+Local scripts can define any number of processes, workflows, functions, and types. As a best practice, each process and named workflow should be defined in its own script.
 
 ### Dependencies
 
@@ -151,7 +151,7 @@ Optional fields:
 
 ### README.md
 
-The `README.md` file provides documentation for the module. See [Style](#style) for what to include.
+The `README.md` file provides documentation for the module. It should describe what the module does, the tools it wraps, and any configuration requirements.
 
 ### resources
 
@@ -282,16 +282,6 @@ workflow {
     results_ch.view()
 }
 ```
-
-## Style
-
-Follow these conventions when writing a module:
-
-- Use a lowercase module namespace and name. They may contain digits, dots, underscores, and hyphens.
-- Name the process or workflow definition after the module, in uppercase, e.g. `HELLO` for module `myorg/hello`. The definition name is independent of the module name, but `module create` follows this convention.
-- Define each process and named workflow in its own script, including in local modules.
-- Describe in `README.md` what the module does, the tools it wraps, and any configuration requirements.
-- List authors and maintainers in `meta.yml` by GitHub handle where possible.
 
 [cli-module-create]: ../reference/cli/module#module-create
 [cli-module-spec]: ../reference/cli/module#module-spec
