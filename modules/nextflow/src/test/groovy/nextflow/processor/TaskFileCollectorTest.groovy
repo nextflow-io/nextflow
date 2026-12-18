@@ -19,6 +19,7 @@ package nextflow.processor
 import java.nio.file.Files
 import java.nio.file.Path
 
+import nextflow.exception.IllegalFileException
 import nextflow.exception.MissingFileException
 import nextflow.file.FileHelper
 import spock.lang.Specification
@@ -52,6 +53,18 @@ class TaskFileCollectorTest extends Specification {
 
     }
 
+
+    def 'should reject output pattern outside the work dir'() {
+        given:
+        def task = new TaskRun(config: new TaskConfig(), workDir: Path.of('/work/dir'))
+        def collector = new TaskFileCollector(['../x.txt'], [:], task)
+
+        when:
+        collector.collect()
+        then:
+        def e = thrown(IllegalFileException)
+        e.message == "File `../x.txt` is outside the scope of the task work directory: /work/dir"
+    }
 
     private List<String> fetchResultFiles(Map opts=[:], String namePattern, Path folder) {
         def collector = new TaskFileCollector([], opts, Mock(TaskRun))

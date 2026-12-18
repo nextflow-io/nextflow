@@ -198,6 +198,21 @@ class TaskRunTest extends Specification {
         '/work/dir/../x.txt'        | '../x.txt'
     }
 
+    @Unroll
+    def 'should reject absolute output file pattern: #PATTERN'() {
+        given:
+        def task = new TaskRun(workDir: Path.of('/work/dir'))
+
+        when:
+        task.checkOutputFilePattern(PATTERN)
+        then:
+        def e = thrown(IllegalFileException)
+        e.message == "File `$PATTERN` is an absolute path -- output files must be relative to the task work directory: /work/dir"
+
+        where:
+        PATTERN << ['/tmp/x.txt', '/work/dir/../x.txt', '/work/dir/x.txt']
+    }
+
     def testHasCacheableValues() {
 
         given:

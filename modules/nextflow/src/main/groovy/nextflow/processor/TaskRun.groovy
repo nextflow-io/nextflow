@@ -26,6 +26,7 @@ import com.google.common.hash.HashCode
 import groovy.transform.CompileDynamic
 import groovy.transform.CompileStatic
 import groovy.transform.Memoized
+import groovy.transform.PackageScope
 import groovy.util.logging.Slf4j
 import nextflow.Session
 import nextflow.agent.AgentOutputPlan
@@ -525,8 +526,18 @@ class TaskRun implements Cloneable {
         return result
     }
 
-    private void checkOutputFilePattern(String pattern) {
-        if( Path.of(pattern).normalize().startsWith('..') )
+    /**
+     * Check that an output file pattern is a relative path that stays
+     * inside the task work directory.
+     *
+     * @param pattern
+     */
+    @PackageScope
+    void checkOutputFilePattern(String pattern) {
+        final path = Path.of(pattern)
+        if( path.isAbsolute() )
+            throw new IllegalFileException("File `$pattern` is an absolute path -- output files must be relative to the task work directory: $workDir")
+        if( path.normalize().startsWith('..') )
             throw new IllegalFileException("File `$pattern` is outside the scope of the task work directory: $workDir")
     }
 
