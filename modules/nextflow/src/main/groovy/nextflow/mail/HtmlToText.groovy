@@ -29,12 +29,10 @@ import groovy.transform.CompileStatic
 @CompileStatic
 class HtmlToText {
 
-    private static final Set<String> LINE_BREAK_TAGS = Set.of('br', 'p')
-
     // elements whose content is not parsed as markup
-    private static final Set<String> RAW_TEXT_TAGS = Set.of('script', 'style', 'textarea', 'title')
+    private static final Set<String> RAW_TEXT_TAGS = Set.of('script', 'style', 'textarea', 'title', 'iframe', 'xmp', 'noembed', 'noframes')
 
-    private static final Set<String> DROPPED_TEXT_TAGS = Set.of('script', 'style')
+    private static final Set<String> DROPPED_TEXT_TAGS = Set.of('script', 'style', 'iframe', 'xmp', 'noembed', 'noframes')
 
     // HTML 4.01 named character references, with HTML5 code points
     private static final Map<String,Integer> ENTITIES = [
@@ -121,7 +119,13 @@ class HtmlToText {
         final n = html.length()
         int i = pos + 1
         if( html.startsWith('!--', i) ) {
-            pos = endOf('-->', i + 3)
+            // `<!-->` and `<!--->` are empty comments
+            if( html.startsWith('>', i + 3) )
+                pos = i + 4
+            else if( html.startsWith('->', i + 3) )
+                pos = i + 5
+            else
+                pos = endOf('-->', i + 3)
             return true
         }
         if( i < n && (html.charAt(i) == '!' as char || html.charAt(i) == '?' as char) ) {
@@ -145,7 +149,7 @@ class HtmlToText {
         final name = html.substring(nameStart, i).toLowerCase(Locale.ROOT)
         pos = endOfTag(i)
 
-        if( name in LINE_BREAK_TAGS && (!closing || name == 'br') )
+        if( name == 'br' || (name == 'p' && !closing) )
             text.append('\n')
         if( !closing && name in RAW_TEXT_TAGS )
             consumeRawText(name)
@@ -224,9 +228,10 @@ class HtmlToText {
             final radix = hex ? 16 : 10
             final digitsStart = i
             long codePoint = 0
-            while( i < n && Character.digit(html.charAt(i), radix) >= 0 ) {
+            int digit
+            while( i < n && (digit = asciiDigit(html.charAt(i), radix)) >= 0 ) {
                 if( codePoint <= Character.MAX_CODE_POINT )
-                    codePoint = codePoint * radix + Character.digit(html.charAt(i), radix)
+                    codePoint = codePoint * radix + digit
                 i++
             }
             if( i == digitsStart ) {
@@ -273,6 +278,10 @@ class HtmlToText {
     private int endOf(String delimiter, int from) {
         final i = html.indexOf(delimiter, from)
         return i < 0 ? html.length() : i + delimiter.length()
+    }
+
+    private static int asciiDigit(char ch, int radix) {
+        return ch < 128 ? Character.digit(ch, radix) : -1
     }
 
     private static boolean isTagNameEnd(char ch) {

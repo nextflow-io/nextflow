@@ -117,7 +117,7 @@ The possible reductions, which also apply to the jar of the other distributions:
 
 - **A hand-written parser for nf-lang** (under consideration) removes ANTLR entirely. Otherwise, excluding the `antlr` configuration from `api` drops the tool and keeps the runtime.
 - **Woodstox** could move to nf-amazon, if the plugin sets the thread context classloader around SDK calls (`XMLInputFactory.newInstance()` looks it up there). Dropping it would bring back the heap growth.
-- **javax.mail and jsoup** (1.3 MB) are only used by notifications, which could move to a plugin.
+- **javax.mail and jsoup** (1.3 MB) are only used by notifications, which could move to a plugin. (jsoup was later replaced with a built-in HTML-to-text converter in #8235.)
 - **json-schema-validator** saves only 0.6 MB: Jackson is also needed by npr-api, lib-httpx and groovy-yaml.
 
 Beyond these, each dependency would need to be replaced, which would also shrink the AOT cache.

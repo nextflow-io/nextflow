@@ -39,6 +39,10 @@ class HtmlToTextTest extends Specification {
         '<a b"c>d</a>'                                              | 'd'
         'a<!-- comment -->b<!DOCTYPE html><?xml x?><![CDATA[c]]>d'  | 'abd'
         'a<!-- unterminated'                                        | 'a'
+        'a<!-->b<!--->c<p>d'                                        | 'abc\nd'
+        '<p>a</p><!--[if mso]><table><tr><td>mso</td></tr></table><![endif]--><!--[if !mso]><!--><p>b</p><!--<![endif]-->' | '\na\nb'
+        '<html><head><title>T</title></head><body><p>Hi</p></body></html>' | 'T\nHi'
+        '<iframe>a</iframe><xmp><i>b</i></xmp><noembed>c</noembed><noframes>d</noframes>e' | 'e'
         '<style>p{}</style  ><SCRIPT>1 < 2</SCRIPT>text'            | 'text'
         'a<script>unterminated <b>x</b>'                            | 'a'
         '<script>a</scriptx>b</script>c'                            | 'c'
@@ -59,6 +63,7 @@ class HtmlToTextTest extends Specification {
         '&amp &copy 2020 &notit'                    | '& \u00a9 2020 \u00acit'
         '&unknown; AT&T; &; &#; &#x;'               | '&unknown; AT&T; &; &#; &#x;'
         '&#150; &#x80;'                             | '\u2013 \u20ac'
+        '&#\u0661\u0662\u0663;'                         | '&#\u0661\u0662\u0663;'
         '&#0; &#xD800; &#x110000; &#99999999999;'   | '\ufffd \ufffd \ufffd \ufffd'
         '<a href="?a=1&amp;b=2">x</a>'              | 'x'
     }
