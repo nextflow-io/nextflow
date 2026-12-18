@@ -719,4 +719,28 @@ class WorkflowEntryHandlerTest extends Dsl2Spec {
         file?.delete()
     }
 
+    def 'should auto-run a named workflow emitting a def local variable'() {
+        when:
+        def result = runWorkflow(
+            '''\
+            nextflow.enable.types = true
+
+            workflow HELLO {
+                take:
+                x: Integer
+
+                main:
+                def total: Integer = x + 1
+
+                emit:
+                total
+            }
+            ''',
+            [x: '1']
+        )
+
+        then:
+        result.val == 2
+    }
+
 }
