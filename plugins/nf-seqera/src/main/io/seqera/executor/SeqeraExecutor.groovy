@@ -163,15 +163,38 @@ class SeqeraExecutor extends Executor implements ExtensionPoint {
                 .build()
     }
 
+    /**
+     * Create the run, or join the one given through {@link #RUN_ID_ENV}, then start submitting tasks to it.
+     * A given run carries none of the labels this executor computes, so the run label baseline stays
+     * empty and every task sends its full set.
+     */
     protected void createRun() {
+        this.workflowId = session.workflowMetadata?.platform?.workflowId
         final given = SysEnv.get(RUN_ID_ENV)
-        if( given ) {
-            joinRun(given)
-            return
-        }
+        this.givenRun = given as boolean
+        this.runId = given ?: submitRun()
+        // publish the scheduler run id so the Tower observer can propagate it to Platform
+        session.workflowMetadata?.platform?.setSchedRunId(runId)
+        log.debug "[SEQERA] ${givenRun ? 'Joined' : 'Created'} run id: ${runId}; workflowId: '${workflowId}'"
+        this.runPredictionModel = fetchRunPredictionModel()
+        // abort the session on a fatal submit error
+        this.batchSubmitter = new SeqeraBatchSubmitter(
+            client,
+            runId,
+            seqeraConfig.batchFlushInterval,
+            SeqeraBatchSubmitter.KEEP_ALIVE_INTERVAL,
+            { Throwable t -> session.abort(t) }
+        )
+        this.batchSubmitter.start()
+    }
+
+    /**
+     * Create the run from the executor config.
+     *
+     * @return the id of the created run
+     */
+    protected String submitRun() {
         final towerConfig = session.config.tower as Map ?: Collections.emptyMap()
-        final workflowId = session.workflowMetadata?.platform?.workflowId
-        this.workflowId = workflowId
         final workflowUrl = session.workflowMetadata?.platform?.workflowUrl
         final workspaceId = PlatformHelper.getWorkspaceId(towerConfig, SysEnv.get()) as Long
         final computeEnvId = PlatformHelper.getComputeEnvId(towerConfig, SysEnv.get()) ?: seqeraConfig.backend.computeEnvId
@@ -202,41 +225,7 @@ class SeqeraExecutor extends Executor implements ExtensionPoint {
                 .fusion(new FusionV1b1().mode(fusionMode).snapshot(snapshot))
                 .access(seqeraConfig.access.shell ? new AccessV1b1().shell(true) : null)
         log.debug "[SEQERA] Creating run: ${request}"
-        final response = client.createRun(request)
-        this.runId = response.getId()
-        // publish the scheduler run id so the Tower observer can propagate it to Platform
-        session.workflowMetadata?.platform?.setSchedRunId(runId)
-        log.debug "[SEQERA] Run created id: ${runId}; workflowId: '${workflowId}'; workflowUrl: '${workflowUrl}'"
-        this.runPredictionModel = fetchRunPredictionModel()
-        startBatchSubmitter()
-    }
-
-    /**
-     * Submit the tasks to a run the launcher created. The run carries none of the labels this
-     * executor computes, so the run label baseline stays empty and every task sends its full set.
-     *
-     * @param runId the id of the run to join
-     */
-    protected void joinRun(String runId) {
-        this.workflowId = session.workflowMetadata?.platform?.workflowId
-        this.runId = runId
-        this.givenRun = true
-        session.workflowMetadata?.platform?.setSchedRunId(runId)
-        log.debug "[SEQERA] Joining run id: ${runId}; workflowId: '${workflowId}'"
-        this.runPredictionModel = fetchRunPredictionModel()
-        startBatchSubmitter()
-    }
-
-    private void startBatchSubmitter() {
-        // abort the session on a fatal submit error
-        this.batchSubmitter = new SeqeraBatchSubmitter(
-            client,
-            runId,
-            seqeraConfig.batchFlushInterval,
-            SeqeraBatchSubmitter.KEEP_ALIVE_INTERVAL,
-            { Throwable t -> session.abort(t) }
-        )
-        this.batchSubmitter.start()
+        return client.createRun(request).getId()
     }
 
     /**
