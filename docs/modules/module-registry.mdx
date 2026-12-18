@@ -161,7 +161,7 @@ registry {
 In this example, Nextflow queries `https://registry.myorg.com` first, then `https://registry.nextflow.io`. The public registry is queried only because it is listed explicitly.
 
 :::note
-The `apiKey` authenticates only with the primary (first) registry. The other registries get no key.
+A single `apiKey` authenticates only with the primary (first) registry. To give another registry a key, set `registry.apiKey` as a map of registry host to key. See the [registry config scope][config-registry].
 :::
 
 :::tip
