@@ -145,7 +145,7 @@ class SeqeraTaskHandler extends TaskHandler implements FusionAwareTask {
             .resources(resources)               // cpus, memory, accelerators and limits
             .machine(machine)                   // machine type and disk requirements
             .scheduling(scheduling)             // provisioning, spot attempts and prediction model
-            .fusion(toFusion(snapshotHint, snapshotEnabled))
+            .fusion(toFusion(snapshotEnabled))
             .nextflow(new NextflowV1b1()
                 .taskId(task.id?.intValue())
                 .hash(task.hash?.toString())
@@ -200,17 +200,13 @@ class SeqeraTaskHandler extends TaskHandler implements FusionAwareTask {
     }
 
     /**
-     * The task Fusion settings. A {@code seqera/fusion.snapshot} hint is sent as is, {@code true} or
-     * {@code false}, since a task without the setting inherits the run-level one, which follows
-     * {@code fusion.snapshots}. Without the hint, the setting is sent only when snapshots are enabled.
+     * The task Fusion settings. The snapshot setting is always sent, {@code true} or {@code false}: a task
+     * without it inherits the run's, which follows the compute environment when the launcher created the run.
      *
-     * @param snapshotHint the {@code seqera/fusion.snapshot} hint value, or {@code null} when not set
      * @param snapshotEnabled whether the task runs with Fusion snapshots
      */
-    protected static FusionV1b1 toFusion(Boolean snapshotHint, boolean snapshotEnabled) {
-        if( snapshotHint != null )
-            return new FusionV1b1().snapshot(snapshotHint)
-        return snapshotEnabled ? new FusionV1b1().snapshot(true) : null
+    protected static FusionV1b1 toFusion(boolean snapshotEnabled) {
+        return new FusionV1b1().snapshot(snapshotEnabled)
     }
 
     protected int maxSpotAttempts(SchedulingOpts opts, boolean snapshotEnabled) {
