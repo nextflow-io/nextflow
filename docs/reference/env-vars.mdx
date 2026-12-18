@@ -196,9 +196,21 @@ Nextflow home directory (default: `$HOME/.nextflow`).
 
 <AddedInVersion version="26.10" />
 
-Maximum time to wait for a connection to the Git hosting service API, such as GitHub or GitLab, for a single attempt (default: `60s`). Must be greater than zero.
+Maximum time to wait for a connection to the Git hosting service API, such as GitHub or GitLab, or to an HTTP/FTP server when reading `http://`, `https://` or `ftp://` files, for a single attempt (default: `60s` for the Git hosting service, `30s` for HTTP/FTP files). Must be greater than zero.
 
-Nextflow retries connection attempts that time out, because the request never reached the server. An unreachable host fails after this timeout multiplied by `NXF_RETRY_POLICY_MAX_ATTEMPTS`, about 5 minutes with the default settings. Set a lower value, such as `5s`, to cap the worst case at about 30 seconds. The `NXF_RETRY_POLICY_*` variables configure the retry behavior.
+<ChangedInVersion version="27.04">
+Also applies to HTTP/FTP servers when reading `http://`, `https://` or `ftp://` files.
+</ChangedInVersion>
+
+Nextflow retries connection attempts that time out, because the request never reached the server. For the Git hosting service, an unreachable host fails after this timeout multiplied by `NXF_RETRY_POLICY_MAX_ATTEMPTS`, about 5 minutes with the default settings. Set a lower value, such as `5s`, to cap the worst case at about 30 seconds. The `NXF_RETRY_POLICY_*` variables configure the retry behavior.
+
+##### `NXF_HTTPCLIENT_READ_TIMEOUT`
+
+<AddedInVersion version="27.04" />
+
+Maximum time to wait for data from an HTTP/FTP server when reading `http://`, `https://` or `ftp://` files, such as remote pipeline inputs (default: `90s`). It bounds each read, not the whole download, so large files are not affected. Set to `0s` to wait indefinitely.
+
+When staging a remote input file, Nextflow retries a download that times out.
 
 ##### `NXF_HTTPCLIENT_REQUEST_TIMEOUT`
 
@@ -305,6 +317,12 @@ JSON plugin indexes, such as the [legacy plugin index](https://github.com/nextfl
 <AddedInVersion version="24.04" />
 
 Defines the default behavior of `publishDir.failOnError` setting. See [publishDir][process-publishdir] directive for more information.
+
+##### `NXF_REGISTRY_TOKEN`
+
+<AddedInVersion version="26.04" />
+
+The API key for the primary (first) registry in [`registry.url`][config-registry], and for the [`module publish -registry`][module-publish] target. The other registries get no key. Used when `registry.apiKey` is not set.
 
 ##### `NXF_RETRY_POLICY_DELAY`
 
@@ -539,6 +557,8 @@ Forces the terminal width of ANSI-formatted log output. Overrides automatic term
 [agent-provider]: ../agent#the-api-provider
 [cache-stores]: ../cache-and-resume#cache-stores
 [cli-run-registry]: ./cli/run#registry-pipelines
+[config-registry]: ./config/registry
+[module-publish]: ./cli/module#module-publish
 [process-conda]: ./process/directives/conda
 [process-publishdir]: ./process/directives/publish-dir
 [process-spack]: ./process/directives/spack

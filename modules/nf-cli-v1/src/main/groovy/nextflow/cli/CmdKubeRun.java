@@ -14,25 +14,23 @@
  * limitations under the License.
  */
 
-package nextflow.cli
+package nextflow.cli;
 
-import com.beust.jcommander.Parameters
-import groovy.transform.CompileStatic
+import com.beust.jcommander.Parameters;
 
 /**
- * Stub for the removed `console` command.
+ * Stub for the removed `kuberun` command.
  */
-@CompileStatic
 @Parameters
-class CmdConsole extends CmdRemoved {
+public class CmdKubeRun extends CmdRemoved {
 
-    static final public String NAME = 'console'
-
-    @Override
-    String getName() { NAME }
+    public static final String NAME = "kuberun";
 
     @Override
-    String getMessage() {
-        "The `console` command has been removed"
+    public String getName() { return NAME; }
+
+    @Override
+    public String getMessage() {
+        return "The `kuberun` command has been removed -- use `nextflow plugin nf-kuberun:run` from the nf-kuberun plugin, which uses double-dash options (e.g. `--namespace`, `--volume-mount`), or launch with Fusion instead";
     }
 }
