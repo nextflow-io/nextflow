@@ -267,6 +267,7 @@ class CmdModulePublish extends CmdBase {
                 .checksum(checksum)
                 .description(manifest.description)
                 .websiteUrl(manifest.homePage)
+                .keywords(listOf(manifest.keywords))
                 .license(manifest.license)
                 .authors(people(manifest, Manifest.ContributionType.AUTHOR))
                 .maintainers(people(manifest, Manifest.ContributionType.MAINTAINER))

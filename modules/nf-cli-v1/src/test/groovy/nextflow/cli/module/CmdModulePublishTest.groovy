@@ -328,7 +328,7 @@ class CmdModulePublishTest extends Specification {
         e.message.startsWith('Pipeline `README.md` is missing')
     }
 
-    def 'should send the license, authors and maintainers from the manifest' () {
+    def 'should send the keywords, license, authors and maintainers from the manifest' () {
         given:
         def dir = pipelineDir("""
             name = 'acme/hello'
@@ -336,6 +336,7 @@ class CmdModulePublishTest extends Specification {
             description = 'Hello'
             license = 'MIT'
             homePage = 'https://example.org/hello'
+            keywords = ['rna', 'qc']
             contributors = [
                 [name: 'Ana', github: 'ana', contribution: ['author', 'maintainer']],
                 [name: 'Bo Li', contribution: ['author']],
@@ -352,7 +353,7 @@ class CmdModulePublishTest extends Specification {
         1 * client.publishPipelineRelease('acme/hello', { PublishPipelineReleaseRequest r ->
             r.license == 'MIT' && r.websiteUrl == 'https://example.org/hello'
                 && r.authors == ['@ana', 'Bo Li'] && r.maintainers == ['@ana', '@cy']
-                && !r.keywords
+                && r.keywords == ['rna', 'qc']
         }, _)
     }
 

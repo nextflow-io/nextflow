@@ -50,6 +50,7 @@ class ManifestTest extends Specification {
             name: 'foo',
             organization: 'My Organization',
             icon: 'icon.png',
+            keywords: ['rna', 'qc'],
             diagram: 'docs/images/diagram.svg',
             docsUrl: 'https://docs.io',
             license: 'Apache v2'
@@ -72,6 +73,7 @@ class ManifestTest extends Specification {
         manifest.name == 'foo'
         manifest.organization == 'My Organization'
         manifest.icon == 'icon.png'
+        manifest.keywords == ['rna', 'qc']
         manifest.diagram == 'docs/images/diagram.svg'
         manifest.docsUrl == 'https://docs.io'
         manifest.license == 'Apache v2'
@@ -96,9 +98,18 @@ class ManifestTest extends Specification {
         manifest.docsUrl == null
         manifest.organization == null
         manifest.icon == null
+        manifest.keywords == []
         manifest.diagram == null
         manifest.license == null
 
+    }
+
+    def 'should reject keywords that are not a list' () {
+        when:
+        new Manifest(keywords: 'rna, qc')
+        then:
+        def e = thrown(AbortOperationException)
+        e.message.contains('manifest.keywords')
     }
 
     def 'should convert manifest to map' () {
