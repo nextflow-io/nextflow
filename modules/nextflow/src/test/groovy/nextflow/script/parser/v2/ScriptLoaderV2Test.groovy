@@ -318,6 +318,42 @@ class ScriptLoaderV2Test extends Dsl2Spec {
         noExceptionThrown()
     }
 
+    def 'should evaluate repeatable directives dynamically' () {
+
+        given:
+        def session = new Session()
+        def parser = new ScriptLoaderV2(session)
+
+        def TEXT = """\
+            ${TYPES ? 'nextflow.enable.types = true' : ''}
+
+            process hello {
+                publishDir "results/\${id}"
+                module "tool/\${id}"
+
+                input:
+                ${TYPES ? 'id: String' : 'val id'}
+
+                script:
+                "echo \$id"
+            }
+            """
+
+        when:
+        parser.setModule(true)
+        parser.parse(TEXT)
+        parser.runScript()
+        def process = ScriptMeta.get(parser.getScript()).getProcess('hello')
+        def config = process.getProcessConfig().createTaskConfig().setContext(id: 'a')
+
+        then:
+        config.getPublishDir()*.path*.endsWith('results/a') == [ true ]
+        config.getModule() == [ 'tool/a' ]
+
+        where:
+        TYPES << [false, true]
+    }
+
     def 'should register outputs and topic emissions' () {
 
         given:
