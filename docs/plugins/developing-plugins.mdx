@@ -188,6 +188,25 @@ The command can be run using the `nextflow plugin` command:
 nextflow plugin my-plugin:hello --alpha --beta
 ```
 
+<AddedInVersion version="27.04" />
+
+A plugin can also define a default command, which runs when the plugin is invoked without a command. Override the `getDefaultCommand()` method to return the command name. For example:
+
+```groovy
+    @Override
+    String getDefaultCommand() {
+        'hello'
+    }
+```
+
+The default command can then be run without the command name:
+
+```bash
+nextflow plugin my-plugin --alpha --beta
+```
+
+Older versions of Nextflow do not call `getDefaultCommand()`. To support them, omit the `@Override` annotation so that the plugin also compiles against versions without this method.
+
 See the [plugin][cli-plugin] for usage information.
 
 ### Configuration
