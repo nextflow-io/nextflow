@@ -1,5 +1,5 @@
 /*
- * Copyright 2013-2024, Seqera Labs
+ * Copyright 2013-2026, Seqera Labs
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,6 +17,8 @@
 package nextflow.scm
 
 import static nextflow.Const.*
+import static GitReferenceHelper.*
+import static nextflow.util.StringUtils.redactUrlPassword
 
 import java.nio.file.Path
 
@@ -27,36 +29,31 @@ import groovy.transform.PackageScope
 import groovy.transform.ToString
 import groovy.transform.TupleConstructor
 import groovy.util.logging.Slf4j
-import nextflow.cli.HubOptions
-import nextflow.config.Manifest
 import nextflow.config.ConfigParserFactory
+import nextflow.config.Manifest
 import nextflow.exception.AbortOperationException
 import nextflow.exception.AmbiguousPipelineNameException
+import nextflow.scm.HubOptions
 import nextflow.script.ScriptFile
+import nextflow.util.HttpClientOpts
 import nextflow.util.IniFile
-import org.eclipse.jgit.api.CreateBranchCommand
 import org.eclipse.jgit.api.Git
-import org.eclipse.jgit.api.ListBranchCommand
-import org.eclipse.jgit.api.MergeResult
 import org.eclipse.jgit.api.errors.RefNotFoundException
-import org.eclipse.jgit.errors.RepositoryNotFoundException
-import org.eclipse.jgit.lib.Constants
-import org.eclipse.jgit.lib.ObjectId
 import org.eclipse.jgit.lib.Ref
 import org.eclipse.jgit.lib.Repository
-import org.eclipse.jgit.lib.SubmoduleConfig.FetchRecurseSubmodulesMode
 import org.eclipse.jgit.merge.MergeStrategy
 /**
- * Handles operation on remote and local installed pipelines
+ * Handles operation on remote and local installed pipelines.
+ * Local installations are managed by {@link MultiRevisionRepository}, which allows multiple
+ * revisions to coexist efficiently by sharing objects through a bare repository and creating
+ * lightweight clones for each commit.
  *
  * @author Paolo Di Tommaso <paolo.ditommaso@gmail.com>
  */
 
 @Slf4j
 @CompileStatic
-class AssetManager {
-    private static final String REMOTE_REFS_ROOT = "refs/remotes/origin/"
-    private static final String REMOTE_DEFAULT_HEAD = REMOTE_REFS_ROOT + "HEAD"
+class AssetManager implements Closeable {
 
     /**
      * The folder all pipelines scripts are installed
@@ -72,11 +69,10 @@ class AssetManager {
     private String project
 
     /**
-     * Directory where the pipeline is cloned (i.e. downloaded)
+     * The project on the Git host. It differs from {@link #project} when the local
+     * name is not the Git one, e.g. a registry pipeline cached under its registry name
      */
-    private File localPath
-
-    private Git _git
+    private String remoteProject
 
     private String mainScript
 
@@ -85,6 +81,16 @@ class AssetManager {
     private String hub
 
     private List<ProviderConfig> providerConfigs
+
+    /**
+     * The local pipeline repository
+     */
+    private MultiRevisionRepository repository
+
+    /**
+     * The http client settings declared in the SCM config file
+     */
+    private HttpClientOpts httpClientOpts
 
     /**
      * Create a new asset manager object with default parameters
@@ -98,12 +104,12 @@ class AssetManager {
      *
      * @param pipeline The pipeline to be managed by this manager e.g. {@code nextflow-io/hello}
      */
-    AssetManager( String pipelineName, HubOptions cliOpts = null) {
+    AssetManager( String pipelineName, HubOptions hubOpts = null) {
         assert pipelineName
         // read the default config file (if available)
         def config = ProviderConfig.getDefault()
         // build the object
-        build(pipelineName, config, cliOpts)
+        build(pipelineName, config, hubOpts)
     }
 
     AssetManager( String pipelineName, Map config ) {
@@ -112,36 +118,125 @@ class AssetManager {
         build(pipelineName, config)
     }
 
+    AssetManager( String pipelineName, String revision, String mainScript = null, HubOptions hubOpts = null, String localName = null ) {
+        assert pipelineName
+        // read the default config file (if available)
+        def config = ProviderConfig.getDefault()
+        // build the object
+        build(pipelineName, config, hubOpts, revision, mainScript, localName)
+    }
+
     /**
      * Build the asset manager internal data structure
      *
      * @param pipelineName A project name or a project repository Git URL
      * @param config A {@link Map} holding the configuration properties defined in the {@link ProviderConfig#DEFAULT_SCM_FILE} file
-     * @param cliOpts User credentials provided on the command line. See {@link HubOptions} trait
+     * @param hubOpts The git provider credentials. See {@link HubOptions}
      * @return The {@link AssetManager} object itself
      */
     @PackageScope
-    AssetManager build( String pipelineName, Map config = null, HubOptions cliOpts = null ) {
+    AssetManager build( String pipelineName, Map config = null, HubOptions hubOpts = null, String revision = null, String mainScript = null, String localName = null ) {
 
         this.providerConfigs = ProviderConfig.createFromMap(config)
+        this.httpClientOpts = RepositoryProvider.httpClientOpts(config)
 
         this.project = resolveName(pipelineName)
-        this.localPath = checkProjectDir(project)
-        this.hub = checkHubProvider(cliOpts)
+        this.remoteProject = project
+        if( localName )
+            this.project = localName
+        if( mainScript )
+            this.mainScript = mainScript
+
+        if( !isValidProjectName(project) )
+            throw new IllegalArgumentException("Not a valid project name: ${project}")
+
+        initRepository(revision)
+        checkLegacyClone()
+        if( localName ) {
+            // without a URL nor a clone, the Git host is unknown
+            if( !hub && isNotInitialized() )
+                throw new AbortOperationException("Pipeline `$localName` is not downloaded -- use `nextflow pull` to download it")
+            checkRemoteProject(isUrl(pipelineName))
+        }
+        this.hub = checkHubProvider(hubOpts)
         this.provider = createHubProvider(hub)
-        setupCredentials(cliOpts)
+
+        if( revision )
+            setRevision(revision)
+
+        repository.setProvider(this.provider)
+
+        setupCredentials(hubOpts)
+
         validateProjectDir()
 
         return this
     }
 
-    @PackageScope
-    File getLocalGitConfig() {
-        localPath ? new File(localPath,'.git/config') : null
+    private void initRepository(String revision = null) {
+        repository = new MultiRevisionRepository(project, revision)
+        if( revision )
+            setRevision(revision)
+        repository.setProvider(provider)
     }
 
-    @PackageScope AssetManager setProject(String name) {
+    /**
+     * Warn about a leftover clone created by the legacy asset layout, which is no longer used
+     */
+    private void checkLegacyClone() {
+        final legacyPath = new File(root, project)
+        if( new File(legacyPath, '.git').exists() )
+            log.warn1 "The legacy pipeline cache at ${legacyPath} is no longer used and can be deleted (or migrated beforehand with `nextflow pull -migrate` using Nextflow 26.04 or 26.10)"
+    }
+
+    /**
+     * Check if the local repository exists.
+     * @return 'true' if it doesn't exist, otherwise 'false'.
+     */
+    boolean isNotInitialized() {
+        return !MultiRevisionRepository.checkProject(root, project)
+    }
+
+    /**
+     * Set the revision to work with
+     */
+    AssetManager setRevision(String revision) {
+        if( provider )
+            provider.setRevision(revision)
+        if( revision && repository )
+            repository.setRevision(revision)
+        return this
+    }
+
+    /**
+     * Get the current revision
+     */
+    private String getRevision() {
+        if( provider )
+            return provider.getRevision()
+        return repository?.getRevision()
+    }
+
+    /**
+     * Get the project name with revision appended
+     */
+    String getProjectWithRevision() {
+        def rev = getRevision()
+        return project + (rev ? ':' + rev : '')
+    }
+
+    @PackageScope
+    File getLocalGitConfig() {
+        return repository?.getLocalGitConfig()
+    }
+
+    @PackageScope
+    AssetManager setProject(String name) {
         this.project = name
+        this.remoteProject = name
+        if( !repository )
+            initRepository(getRevision())
+        repository.setProject(name)
         return this
     }
 
@@ -152,14 +247,15 @@ class AssetManager {
     /**
      * Sets the user credentials on the {@link RepositoryProvider} object
      *
-     * @param cliOpts The user credentials specified on the program command line. See {@code HubOptions}
+     * @param hubOpts The git provider credentials. See {@link HubOptions}
      */
     @PackageScope
-    void setupCredentials( HubOptions cliOpts ) {
-        if( cliOpts?.hubUser ) {
-            cliOpts.hubProvider = hub
-            final user = cliOpts.getHubUser()
-            final pwd = cliOpts.getHubPassword()
+    void setupCredentials( HubOptions hubOpts ) {
+        if( hubOpts?.getUser() ) {
+            // rebind to the resolved hub provider so the password prompt names it correctly
+            hubOpts = hubOpts.withProvider(hub)
+            final user = hubOpts.getUser()
+            final pwd = hubOpts.getPassword()
             provider.setCredentials(user, pwd)
         }
     }
@@ -171,30 +267,13 @@ class AssetManager {
     }
 
     /**
-     * Verify the project name matcher the expected pattern.
-     * and return the directory where the project is stored locally
-     *
-     * @param projectName A project name matching the pattern {@code owner/project}
-     * @return The project dir {@link File}
-     */
-    @PackageScope
-    File checkProjectDir(String projectName) {
-
-        if( !isValidProjectName(projectName)) {
-            throw new IllegalArgumentException("Not a valid project name: $projectName")
-        }
-
-        new File(root, project)
-    }
-
-    /**
      * Verifies that the project hub provider eventually specified by the user using the {@code -hub} command
      * line option or implicitly by entering a repository URL, matches with clone URL of a project already cloned (downloaded).
      */
     @PackageScope
     void validateProjectDir() {
 
-        if( !localPath.exists() ) {
+        if( !localPath?.exists() ) {
             return
         }
 
@@ -211,18 +290,74 @@ class AssetManager {
     }
 
     /**
+     * Reconcile the Git project of a project cached under a local name (i.e. a registry
+     * pipeline) with the one of its local clone. Given as a URL, a clone of a different
+     * repository is an error. Given as a plain name (offline), the clone decides, including
+     * the Git provider, since the default hub ({@code NXF_HUB}) may be a registry.
+     *
+     * Plain Git runs are not checked: some providers (e.g. Bitbucket Server) use a
+     * different path in the clone URL than in the project URL.
+     *
+     * @param fromUrl Whether the Git project was given as a URL
+     */
+    private void checkRemoteProject(boolean fromUrl) {
+        final url = getClonedUrl()
+        if( !url )
+            return
+        final ProviderConfig config
+        try {
+            config = RepositoryFactory.getProviderConfig(providerConfigs, url)
+        }
+        catch( Exception e ) {
+            log.debug "Cannot find the Git provider of the local clone -- cause: ${e.message}"
+            return
+        }
+        if( !providerConfigs.contains(config) )
+            providerConfigs.add(config)
+        if( !hub )
+            this.hub = config.name
+        final cloned = config.resolveProjectName(url.path.stripStart('/'))
+        // Git hosts match names ignoring the case, and the clone URL uses the host's spelling
+        if( !cloned || cloned.equalsIgnoreCase(remoteProject) )
+            return
+        if( fromUrl )
+            throw new AbortOperationException("A project with name: `$project` has already been downloaded from a different repository: `$cloned` -- use `nextflow drop $project` to remove it")
+        log.info "Using `$project` cached from `$cloned`"
+        this.remoteProject = cloned
+    }
+
+    /** The `origin` remote URL of the local clone, or {@code null} */
+    private GitUrl getClonedUrl() {
+        final str = getOriginUrl()
+        if( !str )
+            return null
+        try {
+            final url = new GitUrl(str)
+            return url.protocol == 'file' ? null : url
+        }
+        catch( Exception e ) {
+            log.debug "Cannot parse Git remote URL: ${redactUrlPassword(str)} -- cause: ${e.message}"
+            return null
+        }
+    }
+
+    private static boolean isUrl(String name) {
+        return name.startsWith('http://') || name.startsWith('https://') || name.startsWith('file:/')
+    }
+
+    /**
      * Find out the "hub provider" (i.e. the platform on which the remote repository is stored
      * for example: github, bitbucket, etc) and verifies that it is a known provider.
      *
-     * @param cliOpts The user hub info provider as command line options. See {@link HubOptions}
+     * @param hubOpts The git provider credentials. See {@link HubOptions}
      * @return The name of hub name e.g. {@code github}, {@code bitbucket}, etc.
      */
     @PackageScope
-    String checkHubProvider( HubOptions cliOpts ) {
+    String checkHubProvider( HubOptions hubOpts ) {
 
         def result = hub
         if( !result )
-            result = cliOpts?.getHubProvider()
+            result = hubOpts?.getProvider()
         if( !result )
             result = guessHubProviderFromGitConfig()
         if( !result )
@@ -263,9 +398,12 @@ class AssetManager {
 
         def parts = name.split('/') as List<String>
         def last = parts[-1]
-        if( last.endsWith('.nf') || last.endsWith('.nxf') ) {
+        if( last.endsWith('.nf') ) {
             if( parts.size()==1 )
                 throw new AbortOperationException("Not a valid project name: $name")
+
+            if( mainScript )
+                throw new AbortOperationException("Not a valid project name: $name -- Project name must be a directory when main script is provided")
 
             if( parts.size()==2 ) {
                 mainScript = last
@@ -307,9 +445,11 @@ class AssetManager {
     @PackageScope
     String resolveNameFromGitUrl( String repository ) {
 
-        final isUrl = repository.startsWith('http://') || repository.startsWith('https://') || repository.startsWith('file:/')
-        if( !isUrl )
+        if( !isUrl(repository) )
             return null
+
+        if( repository.endsWith('.nf') )
+            throw new AbortOperationException("Repository URL must not end with a script file extension (.nf) -- use `-main-script` to specify the relative script path")
 
         try {
             def url = new GitUrl(repository)
@@ -357,11 +497,15 @@ class AssetManager {
         if( !config )
             throw new AbortOperationException("Unknown repository configuration provider: $providerName")
 
-        return RepositoryFactory.newRepositoryProvider(config, project)
+        return RepositoryFactory
+            .newRepositoryProvider(config, remoteProject)
+            .setHttpClientOpts(httpClientOpts ?: RepositoryProvider.httpClientOpts())
     }
 
     AssetManager setLocalPath(File path) {
-        this.localPath = path
+        if( !repository )
+            initRepository(getRevision())
+        repository.setLocalPath(path)
         return this
     }
 
@@ -375,17 +519,17 @@ class AssetManager {
         return this
     }
 
-    @Memoized
     String getGitRepositoryUrl() {
-
-        if( localPath.exists() ) {
-            return localPath.toURI().toString()
-        }
-
-        provider.getCloneUrl()
+        return provider.getCloneUrl()
     }
 
-    File getLocalPath() { localPath }
+    File getLocalPath() {
+        return repository?.getLocalPath()
+    }
+
+    File getProjectPath() {
+        return repository?.getProjectPath()
+    }
 
     ScriptFile getScriptFile(String scriptName=null) {
 
@@ -399,14 +543,14 @@ class AssetManager {
     }
 
     File getMainScriptFile(String scriptName=null) {
-        if( !localPath.exists() ) {
-            throw new AbortOperationException("Unknown project folder: $localPath")
+        if( !localPath?.exists() ) {
+            throw new AbortOperationException("Unknown project folder: ${localPath ?: project}")
         }
 
         def mainScript = scriptName ?: getMainScriptName()
         def result = new File(localPath, mainScript)
         if( !result.exists() )
-            throw new AbortOperationException("Missing project main script: $result")
+            throw new AbortOperationException("Missing project main script: ${result.canonicalPath}")
 
         return result
     }
@@ -424,16 +568,7 @@ class AssetManager {
     }
 
     String getDefaultBranch() {
-        // if specified in manifest, that takes priority
-        // otherwise look for a symbolic ref (refs/remotes/origin/HEAD)
-        return getManifest().getDefaultBranch()
-                ?: getRemoteBranch()
-                ?: DEFAULT_BRANCH
-    }
-
-    protected String getRemoteBranch() {
-        Ref remoteHead = git.getRepository().findRef(REMOTE_DEFAULT_HEAD)
-        return remoteHead?.getTarget()?.getName()?.substring(REMOTE_REFS_ROOT.length())
+        return repository ? repository.getDefaultBranch() : DEFAULT_BRANCH
     }
 
     @Memoized
@@ -441,11 +576,12 @@ class AssetManager {
         getManifest0()
     }
 
+
     protected Manifest getManifest0() {
         String text = null
         ConfigObject result = null
         try {
-            text = localPath.exists() ? new File(localPath, MANIFEST_FILE_NAME).text : provider.readText(MANIFEST_FILE_NAME)
+            text = localPath?.exists() ? new File(localPath, MANIFEST_FILE_NAME).text : provider.readText(MANIFEST_FILE_NAME)
         }
         catch( FileNotFoundException e ) {
             log.debug "Project manifest does not exist: ${e.message}"
@@ -470,7 +606,7 @@ class AssetManager {
     }
 
     Path getConfigFile() {
-        if( localPath.exists() ) {
+        if( localPath?.exists() ) {
             return new File(localPath, MANIFEST_FILE_NAME).toPath()
         }
         else {
@@ -496,7 +632,14 @@ class AssetManager {
     }
 
     boolean isLocal() {
-        localPath.exists()
+        return localPath && localPath.exists()
+    }
+
+    /**
+     * @return {@code true} when the SCM source points to a local file-system repository.
+     */
+    boolean isLocalScmSource() {
+        return provider instanceof LocalRepositoryProvider
     }
 
     /**
@@ -504,7 +647,7 @@ class AssetManager {
      *      file (i.e. main.nf) or the nextflow manifest file (i.e. nextflow.config)
      */
     boolean isRunnable() {
-        localPath.exists() && ( new File(localPath,DEFAULT_MAIN_FILE_NAME).exists() || new File(localPath,MANIFEST_FILE_NAME).exists() )
+        isLocal() && ( new File(localPath,DEFAULT_MAIN_FILE_NAME).exists() || new File(localPath,MANIFEST_FILE_NAME).exists() )
     }
 
     /**
@@ -512,22 +655,14 @@ class AssetManager {
      *         and the current HEAD, false if differences do exist
      */
     boolean isClean() {
-        try {
-            git.status().call().isClean()
-        }
-        catch( RepositoryNotFoundException e ) {
-            return true
-        }
+        return repository ? repository.isClean() : true
     }
 
     /**
      * Close the underlying Git repository
      */
     void close() {
-        if( _git ) {
-            _git.close()
-            _git = null
-        }
+        repository?.close()
     }
 
     /**
@@ -536,17 +671,29 @@ class AssetManager {
     static List<String> list() {
         log.debug "Listing projects in folder: $root"
 
-        def result = new LinkedList()
         if( !root.exists() )
-            return result
+            return []
 
-        root.eachDir { File org ->
+        def result = new HashSet<String>()
+        appendProjectsFromDir(root, result)
+        return result.toList().sort()
+    }
+
+    /**
+     * Append the projects found in the '.repos' subdirectory
+     * @param dir
+     * @param result
+     */
+    private static void appendProjectsFromDir(File dir, HashSet result) {
+        final reposDir = new File(dir, MultiRevisionRepository.REPOS_SUBDIR)
+        if( !reposDir.isDirectory() )
+            return
+        reposDir.eachDir { File org ->
             org.eachDir { File it ->
+                log.debug("Adding ${org.getName()}/${it.getName()}")
                 result << "${org.getName()}/${it.getName()}".toString()
             }
         }
-
-        return result
     }
 
     static protected def find( String name ) {
@@ -567,122 +714,40 @@ class AssetManager {
 
 
     protected Git getGit() {
-        if( !_git ) {
-            _git = Git.open(localPath)
-        }
-        return _git
+        return repository?.getGit()
     }
 
     /**
      * Download a pipeline from a remote Github repository
      *
      * @param revision The revision to download
-     * @result A message representing the operation result
+     * @return A message representing the operation result
      */
-    String download(String revision=null, Integer deep=null) {
+    String download(String revision = null) {
         assert project
-
-        /*
-         * if the pipeline already exists locally pull it from the remote repo
-         */
-        if( !localPath.exists() ) {
-            localPath.parentFile.mkdirs()
-            // make sure it contains a valid repository
+        if( !repository ) {
+            throw new IllegalStateException("Repository not initialized")
+        }
+        // If it is a new download check is a valid repository
+        if( !localPath?.exists() ) {
             checkValidRemoteRepo(revision)
-
-            final cloneURL = getGitRepositoryUrl()
-            log.debug "Pulling $project -- Using remote clone url: ${cloneURL}"
-
-            // clone it, but don't specify a revision - jgit will checkout the default branch
-            def clone = Git.cloneRepository()
-            if( provider.hasCredentials() )
-                clone.setCredentialsProvider( provider.getGitCredentials() )
-
-            clone
-                .setURI(cloneURL)
-                .setDirectory(localPath)
-                .setCloneSubmodules(manifest.recurseSubmodules)
-            if( deep )
-                clone.setDepth(deep)
-            clone.call()
-
-            // git cli would automatically create a 'refs/remotes/origin/HEAD' symbolic ref pointing at the remote's
-            // default branch. jgit doesn't do this, but since it automatically checked out the default branch on clone
-            // we can create the symbolic ref ourselves using the current head
-            def head = git.getRepository().findRef(Constants.HEAD)
-            if( head ) {
-                def headName = head.isSymbolic()
-                    ? Repository.shortenRefName(head.getTarget().getName())
-                    : head.getName()
-
-                git.repository.getRefDatabase()
-                    .newUpdate(REMOTE_DEFAULT_HEAD, true)
-                    .link(REMOTE_REFS_ROOT + headName)
-            } else {
-                log.debug "Unable to determine default branch of repo ${cloneURL}, symbolic ref not created"
-            }
-
-            // now the default branch is recorded in the repo, explicitly checkout the revision (if specified).
-            // this also allows 'revision' to be a SHA commit id, which isn't supported by the clone command
-            if( revision ) {
-                try { git.checkout() .setName(revision) .call() }
-                catch ( RefNotFoundException e ) { checkoutRemoteBranch(revision) }
-            }
-
-            // return status message
-            return "downloaded from ${cloneURL}"
         }
+        final result = repository.download(revision, manifest)
+        checkManifestDefaultBranch(revision)
+        return result
+    }
 
-        log.debug "Pull pipeline $project  -- Using local path: $localPath"
-
-        // verify that is clean
-        if( !isClean() )
-            throw new AbortOperationException("$project contains uncommitted changes -- cannot pull from repository")
-
-        if( revision && revision != getCurrentRevision() ) {
-            /*
-             * check out a revision before the pull operation
-             */
-            try {
-                git.checkout() .setName(revision) .call()
-            }
-            /*
-             * If the specified revision does not exist
-             * Try to checkout it from a remote branch and return
-             */
-            catch ( RefNotFoundException e ) {
-                final ref = checkoutRemoteBranch(revision)
-                final commitId = ref?.getObjectId()
-                return commitId
-                    ? "checked out at ${commitId.name()}"
-                    : "checked out revision ${revision}"
-            }
-        }
-
-        def pull = git.pull()
-        def revInfo = getCurrentRevisionAndName()
-
-        if ( revInfo.type == RevisionInfo.Type.COMMIT ) {
-            log.debug("Repo appears to be checked out to a commit hash, but not a TAG, so we will assume the repo is already up to date and NOT pull it!")
-            return MergeResult.MergeStatus.ALREADY_UP_TO_DATE.toString()
-        }
-
-        if ( revInfo.type == RevisionInfo.Type.TAG ) {
-            pull.setRemoteBranchName( "refs/tags/" + revInfo.name )
-        }
-
-        if( provider.hasCredentials() )
-            pull.setCredentialsProvider( provider.getGitCredentials() )
-
-        if( manifest.recurseSubmodules ) {
-            pull.setRecurseSubmodules(FetchRecurseSubmodulesMode.YES)
-        }
-        def result = pull.call()
-        if(!result.isSuccessful())
-            throw new AbortOperationException("Cannot pull project `$project` -- ${result.toString()}")
-
-        return result?.mergeResult?.mergeStatus?.toString()
-
+    /**
+     * Warn when the deprecated `manifest.defaultBranch` setting differs from the
+     * remote default branch, which is used instead when no revision is specified
+     */
+    private void checkManifestDefaultBranch(String revision) {
+        final branch = manifest.getDefaultBranch()
+        if( revision || !branch )
+            return
+        final actual = getDefaultBranch()
+        if( branch != actual )
+            log.warn1 "The `manifest.defaultBranch` setting is ignored -- running the default branch of the remote repository (`${actual}`). Use `-r ${branch}` to run the `${branch}` branch"
     }
 
     /**
@@ -695,7 +760,7 @@ class AssetManager {
 
         def clone = Git.cloneRepository()
         def uri = getGitRepositoryUrl()
-        log.debug "Clone project `$project` -- Using remote URI: ${uri} into: $directory"
+        log.debug "Clone project `$project` -- Using remote URI: ${redactUrlPassword(uri)} into: $directory"
 
         if( !uri )
             throw new AbortOperationException("Cannot find the specified project: $project")
@@ -711,53 +776,24 @@ class AssetManager {
             clone.setBranch(revision)
         if( deep )
             clone.setDepth(deep)
-        clone.call()
+        clone.call().close()
     }
 
     /**
      * @return The symbolic name of the current revision i.e. the current checked out branch or tag
      */
     String getCurrentRevision() {
-        Ref head = git.getRepository().findRef(Constants.HEAD);
-        if( !head )
-            return '(unknown)'
-
-        if( head.isSymbolic() )
-            return Repository.shortenRefName(head.getTarget().getName())
-
-        if( !head.getObjectId() )
-            return '(unknown)'
-
-        // try to resolve the the current object id to a tag name
-        Map<ObjectId, String> names = git.nameRev().addPrefix( "refs/tags/" ).add(head.objectId).call()
-        names.get( head.objectId ) ?: head.objectId.name()
+        if( !repository ) {
+            throw new IllegalStateException("Repository not initialized")
+        }
+        return repository.getCurrentRevision()
     }
 
     RevisionInfo getCurrentRevisionAndName() {
-        Ref head = git.getRepository().findRef(Constants.HEAD);
-        if( !head )
-            return null
-
-        if( head.isSymbolic() ) {
-            return new RevisionInfo(head.objectId.name(), Repository.shortenRefName(head.getTarget().getName()), RevisionInfo.Type.BRANCH)
+        if( !repository ) {
+            throw new IllegalStateException("Repository not initialized")
         }
-
-        if( !head.getObjectId() )
-            return null
-
-        // try to resolve the the current object id to a tag name
-        Map<ObjectId, String> allNames = git.nameRev().addPrefix( "refs/tags/" ).add(head.objectId).call()
-        def name = allNames.get( head.objectId )
-        if( name ) {
-            return new RevisionInfo(head.objectId.name(), name, RevisionInfo.Type.TAG)
-        }
-        else {
-            return new RevisionInfo(head.objectId.name(), null, RevisionInfo.Type.COMMIT)
-        }
-    }
-
-    static boolean isRemoteBranch(Ref ref) {
-        return ref.name.startsWith(REMOTE_REFS_ROOT) && ref.name != REMOTE_DEFAULT_HEAD
+        return repository.getCurrentRevisionAndName()
     }
 
     /**
@@ -776,17 +812,17 @@ class AssetManager {
     @Deprecated
     List<String> getRevisions(int level) {
 
-        def current = getCurrentRevision()
+        def pulled = repository.listDownloadedCommits()
         def master = getDefaultBranch()
 
         List<String> branches = getBranchList()
             .findAll { it.name.startsWith('refs/heads/') || isRemoteBranch(it) }
             .unique { shortenRefName(it.name) }
-            .collect { Ref it -> refToString(it,current,master,false,level) }
+            .collect { Ref it -> refToString(it, pulled, master, false, level) }
 
         List<String> tags = getTagList()
                 .findAll  { it.name.startsWith('refs/tags/') }
-                .collect { refToString(it,current,master,true,level) }
+                .collect { refToString(repository.peel(it) , pulled, master, true, level) }
 
         def result = new ArrayList<String>(branches.size() + tags.size())
         result.addAll(branches)
@@ -807,68 +843,60 @@ class AssetManager {
 
     Map getBranchesAndTags(boolean checkForUpdates) {
         final result = [:]
-        final current = getCurrentRevision()
+        final currentCommits = repository.listDownloadedCommits()
         final master = getDefaultBranch()
 
         final branches = []
         final tags = []
-
-        Map<String, Ref> remote = checkForUpdates ? git.lsRemote().callAsMap() : null
+        final pulled = new LinkedList<Map>()
+        log.debug("Current commits : $currentCommits")
+        Map<String, Ref> remote = checkForUpdates ? repository.lsRemote(false) : null
         getBranchList()
-                .findAll { it.name.startsWith('refs/heads/') || isRemoteBranch(it) }
-                .unique { shortenRefName(it.name) }
-                .each { Ref it -> branches << refToMap(it,remote)  }
+            .findAll { it.name.startsWith('refs/heads/') || isRemoteBranch(it) }
+            .unique { shortenRefName(it.name) }
+            .each {
+                final map = refToMap(it, remote)
+                if( isRefInCommits(it, currentCommits) )
+                    pulled << map
+                branches << map
+            }
 
-        remote = checkForUpdates ? git.lsRemote().setTags(true).callAsMap() : null
+        remote = checkForUpdates ? repository.lsRemote(true) : null
         getTagList()
-                .findAll  { it.name.startsWith('refs/tags/') }
-                .each { Ref it -> tags << refToMap(it,remote) }
+            .findAll { it.name.startsWith('refs/tags/') }
+            .each {
+                Ref ref = repository.peel(it)
+                final map = refToMap(ref, remote)
+                if( isRefInCommits(ref, currentCommits) )
+                    pulled << map
+                tags << map
+            }
 
-        result.current = current    // current branch name
+        result.pulled = pulled.collect { it.name }  // current pulled revisions
         result.master = master      // master branch name
         result.branches = branches  // collection of branches
         result.tags = tags          // collect of tags
         return result
     }
 
-    protected Map refToMap(Ref ref, Map<String,Ref> remote) {
-        final entry = new HashMap(2)
-        final peel = git.getRepository().getRefDatabase().peel(ref)
-        final objId = peel.getPeeledObjectId() ?: peel.getObjectId()
-        // the branch or tag name
-        entry.name = shortenRefName(ref.name)
-        // the local commit it
-        entry.commitId = objId.name()
-        // the remote commit Id for this branch or tag
-        if( remote && hasRemoteChange(ref,remote) ) {
-            entry.latestId = remote.get(ref.name).objectId.name()
-        }
-        return entry
-    }
-
     @Memoized
     protected List<Ref> getBranchList() {
-        git.branchList().setListMode(ListBranchCommand.ListMode.ALL) .call()
+        return repository?.getBranchList() ?: []
     }
 
     @Memoized
     protected List<Ref> getTagList() {
-        git.tagList().call()
+        return repository?.getTagList() ?: []
     }
 
-    protected formatObjectId(ObjectId obj, boolean human) {
-        return human ? obj.name.substring(0,10) : obj.name
-    }
-
-    protected String refToString(Ref ref, String current, String master, boolean tag, int level ) {
+    protected String refToString(Ref ref, List<String> downloaded, String master, boolean tag, int level ) {
 
         def result = new StringBuilder()
         def name = shortenRefName(ref.name)
-        result << (name == current ? '*' : ' ')
+        result << ( isRefInCommits(ref, downloaded) ? '>' : ' ')
 
         if( level ) {
-            def peel = git.getRepository().getRefDatabase().peel(ref)
-            def obj = peel.getPeeledObjectId() ?: peel.getObjectId()
+            def obj = ref.getPeeledObjectId() ?: ref.getObjectId()
             result << ' '
             result << formatObjectId(obj, level == 1)
         }
@@ -883,41 +911,17 @@ class AssetManager {
         return result.toString()
     }
 
-    private String shortenRefName( String name ) {
-        if( name.startsWith('refs/remotes/origin/') )
-            return name.replace('refs/remotes/origin/', '')
-
-        return Repository.shortenRefName(name)
-    }
-
-    protected String formatUpdate(Ref remoteRef, int level) {
-
-        def result = new StringBuilder()
-        result << '  '
-        result << formatObjectId(remoteRef.objectId, level<2)
-        result << ' '
-        result << shortenRefName(remoteRef.name)
-
-        return result.toString()
-    }
-
-    protected hasRemoteChange(Ref ref, Map<String,Ref> remote) {
-        if( !remote.containsKey(ref.name) )
-            return false
-        ref.objectId.name != remote[ref.name].objectId.name
-    }
-
     @Deprecated
     List<String> getUpdates(int level) {
 
-        def remote = git.lsRemote().callAsMap()
+        def remote = repository.lsRemote(false)
         List<String> branches = getBranchList()
                 .findAll { it.name.startsWith('refs/heads/') || isRemoteBranch(it) }
                 .unique { shortenRefName(it.name) }
                 .findAll { Ref ref -> hasRemoteChange(ref,remote) }
                 .collect { Ref ref -> formatUpdate(remote.get(ref.name),level) }
 
-        remote = git.lsRemote().setTags(true).callAsMap()
+        remote = repository.lsRemote(true)
         List<String> tags = getTagList()
                 .findAll  { it.name.startsWith('refs/tags/') }
                 .findAll { Ref ref -> hasRemoteChange(ref,remote) }
@@ -930,29 +934,12 @@ class AssetManager {
     }
 
     /**
-     * Checkout a specific revision
+     * Checkout a specific revision, and fetch remote if not locally available.
      * @param revision The revision to be checked out
      */
-    void checkout( String revision = null ) {
-        assert localPath
-
-        def current = getCurrentRevision()
-        if( current != defaultBranch ) {
-            if( !revision ) {
-                throw new AbortOperationException("Project `$project` is currently stuck on revision: $current -- you need to explicitly specify a revision with the option `-r` in order to use it")
-            }
-        }
-        if( !revision || revision == current ) {
-            // nothing to do
-            return
-        }
-
-        // verify that is clean
-        if( !isClean() )
-            throw new AbortOperationException("Project `$project` contains uncommitted changes -- Cannot switch to revision: $revision")
-
+    void checkout(String revision = null) {
         try {
-            git.checkout().setName(revision) .call()
+            tryCheckout(revision)
         }
         catch( RefNotFoundException e ) {
             checkoutRemoteBranch(revision)
@@ -960,35 +947,26 @@ class AssetManager {
 
     }
 
-
-    protected Ref checkoutRemoteBranch( String revision ) {
-
-        try {
-            def fetch = git.fetch()
-            if(provider.hasCredentials()) {
-                fetch.setCredentialsProvider( provider.getGitCredentials() )
-            }
-            if( manifest.recurseSubmodules ) {
-                fetch.setRecurseSubmodules(FetchRecurseSubmodulesMode.YES)
-            }
-            fetch.call()
-
-            try {
-                return git.checkout()
-                        .setCreateBranch(true)
-                        .setName(revision)
-                        .setUpstreamMode(CreateBranchCommand.SetupUpstreamMode.TRACK)
-                        .setStartPoint("origin/" + revision)
-                        .call()
-            }
-            catch (RefNotFoundException e) {
-                return git.checkout() .setName(revision) .call()
-            }
+    /**
+     * Checkout a specific revision returns exception if revision is not found locally
+     * @param revision The revision to be checked out
+     */
+    void tryCheckout(String revision = null) throws RefNotFoundException {
+        assert project
+        if( !repository ) {
+            throw new IllegalStateException("Repository not initialized")
         }
-        catch (RefNotFoundException e) {
-            throw new AbortOperationException("Cannot find revision `$revision` -- Make sure that it exists in the remote repository `$repositoryUrl`", e)
-        }
+        repository.tryCheckout(revision)
+        checkManifestDefaultBranch(revision)
+    }
 
+
+    protected Ref checkoutRemoteBranch(String revision) {
+        assert project
+        if( !repository ) {
+            throw new IllegalStateException("Repository not initialized")
+        }
+        return repository.checkoutRemoteBranch(revision, manifest)
     }
 
     void updateModules() {
@@ -1006,8 +984,8 @@ class AssetManager {
             return
 
         List<String> filter = []
-        if( modules instanceof List<String> ) {
-            filter.addAll(modules)
+        if( modules instanceof List ) {
+            filter.addAll(modules as List<String>)
         }
         else if( modules instanceof String ) {
             filter.addAll( modules.tokenize(', ') )
@@ -1032,10 +1010,7 @@ class AssetManager {
 
     protected String getRemoteCommitId(RevisionInfo rev) {
         final tag = rev.type == RevisionInfo.Type.TAG
-        final cmd = git.lsRemote().setTags(tag)
-        if( provider.hasCredentials() )
-            cmd.setCredentialsProvider( provider.getGitCredentials() )
-        final list = cmd.call()
+        final list = repository.lsRemote(tag).values()
         final ref = list.find { Repository.shortenRefName(it.name) == rev.name }
         if( !ref ) {
             log.debug "WARN: Cannot find any Git revision matching: ${rev.name}; ls-remote: $list"
@@ -1072,21 +1047,19 @@ class AssetManager {
     }
 
     protected String getGitConfigRemoteUrl() {
-        if( !localPath ) {
+        if( !isLocal() ) {
             return null
         }
 
-        final gitConfig = localGitConfig
-        if( !gitConfig.exists() ) {
-            return null
-        }
-
-        final iniFile = new IniFile().load(gitConfig)
-        final branch = manifest.getDefaultBranch()
-        final remote = iniFile.getString("branch \"${branch}\"", "remote", "origin")
-        final url = iniFile.getString("remote \"${remote}\"", "url")
-        log.debug "Git config: $gitConfig; branch: $branch; remote: $remote; url: $url"
+        final url = getOriginUrl()
+        log.debug "Git config: $localGitConfig; url: ${redactUrlPassword(url)}"
         return url
+    }
+
+    /** The `origin` remote URL in the local Git config, or {@code null} */
+    private String getOriginUrl() {
+        final gitConfig = localGitConfig
+        return gitConfig?.exists() ? new IniFile().load(gitConfig).getString('remote "origin"', 'url') : null
     }
 
     protected String getGitConfigRemoteDomain() {
@@ -1109,14 +1082,22 @@ class AssetManager {
 
     }
 
+    /**
+     * Drop local copy of a repository. If revision is specified, only removes the specified revision
+     * @param revision
+     */
+    void drop(String revision = null, boolean force = false) {
+        if( isNotInitialized() )
+            throw new AbortOperationException("No match found for: ${getProjectWithRevision()}")
+        repository.drop(revision, force)
+    }
+
 
     protected String guessHubProviderFromGitConfig(boolean failFast=false) {
-        assert localPath
-
         // find the repository remote URL from the git project config file
         final domain = getGitConfigRemoteDomain()
         if( !domain && failFast ) {
-            def message = (localGitConfig.exists()
+            def message = (localGitConfig?.exists()
                             ? "Can't find git repository remote host -- Check config file at path: $localGitConfig"
                             : "Can't find git repository config file -- Repository may be corrupted: $localPath" )
             throw new AbortOperationException(message)
@@ -1124,7 +1105,7 @@ class AssetManager {
 
         final result = domain ? providerConfigs.find { it -> it.domain == domain } : (ProviderConfig)null
         if( !result && failFast ) {
-            def message = "Can't find any configured provider for git server `$domain` -- Make sure to have specified it in your `scm` file. For details check https://www.nextflow.io/docs/latest/sharing.html#scm-configuration-file"
+            def message = "Can't find any configured provider for git server `$domain` -- Make sure to have specified it in your `scm` file. For details check https://docs.seqera.io/nextflow/sharing#git-configuration"
             throw new AbortOperationException(message)
         }
 
@@ -1175,4 +1156,5 @@ class AssetManager {
             return commitId
         }
     }
+
 }

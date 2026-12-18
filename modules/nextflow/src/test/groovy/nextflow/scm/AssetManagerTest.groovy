@@ -1,5 +1,5 @@
 /*
- * Copyright 2013-2024, Seqera Labs
+ * Copyright 2013-2026, Seqera Labs
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,21 +16,31 @@
 
 package nextflow.scm
 
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+
+import static nextflow.scm.MultiRevisionRepository.BARE_REPO
+import static nextflow.scm.MultiRevisionRepository.REPOS_SUBDIR
+import static nextflow.scm.MultiRevisionRepository.REVISION_SUBDIR
+
 import spock.lang.IgnoreIf
 
+import nextflow.scm.HubOptions
 import nextflow.exception.AbortOperationException
 import org.eclipse.jgit.api.Git
 import org.eclipse.jgit.lib.Config
 import org.junit.Rule
 import spock.lang.Requires
 import spock.lang.Specification
+import spock.lang.Timeout
+import test.OutputCapture
 import test.TemporaryPath
-import java.nio.file.Path
 import java.nio.file.Paths
 /**
  *
  * @author Paolo Di Tommaso <paolo.ditommaso@gmail.com>
  */
+@Timeout(60)
 @IgnoreIf({System.getenv('NXF_SMOKE')})
 class AssetManagerTest extends Specification {
 
@@ -67,11 +77,14 @@ class AssetManagerTest extends Specification {
     @Rule
     TemporaryPath tempDir = new TemporaryPath()
 
+    @Rule
+    OutputCapture capture = new OutputCapture()
+
     def setup() {
         AssetManager.root = tempDir.root.toFile()
     }
 
-    // Helper method to grab the default brasnch if set in ~/.gitconfig
+    // Helper method to grab the default branch if set in ~/.gitconfig
     String getLocalDefaultBranch() {
         def defaultBranch = 'master'
         def gitconfig = Paths.get(System.getProperty('user.home'),'.gitconfig');
@@ -83,23 +96,60 @@ class AssetManagerTest extends Specification {
         return defaultBranch
     }
 
+    /**
+     * Create a multi-revision repository for the given project with a single commit,
+     * checked out in its clone directory, without accessing the network
+     */
+    private String createLocalRepo(String project, Map<String,String> files, String remoteUrl = "https://github.com/${project}.git") {
+        def source = tempDir.root.resolve('_source/' + project)
+        source.mkdirs()
+        files.each { name, text -> source.resolve(name).text = text }
+        def git = Git.init().setDirectory(source.toFile()).call()
+        git.add().addFilepattern('.').call()
+        def commitId = git.commit().setSign(false).setMessage('First commit').call().name()
+        git.close()
+
+        def projectDir = tempDir.root.resolve(REPOS_SUBDIR + '/' + project)
+        def bare = Git.cloneRepository()
+            .setBare(true)
+            .setURI(source.toFile().absolutePath)
+            .setGitDir(projectDir.resolve(BARE_REPO).toFile())
+            .call()
+        def config = bare.getRepository().getConfig()
+        config.setString('remote', 'origin', 'url', remoteUrl)
+        config.save()
+        bare.close()
+
+        Git.cloneRepository()
+            .setURI(source.toFile().absolutePath)
+            .setDirectory(projectDir.resolve(REVISION_SUBDIR + '/' + commitId).toFile())
+            .call()
+            .close()
+        return commitId
+    }
+
     def testList() {
 
         given:
         def folder = tempDir.getRoot()
-        folder.resolve('cbcrg/pipe1').mkdirs()
-        folder.resolve('cbcrg/pipe2').mkdirs()
-        folder.resolve('ncbi/blast').mkdirs()
+        folder.resolve(REPOS_SUBDIR +'/cbcrg/pipe1').mkdirs()
+        folder.resolve(REPOS_SUBDIR +'/cbcrg/pipe2').mkdirs()
+        folder.resolve(REPOS_SUBDIR +'/ncbi/blast').mkdirs()
+        folder.resolve(REPOS_SUBDIR +'/new/repo').mkdirs()
+        and: 'leftover clones of the legacy layout are ignored'
+        folder.resolve('ncbi/blast/.git').mkdirs()
+        folder.resolve('legacy/pipe3/.git').mkdirs()
 
         when:
         def list = AssetManager.list()
         then:
-        list.sort() == ['cbcrg/pipe1','cbcrg/pipe2','ncbi/blast']
+        list.sort() == ['cbcrg/pipe1','cbcrg/pipe2','ncbi/blast', 'new/repo']
 
         expect:
         AssetManager.find('blast') == 'ncbi/blast'
         AssetManager.find('pipe1') == 'cbcrg/pipe1'
         AssetManager.find('pipe') as Set == ['cbcrg/pipe1', 'cbcrg/pipe2'] as Set
+        AssetManager.find('repo') == 'new/repo'
 
     }
 
@@ -108,78 +158,62 @@ class AssetManagerTest extends Specification {
 
         given:
         def folder = tempDir.getRoot()
-        folder.resolve('cbcrg/pipe1').mkdirs()
-        folder.resolve('cbcrg/pipe2').mkdirs()
-        folder.resolve('ncbi/blast').mkdirs()
-
-        def manager = new AssetManager()
+        folder.resolve(REPOS_SUBDIR + '/cbcrg/pipe1').mkdirs()
+        folder.resolve(REPOS_SUBDIR + '/cbcrg/pipe2').mkdirs()
+        folder.resolve(REPOS_SUBDIR + '/ncbi/blast').mkdirs()
 
         when:
-        def result = manager.resolveName('x/y')
+        def result = new AssetManager().resolveName('x/y')
         then:
         result == 'x/y'
 
         when:
-        result = manager.resolveName('blast')
+        result = new AssetManager().resolveName('blast')
         then:
         result == 'ncbi/blast'
 
         when:
-        result = manager.resolveName('ncbi/blast/script.nf')
+        result = new AssetManager().resolveName('ncbi/blast/script.nf')
         then:
         result == 'ncbi/blast'
 
         when:
-        result = manager.resolveName('blast/script.nf')
+        result = new AssetManager().resolveName('blast/script.nf')
         then:
         result == 'ncbi/blast'
 
         when:
-        manager.resolveName('pipe')
+        new AssetManager().resolveName('pipe')
         then:
         thrown(AbortOperationException)
 
         when:
-        manager.resolveName('pipe/alpha/beta')
+        new AssetManager().resolveName('pipe/alpha/beta')
         then:
         thrown(AbortOperationException)
 
         when:
-        result = manager.resolveName('../blast/script.nf')
+        new AssetManager().resolveName('../blast/script.nf')
         then:
         thrown(AbortOperationException)
 
         when:
-        result = manager.resolveName('./blast/script.nf')
+        new AssetManager().resolveName('./blast/script.nf')
         then:
         thrown(AbortOperationException)
 
+        when:
+        // mainScript already set via `-main-script` AND name ends with a script file
+        def manager = new AssetManager()
+        manager.mainScript = 'my-script.nf'
+        manager.resolveName('ncbi/blast/script.nf')
+        then:
+        def err = thrown(AbortOperationException)
+        err.message.contains('Project name must be a directory when main script is provided')
     }
 
-
     @Requires({System.getenv('NXF_GITHUB_ACCESS_TOKEN')})
-    def testPull() {
-
-        given:
-        def folder = tempDir.getRoot()
-        def token = System.getenv('NXF_GITHUB_ACCESS_TOKEN')
-        def manager = new AssetManager().build('nextflow-io/hello', [providers: [github: [auth: token]]])
-
-        when:
-        manager.download()
-        then:
-        folder.resolve('nextflow-io/hello/.git').isDirectory()
-
-        when:
-        manager.download()
-        then:
-        noExceptionThrown()
-
-    }
-
-
-    @Requires({System.getenv('NXF_GITHUB_ACCESS_TOKEN')})
-    def testPullTagTwice() {
+    def 'test download from tag twice with multi-revision'() {
 
         given:
         def folder = tempDir.getRoot()
@@ -189,17 +223,19 @@ class AssetManagerTest extends Specification {
         when:
         manager.download("v1.2")
         then:
-        folder.resolve('nextflow-io/hello/.git').isDirectory()
-
+        folder.resolve(REPOS_SUBDIR + '/nextflow-io/hello/' + REVISION_SUBDIR + '/1b420d060d3fad67027154ac48e3bdea06f058da/.git').isDirectory()
+        folder.resolve(REPOS_SUBDIR + '/nextflow-io/hello/' + BARE_REPO).isDirectory()
+        manager.getLocalPath().toString() == folder.resolve(REPOS_SUBDIR + '/nextflow-io/hello/' + REVISION_SUBDIR + '/1b420d060d3fad67027154ac48e3bdea06f058da').toString()
         when:
         manager.download("v1.2")
         then:
         noExceptionThrown()
+
     }
 
-    // The hashes used here are NOT associated with tags.
+
     @Requires({System.getenv('NXF_GITHUB_ACCESS_TOKEN')})
-    def testPullHashTwice() {
+    def 'test download from hash twice with multi-revision'() {
 
         given:
         def folder = tempDir.getRoot()
@@ -209,7 +245,9 @@ class AssetManagerTest extends Specification {
         when:
         manager.download("6b9515aba6c7efc6a9b3f273ce116fc0c224bf68")
         then:
-        folder.resolve('nextflow-io/hello/.git').isDirectory()
+        folder.resolve(REPOS_SUBDIR + '/nextflow-io/hello/' + REVISION_SUBDIR + '/6b9515aba6c7efc6a9b3f273ce116fc0c224bf68/.git').isDirectory()
+        folder.resolve(REPOS_SUBDIR + '/nextflow-io/hello/' + BARE_REPO).isDirectory()
+        manager.getLocalPath().toString() == folder.resolve(REPOS_SUBDIR + '/nextflow-io/hello/' + REVISION_SUBDIR + '/6b9515aba6c7efc6a9b3f273ce116fc0c224bf68').toString()
 
         when:
         def result = manager.download("6b9515aba6c7efc6a9b3f273ce116fc0c224bf68")
@@ -218,11 +256,8 @@ class AssetManagerTest extends Specification {
         result == "Already-up-to-date"
     }
 
-
-    // Downloading a branch first and then pulling the branch
-    // should work fine, unlike with tags.
     @Requires({System.getenv('NXF_GITHUB_ACCESS_TOKEN')})
-    def testPullBranchTwice() {
+    def 'test download from branch twice with multi-revision'() {
 
         given:
         def folder = tempDir.getRoot()
@@ -232,20 +267,36 @@ class AssetManagerTest extends Specification {
         when:
         manager.download("mybranch")
         then:
-        folder.resolve('nextflow-io/hello/.git').isDirectory()
-
+        folder.resolve(REPOS_SUBDIR + '/nextflow-io/hello/' + BARE_REPO).isDirectory()
+        folder.resolve(REPOS_SUBDIR + '/nextflow-io/hello/' + REVISION_SUBDIR + '/1c3e9e7404127514d69369cd87f8036830f5cf64/.git').isDirectory()
+        manager.getLocalPath().toString() == folder.resolve(REPOS_SUBDIR + '/nextflow-io/hello/' + REVISION_SUBDIR + '/1c3e9e7404127514d69369cd87f8036830f5cf64').toString()
         when:
         manager.download("mybranch")
         then:
         noExceptionThrown()
     }
 
-    // First clone a repo with a tag, then forget to include the -r argument
-    // when you execute nextflow.
-    // Note that while the download will work, execution will fail subsequently
-    // at a separate check - this just tests that we don't fail because of a detached head.
+    @Requires({System.getenv('NXF_AZURE_REPOS_TOKEN')})
+    def 'test download from branch twice with multi-revision private repo'() {
+
+        given:
+        def folder = tempDir.getRoot()
+        def token  = System.getenv('NXF_AZURE_REPOS_TOKEN')
+
+        def manager = new AssetManager().build('https://dev.azure.com/pditommaso/nf-azure-repo', [providers: [azurerepos: [ auth: token]]])
+
+        when:
+        manager.download("master")
+        then:
+        folder.resolve(REPOS_SUBDIR + '/pditommaso/nf-azure-repo/nf-azure-repo/' + BARE_REPO).isDirectory()
+        when:
+        manager.download("master")
+        then:
+        noExceptionThrown()
+    }
+
     @Requires({System.getenv('NXF_GITHUB_ACCESS_TOKEN')})
-    def testPullTagThenBranch() {
+    def 'test download tag then branch with multi-revision'() {
 
         given:
         def folder = tempDir.getRoot()
@@ -255,11 +306,16 @@ class AssetManagerTest extends Specification {
         when:
         manager.download("v1.2")
         then:
-        folder.resolve('nextflow-io/hello/.git').isDirectory()
+        folder.resolve(REPOS_SUBDIR + '/nextflow-io/hello/' + REVISION_SUBDIR + '/1b420d060d3fad67027154ac48e3bdea06f058da/.git').isDirectory()
+        folder.resolve(REPOS_SUBDIR + '/nextflow-io/hello/' + BARE_REPO).isDirectory()
+        manager.getLocalPath().toString() == folder.resolve(REPOS_SUBDIR + '/nextflow-io/hello/' + REVISION_SUBDIR + '/1b420d060d3fad67027154ac48e3bdea06f058da').toString()
 
         when:
-        manager.download()
+        manager.download("mybranch")
         then:
+        folder.resolve(REPOS_SUBDIR + '/nextflow-io/hello/' + BARE_REPO).isDirectory()
+        folder.resolve(REPOS_SUBDIR + '/nextflow-io/hello/' + REVISION_SUBDIR + '/1c3e9e7404127514d69369cd87f8036830f5cf64/.git').isDirectory()
+        manager.getLocalPath().toString() == folder.resolve(REPOS_SUBDIR + '/nextflow-io/hello/' + REVISION_SUBDIR + '/1c3e9e7404127514d69369cd87f8036830f5cf64').toString()
         noExceptionThrown()
     }
 
@@ -338,6 +394,20 @@ class AssetManagerTest extends Specification {
 
     }
 
+    def 'should pass the scm config http client opts to the provider' () {
+        given:
+        def config = [
+            httpClient: [connectTimeout: '30s', requestTimeout: '90s'],
+            providers: [github: [user: 'foo', password: 'bar']] ]
+
+        when:
+        def manager = new AssetManager().build('nextflow-io/hello', config)
+        def provider = manager.createHubProvider('github')
+        then:
+        provider.getHttpClientOpts().connectTimeout() == java.time.Duration.ofSeconds(30)
+        provider.getHttpClientOpts().requestTimeout() == java.time.Duration.ofSeconds(90)
+    }
+
     def testCreateProviderFor(){
 
         when:
@@ -375,37 +445,46 @@ class AssetManagerTest extends Specification {
                 manifest {
                     homePage = 'http://foo.com'
                     mainScript = 'hello.nf'
-                    defaultBranch = 'super-stuff'
                     description = 'This pipeline do this and that'
                     author = 'Hi Dude'
                 }
                 '''
-        def dir = tempDir.getRoot()
-        dir.resolve('foo/bar').mkdirs()
-        dir.resolve('foo/bar/nextflow.config').text = config
-        dir.resolve('foo/bar/.git').mkdir()
-        dir.resolve('foo/bar/.git/config').text = GIT_CONFIG_TEXT
+        createLocalRepo('foo/bar', ['nextflow.config': config])
 
         when:
         def holder = new AssetManager()
         holder.build('foo/bar')
         then:
         holder.getMainScriptName() == 'hello.nf'
-        holder.manifest.getDefaultBranch() == 'super-stuff'
         holder.manifest.getHomePage() == 'http://foo.com'
         holder.manifest.getDescription() == 'This pipeline do this and that'
         holder.manifest.getAuthor() == 'Hi Dude'
 
     }
 
+    def 'should propagate explicit main script' () {
+
+        given:
+        createLocalRepo('foo/bar', ['nextflow.config': 'empty: 1'])
+
+        when:
+        // pass an explicit script file via the new build(...) signature
+        def holder = new AssetManager()
+        holder.build('foo/bar', null, null, null, 'sub/entry.nf')
+        then:
+        holder.getMainScriptName() == 'sub/entry.nf'
+
+        when:
+        // exercise the new (pipelineName, revision, scriptFile, cliOpts) constructor
+        holder = new AssetManager('foo/bar', null, 'sub/entry.nf')
+        then:
+        holder.getMainScriptName() == 'sub/entry.nf'
+    }
+
     def 'should return default main script file' () {
 
         given:
-        def dir = tempDir.getRoot()
-        dir.resolve('foo/bar').mkdirs()
-        dir.resolve('foo/bar/nextflow.config').text = 'empty: 1'
-        dir.resolve('foo/bar/.git').mkdir()
-        dir.resolve('foo/bar/.git/config').text = GIT_CONFIG_TEXT
+        createLocalRepo('foo/bar', ['nextflow.config': 'empty: 1'])
 
         when:
         def holder = new AssetManager()
@@ -414,7 +493,6 @@ class AssetManagerTest extends Specification {
         then:
         holder.getMainScriptName() == 'main.nf'
         holder.getHomePage() == 'https://github.com/foo/bar'
-        holder.manifest.getDefaultBranch() == null
         holder.manifest.getDescription() == null
 
     }
@@ -447,7 +525,60 @@ class AssetManagerTest extends Specification {
 
     }
 
-    def 'should create a script file object' () {
+    def 'should warn when manifest default branch differs from the remote default branch' () {
+
+        given:
+        createLocalRepo('foo/bar', ['main.nf': "println 'Hello'", 'nextflow.config': "manifest.defaultBranch = 'dev'"])
+
+        when:
+        new AssetManager().build('foo/bar').tryCheckout()
+        then:
+        capture.toString().contains("The `manifest.defaultBranch` setting is ignored -- running the default branch of the remote repository (`${getLocalDefaultBranch()}`). Use `-r dev` to run the `dev` branch")
+    }
+
+    def 'should not warn when manifest default branch matches or a revision is specified' () {
+
+        given:
+        def commitId = createLocalRepo('foo/bar', ['main.nf': "println 'Hello'", 'nextflow.config': "manifest.defaultBranch = '${defaultBranch}'"])
+
+        when:
+        def manager = new AssetManager().build('foo/bar')
+        manager.tryCheckout(useRevision ? commitId : null)
+        then:
+        manager.getManifest().getDefaultBranch() == defaultBranch
+        !capture.toString().contains('manifest.defaultBranch')
+
+        where:
+        defaultBranch               | useRevision
+        getLocalDefaultBranch()     | false
+        'other'                     | true
+    }
+
+    def 'should detect hub provider from the bare repository config' () {
+
+        given:
+        createLocalRepo('foo/bar', ['main.nf': "println 'Hello'"], 'https://gitlab.com/foo/bar.git')
+
+        when:
+        def manager = new AssetManager().build('foo/bar')
+        then:
+        manager.getHub() == 'gitlab'
+        manager.getLocalGitConfig() == tempDir.root.resolve(REPOS_SUBDIR + '/foo/bar/' + BARE_REPO + '/config').toFile()
+    }
+
+    def 'should reject a hub provider that does not match the bare repository config' () {
+
+        given:
+        createLocalRepo('foo/bar', ['main.nf': "println 'Hello'"], 'https://gitlab.com/foo/bar.git')
+
+        when:
+        new AssetManager().build('foo/bar', null, new HubOptions('github', null))
+        then:
+        def e = thrown(AbortOperationException)
+        e.message.contains('has already been downloaded from a different provider: `gitlab`')
+    }
+
+    def 'should create a script file object from a local directory' () {
 
         given:
         def dir = tempDir.root
@@ -543,10 +674,57 @@ class AssetManagerTest extends Specification {
         result == 'foo/bar'
         manager.hub == 'gitea'
 
+        when:
+        // a repository URL ending with a `.nf` script file is not a valid repo URL
+        manager = new AssetManager()
+        manager.resolveNameFromGitUrl('https://github.com/foo/bar/main.nf')
+        then:
+        def err = thrown(AbortOperationException)
+        err.message.contains('-main-script')
+    }
+
+    def 'should detect local scm source' () {
+        when: 'provider is a LocalRepositoryProvider'
+        def config = new ProviderConfig('local', [path: '/tmp/workflows'])
+        def manager = new AssetManager(provider: new LocalRepositoryProvider('socks', config))
+        then:
+        manager.isLocalScmSource()
+
+        when: 'provider is a remote RepositoryProvider'
+        manager = new AssetManager(provider: Mock(RepositoryProvider))
+        then:
+        !manager.isLocalScmSource()
+
+        when: 'provider is null'
+        manager = new AssetManager()
+        then:
+        !manager.isLocalScmSource()
+    }
+
+    def 'should detect local scm for pipelineNames' () {
+        when:
+        def manager = new AssetManager('my-repo', new HubOptions(null, null))
+        then:
+        !manager.isLocalScmSource()
+
+        when:
+        manager = new AssetManager('my-project/repo',  new HubOptions(null, null))
+        then:
+        !manager.isLocalScmSource()
+
+        when:
+        manager = new AssetManager('https://github.com/nextflow-io/socks.git',  new HubOptions(null, null))
+        then:
+        !manager.isLocalScmSource()
+
+        when:
+        manager = new AssetManager( 'file:/path/my-project/repo.git', new HubOptions(null, null))
+        then:
+        manager.isLocalScmSource()
     }
 
     @Requires({System.getenv('NXF_GITHUB_ACCESS_TOKEN')})
-    def 'should download branch specified'() {
+    def 'should download branch specified multi-revision'() {
 
         given:
         def folder = tempDir.getRoot()
@@ -556,9 +734,9 @@ class AssetManagerTest extends Specification {
         when:
         manager.download("dev")
         then:
-        folder.resolve('nextflow-io/nf-test-branch/.git').isDirectory()
+        folder.resolve(REPOS_SUBDIR + '/nextflow-io/nf-test-branch/' + REVISION_SUBDIR + '/6f882561d589365c3950d170df8445e3c0dc8028/.git').isDirectory()
         and:
-        folder.resolve('nextflow-io/nf-test-branch/workflow.nf').text == "println 'Hello'\n"
+        folder.resolve(REPOS_SUBDIR + '/nextflow-io/nf-test-branch/' + REVISION_SUBDIR + '/6f882561d589365c3950d170df8445e3c0dc8028/workflow.nf').text == "println 'Hello'\n"
 
         when:
         manager.download()
@@ -581,7 +759,7 @@ class AssetManagerTest extends Specification {
     }
 
     @Requires({System.getenv('NXF_GITHUB_ACCESS_TOKEN')})
-    def 'should download tag specified'() {
+    def 'should download tag specified with revision'() {
 
         given:
         def folder = tempDir.getRoot()
@@ -591,9 +769,9 @@ class AssetManagerTest extends Specification {
         when:
         manager.download("v0.1")
         then:
-        folder.resolve('nextflow-io/nf-test-branch/.git').isDirectory()
+        folder.resolve(REPOS_SUBDIR + '/nextflow-io/nf-test-branch/' + REVISION_SUBDIR + '/6f882561d589365c3950d170df8445e3c0dc8028/.git').isDirectory()
         and:
-        folder.resolve('nextflow-io/nf-test-branch/workflow.nf').text == "println 'Hello'\n"
+        folder.resolve(REPOS_SUBDIR + '/nextflow-io/nf-test-branch/' + REVISION_SUBDIR + '/6f882561d589365c3950d170df8445e3c0dc8028/workflow.nf').text == "println 'Hello'\n"
 
         when:
         manager.download()
@@ -602,10 +780,9 @@ class AssetManagerTest extends Specification {
     }
 
     @Requires({System.getenv('NXF_GITHUB_ACCESS_TOKEN')})
-    def 'should identify default branch when downloading repo'() {
+    def 'should identify default branch when downloading repo multi-revision'() {
 
         given:
-        def folder = tempDir.getRoot()
         def token = System.getenv('NXF_GITHUB_ACCESS_TOKEN')
         def manager = new AssetManager().build('nextflow-io/socks', [providers: [github: [auth: token]]])
 
@@ -614,7 +791,6 @@ class AssetManagerTest extends Specification {
         manager.download()
         manager.checkout(null)
         then:
-        folder.resolve('nextflow-io/socks/.git').isDirectory()
         manager.getCurrentRevision() == 'main'
 
         when:
@@ -624,31 +800,406 @@ class AssetManagerTest extends Specification {
     }
 
     @Requires({System.getenv('NXF_GITHUB_ACCESS_TOKEN')})
-    def 'can filter remote branches'() {
+    def 'should list revisions and commits'() {
         given:
-        def folder = tempDir.getRoot()
         def token = System.getenv('NXF_GITHUB_ACCESS_TOKEN')
-        def manager = new AssetManager().build('nextflow-io/hello', [providers: [github: [auth: token]]])
-        manager.download()
-        def branches = manager.getBranchList()
+        def pipelineName ='nextflow-io/hello'
+        def revision1 = 'v1.2'
+        def revision2 = 'mybranch'
+        def manager = new AssetManager().build(pipelineName, [providers: [github: [auth: token]]])
+        manager.download(revision1)
+        manager.download(revision2)
 
         when:
-        def remote_head = branches.find { it.name == 'refs/remotes/origin/HEAD' }
+        def branchesAndTags = manager.getBranchesAndTags(false)
         then:
-        remote_head != null
-        !AssetManager.isRemoteBranch(remote_head)
-
-        when:
-        def remote_master = branches.find { it.name == 'refs/remotes/origin/master' }
-        then:
-        remote_master != null
-        AssetManager.isRemoteBranch(remote_master)
-
-        when:
-        def local_master = branches.find { it.name == 'refs/heads/master' }
-        then:
-        local_master != null
-        !AssetManager.isRemoteBranch(local_master)
+        def pulled = branchesAndTags.pulled as List
+        pulled.size() == 2
+        revision1 in pulled && revision2 in pulled
+        def branches = branchesAndTags.branches as List<Map>
+        def tags = branchesAndTags.tags as List<Map>
+        tags.find {it.name == revision1 }.commitId == '0ec2ecd0ac13bc7e32594c0258ebce55e383d241'
+        branches.find { it.name == revision2 }.commitId == '1c3e9e7404127514d69369cd87f8036830f5cf64'
     }
 
+    def 'should not be initialized when no local repository exists'() {
+        when:
+        def manager = new AssetManager().build('test-org/test-repo')
+
+        then:
+        manager.isNotInitialized()
+        manager.getLocalPath() == tempDir.root.resolve(REPOS_SUBDIR + '/test-org/test-repo/' + REVISION_SUBDIR + '/HEAD').toFile()
+        !manager.getLocalPath().exists()
+        !manager.isLocal()
+        manager.getProjectPath() == tempDir.root.resolve(REPOS_SUBDIR + '/test-org/test-repo').toFile()
+    }
+
+    def 'should ignore a leftover legacy clone'() {
+        given:
+        def folder = tempDir.getRoot()
+        def legacyPath = folder.resolve('test-org/test-repo')
+        legacyPath.mkdirs()
+        legacyPath.resolve('main.nf').text = "println 'Hello'"
+        def repo = Git.init().setDirectory(legacyPath.toFile()).call()
+        repo.close()
+        legacyPath.resolve('.git/config').text = GIT_CONFIG_TEXT
+
+        when:
+        def manager = new AssetManager().build('test-org/test-repo')
+
+        then:
+        capture.toString().contains("The legacy pipeline cache at ${legacyPath} is no longer used")
+        manager.isNotInitialized()
+        !manager.getLocalPath().exists()
+        !manager.getLocalPath().toPath().startsWith(legacyPath)
+        !manager.isLocal()
+        !manager.isRunnable()
+        manager.getLocalGitConfig() == null
+        manager.getBranchList() == []
+        AssetManager.list() == []
+
+        when:
+        manager.drop()
+
+        then:
+        thrown(AbortOperationException)
+        legacyPath.resolve('.git').exists()
+        legacyPath.resolve('main.nf').exists()
+    }
+
+    def 'should use bare repository when it exists'() {
+        given:
+        def folder = tempDir.getRoot()
+        def barePath = folder.resolve(REPOS_SUBDIR + '/test-org/test-repo/' + BARE_REPO)
+        barePath.mkdirs()
+
+        // Create a proper bare git repository
+        def init = Git.init()
+        init.setDirectory(barePath.toFile())
+        init.setBare(true)
+        def repo = init.call()
+        repo.close()
+
+        when:
+        def manager = new AssetManager().build('test-org/test-repo')
+
+        then:
+        !manager.isNotInitialized()
+        manager.getLocalGitConfig() == barePath.resolve('config').toFile()
+    }
+
+    def 'should ignore legacy clone when multi-revision repository exists'() {
+        given:
+        def folder = tempDir.getRoot()
+        // Create legacy repository
+        def legacyPath = folder.resolve('test-org/test-repo')
+        legacyPath.mkdirs()
+        def initLegacy = Git.init()
+        def repoLegacy = initLegacy.setDirectory(legacyPath.toFile()).call()
+        repoLegacy.close()
+        legacyPath.resolve('.git/config').text = GIT_CONFIG_TEXT
+
+        // Create bare repository
+        def barePath = folder.resolve(REPOS_SUBDIR + '/test-org/test-repo/' + BARE_REPO)
+        barePath.mkdirs()
+        def initBare = Git.init()
+        initBare.setDirectory(barePath.toFile())
+        initBare.setBare(true)
+        def repoBare = initBare.call()
+        repoBare.close()
+        barePath.resolve('config').text = GIT_CONFIG_TEXT
+
+        when:
+        def manager = new AssetManager().build('test-org/test-repo')
+
+        then:
+        !manager.isNotInitialized()
+        manager.getLocalGitConfig() == barePath.resolve('config').toFile()
+        !manager.getLocalPath().exists()
+        AssetManager.list() == ['test-org/test-repo']
+    }
+
+    def 'should detect repository status correctly'() {
+        given:
+        def folder = tempDir.getRoot()
+
+        expect: 'no repository exists'
+        new AssetManager().build('test-org/test-repo').isNotInitialized()
+
+
+        when: 'only legacy exists'
+        def legacyPath2 = folder.resolve('test-org/repo2')
+        legacyPath2.mkdirs()
+        legacyPath2.resolve('.git').mkdir()
+        legacyPath2.resolve('.git/config').text = GIT_CONFIG_TEXT
+        def manager = new AssetManager().build('test-org/repo2')
+        then:
+        manager.isNotInitialized()
+
+        when: 'only bare exists'
+        def barePath3 = folder.resolve(REPOS_SUBDIR + '/test-org/repo3/' + BARE_REPO)
+        barePath3.mkdirs()
+        def initBare3 = Git.init()
+        initBare3.setDirectory(barePath3.toFile())
+        initBare3.setBare(true)
+        def repoBare3 = initBare3.call()
+        repoBare3.close()
+        barePath3.resolve('config').text = GIT_CONFIG_TEXT
+        manager = new AssetManager().build('test-org/repo3')
+        then:
+        !manager.isNotInitialized()
+        MultiRevisionRepository.checkProject(folder.toFile(), 'test-org/repo3')
+
+        when: 'both exist'
+        def legacyPath4 = folder.resolve('test-org/repo4')
+        legacyPath4.mkdirs()
+        legacyPath4.resolve('.git').mkdir()
+        legacyPath4.resolve('.git/config').text = GIT_CONFIG_TEXT
+        def barePath4 = folder.resolve(REPOS_SUBDIR + '/test-org/repo4/' + BARE_REPO)
+        barePath4.mkdirs()
+        def initBare4 = Git.init()
+        initBare4.setDirectory(barePath4.toFile())
+        initBare4.setBare(true)
+        def repoBare4 = initBare4.call()
+        repoBare4.close()
+        barePath4.resolve('config').text = GIT_CONFIG_TEXT
+        manager = new AssetManager().build('test-org/repo4')
+        then:
+        !manager.isNotInitialized()
+        MultiRevisionRepository.checkProject(folder.toFile(), 'test-org/repo4')
+    }
+
+    // ============================================
+    // DROP OPERATIONS TESTS
+    // ============================================
+
+    @Requires({System.getenv('NXF_GITHUB_ACCESS_TOKEN')})
+    def 'should drop a specific revision with multi-revision strategy'() {
+        given:
+        def token = System.getenv('NXF_GITHUB_ACCESS_TOKEN')
+        def folder = tempDir.getRoot()
+        def pipelineName = 'nextflow-io/hello'
+        def revision1 = 'v1.2'
+        def revision2 = 'mybranch'
+
+        and: 'download two revisions'
+        def manager = new AssetManager().build(pipelineName, [providers: [github: [auth: token]]])
+        manager.download(revision1)
+        manager.download(revision2)
+
+        and: 'verify both revisions exist'
+        def commit1Path = folder.resolve(REPOS_SUBDIR + '/nextflow-io/hello/' + REVISION_SUBDIR + '/1b420d060d3fad67027154ac48e3bdea06f058da')
+        def commit2Path = folder.resolve(REPOS_SUBDIR + '/nextflow-io/hello/' + REVISION_SUBDIR + '/1c3e9e7404127514d69369cd87f8036830f5cf64')
+        commit1Path.exists()
+        commit2Path.exists()
+
+        when: 'drop the first revision'
+        manager.drop(revision1)
+
+        then: 'first revision is deleted but second remains'
+        !commit1Path.exists()
+        commit2Path.exists()
+        folder.resolve(REPOS_SUBDIR + '/nextflow-io/hello/' + BARE_REPO).exists()
+    }
+
+    @Requires({System.getenv('NXF_GITHUB_ACCESS_TOKEN')})
+    def 'should drop all revisions with multi-revision strategy'() {
+        given:
+        def token = System.getenv('NXF_GITHUB_ACCESS_TOKEN')
+        def folder = tempDir.getRoot()
+        def pipelineName = 'nextflow-io/hello'
+        def revision1 = 'v1.2'
+        def revision2 = 'mybranch'
+
+        and: 'download two revisions'
+        def manager = new AssetManager().build(pipelineName, [providers: [github: [auth: token]]])
+        manager.download(revision1)
+        manager.download(revision2)
+
+        and: 'verify both revisions and bare repo exist'
+        def projectPath = folder.resolve(REPOS_SUBDIR + '/nextflow-io/hello')
+        def commit1Path = projectPath.resolve(REVISION_SUBDIR + '/1b420d060d3fad67027154ac48e3bdea06f058da')
+        def commit2Path = projectPath.resolve(REVISION_SUBDIR + '/1c3e9e7404127514d69369cd87f8036830f5cf64')
+        def barePath = projectPath.resolve(BARE_REPO)
+        commit1Path.exists()
+        commit2Path.exists()
+        barePath.exists()
+
+        when: 'drop all revisions (no revision specified)'
+        manager.drop(null)
+
+        then: 'everything is deleted including bare repo'
+        !commit1Path.exists()
+        !commit2Path.exists()
+        !barePath.exists()
+        !projectPath.exists()
+    }
+
+    @Requires({System.getenv('NXF_GITHUB_ACCESS_TOKEN')})
+    def 'should not drop revision with uncommitted changes unless forced'() {
+        given:
+        def token = System.getenv('NXF_GITHUB_ACCESS_TOKEN')
+        def folder = tempDir.getRoot()
+        def pipelineName = 'nextflow-io/hello'
+        def revision = 'v1.2'
+
+        and: 'download a revision'
+        def manager = new AssetManager().build(pipelineName, [providers: [github: [auth: token]]])
+        manager.download(revision)
+
+        and: 'make local changes'
+        def commitPath = folder.resolve(REPOS_SUBDIR + '/nextflow-io/hello/' + REVISION_SUBDIR + '/1b420d060d3fad67027154ac48e3bdea06f058da')
+        commitPath.resolve('test-file.txt').text = 'uncommitted change'
+
+        when: 'try to drop without force'
+        manager.drop(revision, false)
+
+        then: 'operation fails'
+        thrown(AbortOperationException)
+        commitPath.exists()
+
+        when: 'drop with force flag'
+        manager.drop(revision, true)
+
+        then: 'revision is deleted'
+        !commitPath.exists()
+    }
+
+    @Requires({System.getenv('NXF_GITHUB_ACCESS_TOKEN')})
+    def 'should handle drop of non-existent revision gracefully'() {
+        given:
+        def token = System.getenv('NXF_GITHUB_ACCESS_TOKEN')
+        def pipelineName = 'nextflow-io/hello'
+
+        and: 'create manager downloading a revision'
+        def manager = new AssetManager().build(pipelineName, [providers: [github: [auth: token]]])
+        manager.download("v1.2")
+
+        when: 'try to drop a revision that was never downloaded'
+        manager.drop('nonexistent-revision')
+
+        then: 'no exception is thrown'
+        noExceptionThrown()
+    }
+
+    // ============================================
+    // REVISION SWITCHING TESTS
+    // ============================================
+
+    @Requires({System.getenv('NXF_GITHUB_ACCESS_TOKEN')})
+    def 'should switch between downloaded revisions'() {
+        given:
+        def token = System.getenv('NXF_GITHUB_ACCESS_TOKEN')
+        def folder = tempDir.getRoot()
+        def pipelineName = 'nextflow-io/hello'
+        def revision1 = 'v1.2'
+        def revision2 = 'mybranch'
+
+        and: 'download two revisions'
+        def manager = new AssetManager().build(pipelineName, [providers: [github: [auth: token]]])
+        manager.download(revision1)
+        manager.download(revision2)
+
+        when: 'checkout first revision'
+        manager.checkout(revision1)
+
+        then: 'local path points to first revision'
+        manager.getLocalPath().toString().contains('1b420d060d3fad67027154ac48e3bdea06f058da')
+        manager.getCurrentRevision() == revision1
+
+        when: 'checkout second revision'
+        manager.checkout(revision2)
+
+        then: 'local path points to second revision'
+        manager.getLocalPath().toString().contains('1c3e9e7404127514d69369cd87f8036830f5cf64')
+        manager.getCurrentRevision() == revision2
+    }
+
+    @Requires({System.getenv('NXF_GITHUB_ACCESS_TOKEN')})
+    def 'should use setRevision to switch between commits'() {
+        given:
+        def token = System.getenv('NXF_GITHUB_ACCESS_TOKEN')
+        def pipelineName = 'nextflow-io/hello'
+        def revision1 = 'v1.2'
+        def revision2 = 'mybranch'
+
+        and: 'create manager and download revisions'
+        def manager = new AssetManager().build(pipelineName, [providers: [github: [auth: token]]])
+        manager.download(revision1)
+        manager.download(revision2)
+
+        when: 'use setRevision'
+        manager.setRevision(revision1)
+
+        then: 'revision is updated'
+        manager.getLocalPath().toString().contains('1b420d060d3fad67027154ac48e3bdea06f058da')
+
+        when: 'switch to another revision'
+        manager.setRevision(revision2)
+
+        then: 'local path updated'
+        manager.getLocalPath().toString().contains('1c3e9e7404127514d69369cd87f8036830f5cf64')
+    }
+
+    def 'should use the repository of a clone cached under a local name' () {
+        given: 'a clone of other/hello cached under the name acme/hello'
+        def bare = tempDir.root.resolve("$REPOS_SUBDIR/acme/hello/$BARE_REPO").toFile()
+        bare.mkdirs()
+        Git.init().setBare(true).setDirectory(bare).call().close()
+        new File(bare, 'config') << '[remote "origin"]\n\turl = https://github.com/other/hello.git\n'
+
+        when: 'it is used by its local name only (offline registry run)'
+        def manager = new AssetManager('acme/hello', null, null, null, 'acme/hello')
+
+        then: 'the Git calls go to the cloned repository'
+        manager.project == 'acme/hello'
+        manager.repositoryUrl == 'https://github.com/other/hello'
+
+        when: 'the local name is given with the Git address of another repository'
+        new AssetManager('https://github.com/acme/hello', null, null, null, 'acme/hello')
+
+        then:
+        def e = thrown(AbortOperationException)
+        e.message.contains('downloaded from a different repository: `other/hello` -- use `nextflow drop acme/hello` to remove it')
+
+        when: 'it is given with its own Git address and local name'
+        manager = new AssetManager('https://github.com/other/hello', null, null, null, 'acme/hello')
+
+        then:
+        manager.project == 'acme/hello'
+        manager.repositoryUrl == 'https://github.com/other/hello'
+    }
+
+    def 'should take the Git provider from a clone cached under a local name' () {
+        given: 'a GitLab clone cached under a registry name, without a checked out revision'
+        def bare = tempDir.root.resolve("$REPOS_SUBDIR/acme/hello/$BARE_REPO").toFile()
+        bare.mkdirs()
+        Git.init().setBare(true).setDirectory(bare).call().close()
+        new File(bare, 'config') << '[remote "origin"]\n\turl = https://gitlab.com/acme/hello.git\n'
+
+        when: 'not the default hub, which may be a registry (NXF_HUB)'
+        def manager = new AssetManager('acme/hello', null, null, null, 'acme/hello')
+
+        then:
+        manager.hub == 'gitlab'
+        manager.repositoryUrl == 'https://gitlab.com/acme/hello'
+    }
+
+    def 'should not check the cached clone of a plain Git run' () {
+        given: 'a clone whose origin URL path differs from the project URL path'
+        def bare = tempDir.root.resolve("$REPOS_SUBDIR/acme/hello/$BARE_REPO").toFile()
+        bare.mkdirs()
+        Git.init().setBare(true).setDirectory(bare).call().close()
+        new File(bare, 'config') << '[remote "origin"]\n\turl = https://github.com/other/hello.git\n'
+
+        when:
+        def manager = new AssetManager(name)
+
+        then:
+        manager.project == 'acme/hello'
+        manager.repositoryUrl == 'https://github.com/acme/hello'
+
+        where:
+        name << ['acme/hello', 'https://github.com/acme/hello']
+    }
 }

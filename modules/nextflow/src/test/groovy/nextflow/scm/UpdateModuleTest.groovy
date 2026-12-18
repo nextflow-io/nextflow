@@ -1,5 +1,5 @@
 /*
- * Copyright 2013-2024, Seqera Labs
+ * Copyright 2013-2026, Seqera Labs
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -107,17 +107,17 @@ class UpdateModuleTest extends Specification {
         manager.updateModules()
 
         then:
-        target.resolve('local/pipe_x').exists()
-        target.resolve('local/pipe_x/.git').exists()
-        target.resolve('local/pipe_x/main.nf').exists()
+        def local = manager.getLocalPath().toPath()
+        local.resolve('.git').exists()
+        local.resolve('main.nf').exists()
 
-        target.resolve('local/pipe_x/prj_aaa').exists()
-        target.resolve('local/pipe_x/prj_aaa/file1.txt').text == 'Hello'
-        target.resolve('local/pipe_x/prj_aaa/file2.log').text == 'World'
+        local.resolve('prj_aaa').exists()
+        local.resolve('prj_aaa/file1.txt').text == 'Hello'
+        local.resolve('prj_aaa/file2.log').text == 'World'
 
-        target.resolve('local/pipe_x/prj_bbb').exists()
-        target.resolve('local/pipe_x/prj_bbb/file1.txt').text == 'Ciao'
-        target.resolve('local/pipe_x/prj_bbb/file2.log').text == 'Mondo'
+        local.resolve('prj_bbb').exists()
+        local.resolve('prj_bbb/file1.txt').text == 'Ciao'
+        local.resolve('prj_bbb/file2.log').text == 'Mondo'
     }
 
 
@@ -145,12 +145,13 @@ class UpdateModuleTest extends Specification {
         manager.updateModules()
 
         then:
-        target.resolve('local/pipe_2').exists()
-        target.resolve('local/pipe_2/.git').exists()
-        target.resolve('local/pipe_2/main.nf').exists()
+        def local = manager.getLocalPath().toPath()
+        local.exists()
+        local.resolve('.git').exists()
+        local.resolve('main.nf').exists()
 
-        target.resolve('local/pipe_2/prj_aaa').list().size()==0
-        target.resolve('local/pipe_2/prj_bbb').list().size()==0
+        local.resolve('prj_aaa').list().size()==0
+        local.resolve('prj_bbb').list().size()==0
     }
 
     def 'should clone selected submodules' () {
@@ -178,17 +179,18 @@ class UpdateModuleTest extends Specification {
         manager.updateModules()
 
         then:
-        target.resolve('local/pipe_3').exists()
-        target.resolve('local/pipe_3/.git').exists()
-        target.resolve('local/pipe_3/main.nf').exists()
+        def local = manager.getLocalPath().toPath()
+        local.exists()
+        local.resolve('.git').exists()
+        local.resolve('main.nf').exists()
 
-        target.resolve('local/pipe_3/prj_aaa').list().size()==0
+        local.resolve('prj_aaa').list().size()==0
 
-        target.resolve('local/pipe_3/prj_bbb').exists()
-        target.resolve('local/pipe_3/prj_bbb/file1.txt').text == 'Ciao'
+        local.resolve('prj_bbb').exists()
+        local.resolve('prj_bbb/file1.txt').text == 'Ciao'
 
-        target.resolve('local/pipe_3/prj_ccc').exists()
-        target.resolve('local/pipe_3/prj_ccc/file-x.txt').text == 'x'
+        local.resolve('prj_ccc').exists()
+        local.resolve('prj_ccc/file-x.txt').text == 'x'
 
     }
 

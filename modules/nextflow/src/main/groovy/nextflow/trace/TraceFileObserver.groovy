@@ -1,5 +1,5 @@
 /*
- * Copyright 2013-2024, Seqera Labs
+ * Copyright 2013-2026, Seqera Labs
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -27,8 +27,8 @@ import groovyx.gpars.agent.Agent
 import nextflow.Session
 import nextflow.processor.TaskHandler
 import nextflow.processor.TaskId
+import nextflow.trace.config.TraceConfig
 import nextflow.trace.event.TaskEvent
-import nextflow.util.TestOnly
 /**
  * Create a CSV file containing the processes execution information
  *
@@ -38,27 +38,10 @@ import nextflow.util.TestOnly
 @CompileStatic
 class TraceFileObserver implements TraceObserverV2 {
 
-    public static final String DEF_FILE_NAME = "trace-${TraceHelper.launchTimestampFmt()}.txt"
-
     /**
      * The list of fields included in the trace report
      */
-    List<String> fields = [
-            'task_id',
-            'hash',
-            'native_id',
-            'name',
-            'status',
-            'exit',
-            'submit',
-            'duration',
-            'realtime',
-            '%cpu',
-            'peak_rss',
-            'peak_vmem',
-            'rchar',
-            'wchar'
-    ]
+    List<String> fields
 
     List<String> formats
 
@@ -91,6 +74,14 @@ class TraceFileObserver implements TraceObserverV2 {
 
     private boolean useRawNumber
 
+    TraceFileObserver(TraceConfig config, Path tracePath) {
+        this.tracePath = tracePath
+        overwrite = config.overwrite
+        separator = config.sep
+        useRawNumbers(config.raw)
+        setFieldsAndFormats(config.fields)
+    }
+
     void setFields( List<String> entries ) {
 
         final names = TraceRecord.FIELDS.keySet()
@@ -115,17 +106,7 @@ class TraceFileObserver implements TraceObserverV2 {
         this.fields = result
     }
 
-    TraceFileObserver setFieldsAndFormats( value ) {
-        List<String> entries
-        if( value instanceof String ) {
-            entries = value.tokenize(', ')
-        }
-        else if( value instanceof List ) {
-            entries = (List)value
-        }
-        else {
-            throw new IllegalArgumentException("Not a valid trace fields value: $value")
-        }
+    TraceFileObserver setFieldsAndFormats( List<String> entries ) {
 
         List<String> fields = new ArrayList<>(entries.size())
         List<String> formats = new ArrayList<>(entries.size())
@@ -176,20 +157,6 @@ class TraceFileObserver implements TraceObserverV2 {
     }
 
     /**
-     * Create the trace observer
-     *
-     * @param traceFile A path to the file where save the tracing data
-     */
-    TraceFileObserver(Path traceFile, Boolean overwrite=false, String separator='\t') {
-        this.tracePath = traceFile
-        this.overwrite = overwrite
-        this.separator = separator
-    }
-
-    @TestOnly
-    protected TraceFileObserver() {}
-
-    /**
      * Create the trace file, in file already existing with the same name it is
      * "rolled" to a new file
      */
@@ -203,7 +170,13 @@ class TraceFileObserver implements TraceObserverV2 {
             Files.createDirectories(parent)
 
         // create a new trace file
-        traceFile = new PrintWriter(TraceHelper.newFileWriter(tracePath,overwrite, 'Trace'))
+        try {
+            traceFile = new PrintWriter(TraceHelper.newFileWriter(tracePath, overwrite, 'Trace'))
+        }
+        catch (Exception e) {
+            log.warn "Failed to create trace file: ${tracePath.toUriString()} -- ${e.message}"
+            return
+        }
 
         // launch the agent
         writer = new Agent<PrintWriter>(traceFile)
@@ -218,12 +191,14 @@ class TraceFileObserver implements TraceObserverV2 {
         log.debug "Workflow completed -- saving trace file"
 
         // wait for termination and flush the agent content
-        writer.await()
+        writer?.await()
 
         // write the remaining records
-        current.values().each { record -> traceFile.println(render(record)) }
-        traceFile.flush()
-        traceFile.close()
+        if( traceFile ) {
+            current.values().each { record -> traceFile.println(render(record)) }
+            traceFile.flush()
+            traceFile.close()
+        }
     }
 
     @Override
@@ -248,7 +223,7 @@ class TraceFileObserver implements TraceObserverV2 {
         current.remove(taskId)
 
         // save to the file
-        writer.send { PrintWriter it ->
+        writer?.send { PrintWriter it ->
             it.println(render(event.trace))
             it.flush()
         }
@@ -262,7 +237,7 @@ class TraceFileObserver implements TraceObserverV2 {
         }
 
         // save to the file
-        writer.send { PrintWriter it ->
+        writer?.send { PrintWriter it ->
             it.println(render(event.trace))
             it.flush()
         }

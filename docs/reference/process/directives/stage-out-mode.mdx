@@ -1,0 +1,46 @@
+---
+title: stageOutMode
+description: Reference for the `stageOutMode` process directive.
+---
+
+# `stageOutMode`
+
+The `stageOutMode` directive defines how output files are staged out from the scratch directory to the task work directory.
+
+## Options
+
+The following modes are available:
+
+##### `'copy'`
+
+Output files are copied from the scratch directory to the work directory.
+
+##### `'fcp'`
+
+<AddedInVersion version="23.04" />
+
+Output files are copied from the scratch directory to the work directory using the [fcp](https://github.com/Svetlitski/fcp) utility, which must be available in the task environment.
+
+##### `'move'`
+
+Output files are moved from the scratch directory to the work directory.
+
+:::warning
+The `'move'` mode is discouraged. Use the default `'copy'` mode instead.
+
+The scratch directory is usually on node-local storage. Moving output files from it to the work directory gains nothing, because the scratch directory will be deleted anyway. Moving files also fails when multiple output declarations reference the same file.
+:::
+
+##### `'rclone'`
+
+<AddedInVersion version="23.04" />
+
+Output files are copied from the scratch directory to the work directory using the [rclone](https://rclone.org) utility, which must be available in the task environment.
+
+##### `'rsync'`
+
+Output files are copied from the scratch directory to the work directory using the `rsync` utility.
+
+## See also
+
+- [scratch](./scratch)

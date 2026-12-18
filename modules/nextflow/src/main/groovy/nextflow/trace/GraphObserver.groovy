@@ -1,5 +1,5 @@
 /*
- * Copyright 2013-2024, Seqera Labs
+ * Copyright 2013-2026, Seqera Labs
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -31,6 +31,7 @@ import nextflow.dag.MermaidRenderer
 import nextflow.dag.MermaidHtmlRenderer
 import nextflow.exception.AbortOperationException
 import nextflow.file.FileHelper
+import nextflow.trace.config.DagConfig
 /**
  * Render the DAG document on pipeline completion using the
  * format specified by the user
@@ -41,7 +42,7 @@ import nextflow.file.FileHelper
 @CompileStatic
 class GraphObserver implements TraceObserverV2 {
 
-    static public final String DEF_FILE_NAME = "dag-${TraceHelper.launchTimestampFmt()}.html"
+    private DagConfig config
 
     private Path file
 
@@ -51,18 +52,15 @@ class GraphObserver implements TraceObserverV2 {
 
     private String format
 
-    private boolean overwrite
-
     String getFormat() { format }
 
     String getName() { name }
 
-    GraphObserver(Path file, Boolean overwrite=false) {
-        assert file
+    GraphObserver(DagConfig config, Path file) {
+        this.config = config
         this.file = file
         this.name = file.baseName
         this.format = file.getExtension().toLowerCase() ?: 'html'
-        this.overwrite = overwrite
     }
 
     @Override
@@ -71,9 +69,9 @@ class GraphObserver implements TraceObserverV2 {
         // check file existence
         final attrs = FileHelper.readAttributes(file)
         if( attrs ) {
-            if( overwrite && (attrs.isDirectory() || !file.delete()) )
+            if( config.overwrite && (attrs.isDirectory() || !file.delete()) )
                 throw new AbortOperationException("Unable to overwrite existing DAG file: ${file.toUriString()}")
-            else if( !overwrite )
+            else if( !config.overwrite )
                 throw new AbortOperationException("DAG file already exists: ${file.toUriString()} -- enable `dag.overwrite` in your config file to overwrite existing DAG files")
         }
     }
@@ -93,19 +91,19 @@ class GraphObserver implements TraceObserverV2 {
     @PackageScope
     DagRenderer createRender() {
         if( format == 'dot' )
-            new DotRenderer(name)
+            new DotRenderer(name, config.direction)
 
         else if( format == 'html' )
-            new MermaidHtmlRenderer()
+            new MermaidHtmlRenderer(config)
 
         else if( format == 'gexf' )
             new GexfRenderer(name)
 
         else if( format == 'mmd' )
-            new MermaidRenderer()
+            new MermaidRenderer(config)
 
         else
-            new GraphvizRenderer(name, format)
+            new GraphvizRenderer(name, format, config.direction)
     }
 
 }

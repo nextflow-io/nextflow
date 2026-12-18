@@ -1,5 +1,5 @@
 /*
- * Copyright 2013-2024, Seqera Labs
+ * Copyright 2013-2026, Seqera Labs
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -18,15 +18,18 @@ package nextflow.trace
 
 import java.nio.file.Files
 import java.nio.file.Paths
+import java.nio.file.Path
 import java.time.OffsetDateTime
 
 import groovy.json.JsonSlurper
 import nextflow.NextflowMeta
+import nextflow.config.Manifest
 import nextflow.processor.TaskHandler
 import nextflow.processor.TaskId
 import nextflow.script.FusionMetadata
 import nextflow.script.WaveMetadata
 import nextflow.script.WorkflowMetadata
+import nextflow.trace.config.ReportConfig
 import nextflow.trace.event.TaskEvent
 import spock.lang.Specification
 import test.TestHelper
@@ -125,11 +128,12 @@ class ReportObserverTest extends Specification {
                 stats: new WorkflowStats(),
                 wave: new WaveMetadata(true),
                 fusion: new FusionMetadata(true, '1.2.3'),
-                nextflow: new NextflowMeta('0.27.9', 3232, '2017-12-12')
+                nextflow: new NextflowMeta('0.27.9', 3232, '2017-12-12'),
+                manifest: new Manifest()
         )
 
         def file = TestHelper.createInMemTempFile('report.html')
-        def observer = Spy(ReportObserver, constructorArgs: [file])
+        def observer = Spy(new ReportObserver(reportFile: file))
 
         when:
         observer.renderHtml()
@@ -144,6 +148,41 @@ class ReportObserverTest extends Specification {
     }
 
 
+    def 'should escape the command line and error report in the html' () {
+
+        given:
+        def workflow = new WorkflowMetadata(
+                start: OffsetDateTime.now(),
+                complete: OffsetDateTime.now(),
+                workDir: TestHelper.createInMemTempDir(),
+                stats: new WorkflowStats(),
+                nextflow: new NextflowMeta('0.27.9', 3232, '2017-12-12'),
+                wave: new WaveMetadata(false),
+                fusion: new FusionMetadata(false, null),
+                manifest: new Manifest(),
+                success: false,
+                exitStatus: 1,
+                commandLine: "nextflow run main.nf --filter 'a<b && c>d'",
+                errorReport: "Command error:\n  <script>alert(1)</script> & more"
+        )
+
+        def file = TestHelper.createInMemTempFile('report.html')
+        def observer = Spy(new ReportObserver(reportFile: file))
+
+        when:
+        observer.renderHtml()
+        def html = file.text
+        then:
+        1 * observer.getWorkflowMetadata() >> workflow
+        1 * observer.renderSummaryJson() >> '{ }'
+        1 * observer.renderTasksJson() >> '{ }'
+        and:
+        html.contains("<code>nextflow run main.nf --filter 'a&lt;b &amp;&amp; c&gt;d'</code>")
+        html.contains('<pre>Command error:\n  &lt;script&gt;alert(1)&lt;/script&gt; &amp; more</pre>')
+        !html.contains('<script>alert(1)</script>')
+    }
+
+
     def 'should increment workflow stats' () {
         given:
         def workflow = new WorkflowMetadata(
@@ -154,7 +193,7 @@ class ReportObserverTest extends Specification {
 
         def aggregator = Mock(ResourcesAggregator)
         def file = TestHelper.createInMemTempFile('report.html')
-        ReportObserver observer = Spy(ReportObserver, constructorArgs: [file])
+        def observer = Spy(new ReportObserver(reportFile: file))
         observer.getWorkflowMetadata() >> workflow
         observer.@aggregator = aggregator
 
@@ -178,12 +217,12 @@ class ReportObserverTest extends Specification {
         when:
         observer.onTaskComplete(EVENT1)
         then:
-        1 * observer.aggregate(RECORD1) >> null
+        1 * observer.aggregate(RECORD1) >> { }
 
         when:
         observer.onTaskCached(EVENT2)
         then:
-        1 * observer.aggregate(RECORD2) >> null
+        1 * observer.aggregate(RECORD2) >> { }
         observer.records[TASKID2] == RECORD2
 
         when:
@@ -195,9 +234,9 @@ class ReportObserverTest extends Specification {
     def 'should render not tasks payload' () {
 
         given:
-        def observer = Spy(ReportObserver)
+        def observer = Spy(new ReportObserver(new ReportConfig([:]), Path.of('report.html')))
         def BIG = Mock(Map)
-        BIG.size() >> ReportObserver.DEF_MAX_TASKS+1
+        BIG.size() >> ReportConfig.DEF_MAX_TASKS+1
 
         when:
         def result = observer.renderTasksJson()
@@ -208,7 +247,7 @@ class ReportObserverTest extends Specification {
 
     def 'should render tasks payload' () {
         given:
-        def observer = Spy(ReportObserver)
+        def observer = Spy(new ReportObserver(new ReportConfig([:]), Path.of('report.html')))
 
         def TASKID1 = TaskId.of(10)
         def TASKID2 = TaskId.of(20)

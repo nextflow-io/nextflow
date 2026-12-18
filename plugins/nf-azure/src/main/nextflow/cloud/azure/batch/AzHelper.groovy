@@ -1,5 +1,5 @@
 /*
- * Copyright 2021, Microsoft Corp
+ * Copyright 2013-2026, Seqera Labs
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -25,7 +25,6 @@ import com.azure.storage.blob.BlobServiceClient
 import com.azure.storage.blob.BlobServiceClientBuilder
 import com.azure.storage.blob.models.UserDelegationKey
 import com.azure.storage.blob.sas.BlobContainerSasPermission
-import com.azure.storage.blob.sas.BlobSasPermission
 import com.azure.storage.blob.sas.BlobServiceSasSignatureValues
 import com.azure.storage.common.StorageSharedKeyCredential
 import com.azure.storage.common.policy.RequestRetryOptions
@@ -69,16 +68,6 @@ class AzHelper {
     }
 
     static BlobContainerSasPermission CONTAINER_PERMS = new BlobContainerSasPermission()
-            .setAddPermission(true)
-            .setCreatePermission(true)
-            .setDeletePermission(true)
-            .setListPermission(true)
-            .setMovePermission(true)
-            .setReadPermission(true)
-            .setTagsPermission(true)
-            .setWritePermission(true)
-
-    static BlobSasPermission BLOB_PERMS = new BlobSasPermission()
             .setAddPermission(true)
             .setCreatePermission(true)
             .setDeletePermission(true)
@@ -137,7 +126,7 @@ class AzHelper {
     }
 
     static String generateContainerUserDelegationSas(BlobContainerClient client, Duration duration, UserDelegationKey key) {
-       
+
         final startTime = OffsetDateTime.now()
         final indicatedExpiryTime = startTime.plusHours(duration.toHours())
 
@@ -148,7 +137,6 @@ class AzHelper {
         final expiryTime = (indicatedExpiryTime.toEpochSecond() <= maxExpiryTime.toEpochSecond()) ? indicatedExpiryTime : maxExpiryTime
 
         final signature = new BlobServiceSasSignatureValues()
-                .setPermissions(BLOB_PERMS)
                 .setPermissions(CONTAINER_PERMS)
                 .setStartTime(startTime)
                 .setExpiryTime(expiryTime)
@@ -169,17 +157,11 @@ class AzHelper {
         return client.generateAccountSas(signature)
     }
 
-    static String generateAccountSas(String accountName, String accountKey, Duration duration) {
-        final client = getOrCreateBlobServiceWithKey(accountName, accountKey)
-        return generateAccountSas(client, duration)
-    }
-
     @Memoized
-    static synchronized BlobServiceClient getOrCreateBlobServiceWithKey(String accountName, String accountKey) {
+    static synchronized BlobServiceClient getOrCreateBlobServiceWithKey(String accountName, String accountKey, String endpoint) {
         log.debug "Creating Azure blob storage client -- accountName=$accountName; accountKey=${accountKey?.substring(0,5)}.."
 
         final credential = new StorageSharedKeyCredential(accountName, accountKey)
-        final endpoint = String.format(Locale.ROOT, "https://%s.blob.core.windows.net", accountName)
 
         return new BlobServiceClientBuilder()
                 .endpoint(endpoint)
@@ -189,15 +171,13 @@ class AzHelper {
     }
 
     @Memoized
-    static synchronized BlobServiceClient getOrCreateBlobServiceWithToken(String accountName, String sasToken) {
+    static synchronized BlobServiceClient getOrCreateBlobServiceWithToken(String accountName, String sasToken, String endpoint) {
         if( !sasToken )
             throw new IllegalArgumentException("Missing Azure blob SAS token")
         if( sasToken.length()<100 )
             throw new IllegalArgumentException("Invalid Azure blob SAS token -- offending value: $sasToken")
 
         log.debug "Creating Azure blob storage client -- accountName: $accountName; sasToken: ${sasToken?.substring(0,10)}.."
-
-        final endpoint = String.format(Locale.ROOT, "https://%s.blob.core.windows.net", accountName)
 
         return new BlobServiceClientBuilder()
                 .endpoint(endpoint)
@@ -207,10 +187,8 @@ class AzHelper {
     }
 
     @Memoized
-    static synchronized BlobServiceClient getOrCreateBlobServiceWithServicePrincipal(String accountName, String clientId, String clientSecret, String tenantId) {
+    static synchronized BlobServiceClient getOrCreateBlobServiceWithServicePrincipal(String accountName, String clientId, String clientSecret, String tenantId, String endpoint) {
         log.debug "Creating Azure Blob storage client using Service Principal credentials"
-
-        final endpoint = String.format(Locale.ROOT, "https://%s.blob.core.windows.net", accountName)
 
         final credential = new ClientSecretCredentialBuilder()
                 .clientId(clientId)
@@ -226,10 +204,8 @@ class AzHelper {
     }
 
     @Memoized
-    static synchronized BlobServiceClient getOrCreateBlobServiceWithManagedIdentity(String accountName, String clientId) {
+    static synchronized BlobServiceClient getOrCreateBlobServiceWithManagedIdentity(String accountName, String clientId, String endpoint) {
         log.debug "Creating Azure blob storage client using Managed Identity ${clientId ?: '<system-assigned identity>'}"
-
-        final endpoint = String.format(Locale.ROOT, "https://%s.blob.core.windows.net", accountName)
 
         final credentialBuilder = new ManagedIdentityCredentialBuilder()
         if( clientId )

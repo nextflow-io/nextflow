@@ -1,5 +1,5 @@
 /*
- * Copyright 2013-2024, Seqera Labs
+ * Copyright 2013-2026, Seqera Labs
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,6 +16,7 @@
 
 package nextflow.util;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.FileVisitResult;
@@ -44,11 +45,11 @@ import nextflow.Global;
 import nextflow.ISession;
 import nextflow.extension.Bolts;
 import nextflow.extension.FilesEx;
-import nextflow.file.FileHolder;
 import nextflow.io.SerializableMarker;
+import nextflow.script.types.Bag;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-
+import static nextflow.Const.DEFAULT_ROOT;
 import static nextflow.util.CacheHelper.HashMode;
 
 
@@ -66,6 +67,8 @@ public class HashBuilder {
     private static final int HASH_BITS = DEFAULT_HASHING.bits();
 
     private static final int HASH_BYTES = HASH_BITS / 8;
+
+    private static final String SCRIPT_CLASS_PREFIX = "_nf_script_";
 
     private static final Map<String,Object> FIRST_ONLY;
 
@@ -140,14 +143,16 @@ public class HashBuilder {
         else if( value instanceof byte[] )
             hasher.putBytes( (byte[])value );
 
-        else if( value instanceof Object[])
+        else if( value instanceof Object[]) {
             for( Object item : ((Object[])value) )
                 with(item);
+        }
 
-        // note: should map be order invariant as Set ?
+        else if( value instanceof CacheFunnel )
+            ((CacheFunnel)value).funnel(hasher, mode);
+
         else if( value instanceof Map )
-            for( Object item : ((Map)value).values() )
-                with(item);
+            hashUnorderedCollection(hasher, ((Map) value).entrySet(), mode);
 
         else if( value instanceof Map.Entry ) {
             Map.Entry entry = (Map.Entry)value;
@@ -161,9 +166,6 @@ public class HashBuilder {
         else if( value instanceof Collection)
             for( Object item : ((Collection)value) )
                 with(item);
-
-        else if( value instanceof FileHolder )
-            with(((FileHolder) value).getSourceObj());
 
         else if( value instanceof Path )
             hashFile(hasher, (Path)value, mode, basePath);
@@ -182,11 +184,8 @@ public class HashBuilder {
         else if( value instanceof SerializableMarker)
             hasher.putInt( value.hashCode() );
 
-        else if( value instanceof CacheFunnel )
-            ((CacheFunnel)value).funnel(hasher, mode);
-
         else if( value instanceof Enum )
-            hasher.putUnencodedChars( value.getClass().getName() + "." + value );
+            hasher.putUnencodedChars( enumTypeName((Enum)value) + "." + value );
 
         else {
             Bolts.debug1(log, FIRST_ONLY, "[WARN] Unknown hashing type: " + value.getClass());
@@ -223,6 +222,18 @@ public class HashBuilder {
      */
     public static HashCode hashPath(Path path, Path basePath, HashMode mode) {
         return new HashBuilder().withMode(mode).withBasePath(basePath).with(path).build();
+    }
+
+    /**
+     * Get the name of an enum type, excluding the package of types
+     * declared in a script module, since it is derived from the absolute
+     * script path and would break resume when the pipeline is moved.
+     */
+    static private String enumTypeName( Enum value ) {
+        final String name = value.getClass().getName();
+        return name.startsWith(SCRIPT_CLASS_PREFIX)
+            ? name.substring(name.indexOf('.') + 1)
+            : name;
     }
 
     /**
@@ -265,7 +276,7 @@ public class HashBuilder {
             log.warn("Unable to get file attributes file: {} -- Cause: {}", FilesEx.toUriString(path), e.toString());
         }
 
-        if( (mode==HashMode.STANDARD || mode==HashMode.LENIENT) && isAssetFile(path) ) {
+        if( (mode==HashMode.STANDARD || mode==HashMode.LENIENT) && isAssetFile(path, DEFAULT_ROOT) ) {
             if( attrs==null ) {
                 // when file attributes are not avail, or it's a directory
                 // hash the file using the file name path and the repository
@@ -509,12 +520,34 @@ public class HashBuilder {
 
     /**
      * Check if the argument is an asset file i.e. a file that makes part of the
-     * pipeline Git repository
+     * pipeline Git repository.
+     *
+     * <p>Asset files are hashed using their content (SHA-256) rather than metadata
+     * to maintain cache validity across different clones where timestamps may differ
+     * on remote executors like batch processing systems.
+     *
+     * <p>This method checks two locations:
+     * <ol>
+     *   <li>Files under {@code session.getBaseDir()} - the script's working directory</li>
+     *   <li>Files under {@code assetRoot} - the repository root (typically ~/.nextflow/assets)</li>
+     * </ol>
+     *
+     * The distinction is important when executing workflows from subdirectories using
+     * the main-script parameter, as repository assets may exist outside the script's
+     * directory but still be part of the repository.
      *
      * @param path
+     *      The item to check.
+     * @param assetRoot
+     *      Location where assets are being stored (the repository root).
      * @return
+     *      {@code true} if the path is included in the pipeline Git repository,
+     *      {@code false} otherwise.
+     *
+     * @see <a href="https://github.com/nextflow-io/nextflow/issues/6604">Issue #6604</a>
+     * @see <a href="https://github.com/nextflow-io/nextflow/pull/6605">PR #6605</a>
      */
-    static protected boolean isAssetFile(Path path) {
+    static public boolean isAssetFile(Path path, File assetRoot) {
         final ISession session = Global.getSession();
         if( session==null )
             return false;
@@ -524,8 +557,11 @@ public class HashBuilder {
         // if the file belong to different file system, cannot be a file belonging to the repo
         if( session.getBaseDir().getFileSystem()!=path.getFileSystem() )
             return false;
-        // if the file is in the same directory as the base dir it's a asset by definition
-        return path.startsWith(session.getBaseDir());
+        // Check both the script's base directory and the repository root.
+        // This handles cases where a workflow is executed from a subdirectory
+        // (using the main-script parameter) but references assets elsewhere in the repo.
+        // The assetRoot check ensures these non-sibling assets are still recognized.
+        return path.startsWith(session.getBaseDir()) || path.startsWith(assetRoot.toPath());
     }
 
 }

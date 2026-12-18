@@ -1,5 +1,5 @@
 /*
- * Copyright 2022-2023, Pawsey Supercomputing Research Centre
+ * Copyright 2013-2026, Seqera Labs
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -116,7 +116,7 @@ class SpackCacheTest extends Specification {
         then:
         1 * cache.spackPrefixPath(ENV,null) >> PREFIX
         0 * cache.isYamlFilePath(ENV)
-        1 * cache.runCommand( "spack env activate $PREFIX ; spack install -y ; spack env deactivate" ) >> null
+        1 * cache.runCommand( "spack env activate $PREFIX ; spack install -y ; spack env deactivate" ) >> { }
         result == PREFIX
 
         when:
@@ -125,9 +125,34 @@ class SpackCacheTest extends Specification {
         then:
         1 * cache.isYamlFilePath(ENV)
         0 * cache.makeAbsolute(_)
-        1 * cache.runCommand( "spack env create -d $PREFIX ; spack env activate $PREFIX ; spack add $ENV ; spack env view enable ; spack config add concretizer:unify:true ; spack config add concretizer:reuse:false ; spack concretize -f ; spack install -y ; spack env deactivate" ) >> null
+        1 * cache.runCommand( "spack env create -d $PREFIX ; spack env activate $PREFIX ; spack add $ENV ; spack env view enable ; spack config add concretizer:unify:true ; spack config add concretizer:reuse:false ; spack concretize -f ; spack install -y ; spack env deactivate" ) >> { }
         result == PREFIX
 
+    }
+
+    def 'should delete a non-empty env directory when the creation fails' () {
+        given:
+        def ENV = 'bwa@1.1.1'
+        def folder = Files.createTempDirectory('test')
+        def PREFIX = folder.resolve('env')
+        def cache = Spy(SpackCache)
+
+        when:
+        cache.createLocalSpackEnv0(ENV, PREFIX, null)
+        then:
+        // the command fails after the env has been created, e.g. in the install stage
+        1 * cache.runCommand(_) >> {
+            Files.createDirectories(PREFIX.resolve('.spack-env'))
+            Files.createFile(PREFIX.resolve('spack.yaml'))
+            throw new IllegalStateException('Failed to create Spack environment')
+        }
+        and:
+        thrown(IllegalStateException)
+        and:
+        !Files.exists(PREFIX)
+
+        cleanup:
+        folder?.deleteDir()
     }
 
     def 'should create spack env with options' () {
@@ -144,7 +169,7 @@ class SpackCacheTest extends Specification {
         then:
         1 * cache.isYamlFilePath(ENV)
         0 * cache.makeAbsolute(_)
-        1 * cache.runCommand( "spack env create -d $PREFIX ; spack env activate $PREFIX ; spack add $ENV ; spack env view enable ; spack config add concretizer:unify:true ; spack config add concretizer:reuse:false ; spack config add packages:all:target:[$ARCH] ; spack concretize -f ; spack install -n -j 2 -y ; spack env deactivate" ) >> null
+        1 * cache.runCommand( "spack env create -d $PREFIX ; spack env activate $PREFIX ; spack add $ENV ; spack env view enable ; spack config add concretizer:unify:true ; spack config add concretizer:reuse:false ; spack config add packages:all:target:[$ARCH] ; spack concretize -f ; spack install -n -j 2 -y ; spack env deactivate" ) >> { }
         result == PREFIX
     }
 
@@ -162,7 +187,7 @@ class SpackCacheTest extends Specification {
         then:
         1 * cache.isYamlFilePath(ENV)
         0 * cache.makeAbsolute(_)
-        1 * cache.runCommand( "spack env create -d $PREFIX ; spack env activate $PREFIX ; spack add $ENV ; spack env view enable ; spack config add concretizer:unify:true ; spack config add concretizer:reuse:false ; spack config add packages:all:target:[$ARCH] ; spack concretize -f ; spack install -j 2 -y ; spack env deactivate" ) >> null
+        1 * cache.runCommand( "spack env create -d $PREFIX ; spack env activate $PREFIX ; spack add $ENV ; spack env view enable ; spack config add concretizer:unify:true ; spack config add concretizer:reuse:false ; spack config add packages:all:target:[$ARCH] ; spack concretize -f ; spack install -j 2 -y ; spack env deactivate" ) >> { }
         result == PREFIX
     }
 
@@ -179,7 +204,7 @@ class SpackCacheTest extends Specification {
         then:
         1 * cache.isYamlFilePath(ENV)
         1 * cache.makeAbsolute(ENV) >> Paths.get('/usr/base').resolve(ENV)
-        1 * cache.runCommand( "spack env create -d $PREFIX /usr/base/$ENV ; spack env activate $PREFIX ; spack env view enable ; spack config add concretizer:unify:true ; spack config add concretizer:reuse:false ; spack concretize -f ; spack install -y ; spack env deactivate" ) >> null
+        1 * cache.runCommand( "spack env create -d $PREFIX /usr/base/$ENV ; spack env activate $PREFIX ; spack env view enable ; spack config add concretizer:unify:true ; spack config add concretizer:reuse:false ; spack concretize -f ; spack install -y ; spack env deactivate" ) >> { }
         result == PREFIX
 
     }
@@ -187,7 +212,8 @@ class SpackCacheTest extends Specification {
     def 'should get options from the config' () {
 
         when:
-        def cache = new SpackCache(new SpackConfig())
+        def config = new SpackConfig()
+        def cache = new SpackCache(config)
         then:
         cache.createTimeout.minutes == 60
         cache.configCacheDir0 == null
@@ -195,7 +221,8 @@ class SpackCacheTest extends Specification {
         cache.parallelBuilds == null
 
         when:
-        cache = new SpackCache(new SpackConfig(createTimeout: '5 min', cacheDir: '/spack/cache', checksum: false, parallelBuilds: 2))
+        config = new SpackConfig([createTimeout: '5 min', cacheDir: '/spack/cache', checksum: false, parallelBuilds: 2], [:])
+        cache = new SpackCache(config)
         then:
         cache.createTimeout.minutes == 5
         cache.configCacheDir0 == Paths.get('/spack/cache')
@@ -207,7 +234,7 @@ class SpackCacheTest extends Specification {
 
         given:
         def folder = Files.createTempDirectory('test'); folder.deleteDir()
-        def config = new SpackConfig(cacheDir: folder.toString())
+        def config = new SpackConfig([cacheDir: folder.toString()], [:])
         SpackCache cache = Spy(SpackCache, constructorArgs: [config])
 
         when:
@@ -225,7 +252,7 @@ class SpackCacheTest extends Specification {
 
         given:
         def folder = Paths.get('.test-spack-cache-' + Math.random())
-        def config = new SpackConfig(cacheDir: folder.toString())
+        def config = new SpackConfig([cacheDir: folder.toString()], [:])
         SpackCache cache = Spy(SpackCache, constructorArgs: [config])
 
         when:
@@ -274,5 +301,23 @@ class SpackCacheTest extends Specification {
 
         cleanup:
         folder?.deleteDir()
+    }
+
+    def 'should cache the same env with and without arch separately' () {
+        given:
+        // use a unique env name, since the cache is static
+        def ENV = "foo-${System.nanoTime()}".toString()
+        def cache = Spy(SpackCache)
+
+        when:
+        def noArch = cache.getCachePathFor(ENV, null)
+        def withArch = cache.getCachePathFor(ENV, 'x86_64')
+        def noArchAgain = cache.getCachePathFor(ENV, null)
+        then:
+        1 * cache.createLocalSpackEnv(ENV, null) >> Paths.get('/spack/no-arch')
+        1 * cache.createLocalSpackEnv(ENV, 'x86_64') >> Paths.get('/spack/x86_64')
+        noArch == Paths.get('/spack/no-arch')
+        withArch == Paths.get('/spack/x86_64')
+        noArchAgain == noArch
     }
 }

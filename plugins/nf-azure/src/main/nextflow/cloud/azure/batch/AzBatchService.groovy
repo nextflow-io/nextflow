@@ -1,5 +1,5 @@
 /*
- * Copyright 2021, Microsoft Corp
+ * Copyright 2013-2026, Seqera Labs
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -23,20 +23,22 @@ import java.nio.file.Path
 import java.time.Duration
 import java.time.Instant
 import java.time.temporal.ChronoUnit
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeoutException
-import java.util.function.Predicate
+import dev.failsafe.function.CheckedPredicate
 
 import com.azure.compute.batch.BatchClient
 import com.azure.compute.batch.BatchClientBuilder
+import com.azure.compute.batch.models.AllocationState
 import com.azure.compute.batch.models.AutoUserScope
 import com.azure.compute.batch.models.AutoUserSpecification
 import com.azure.compute.batch.models.AzureFileShareConfiguration
-import com.azure.compute.batch.models.BatchJobCreateContent
+import com.azure.compute.batch.models.BatchJobCreateParameters
 import com.azure.compute.batch.models.BatchJobConstraints
-import com.azure.compute.batch.models.BatchJobUpdateContent
+import com.azure.compute.batch.models.BatchJobUpdateParameters
 import com.azure.compute.batch.models.BatchNodeFillType
 import com.azure.compute.batch.models.BatchPool
-import com.azure.compute.batch.models.BatchPoolCreateContent
+import com.azure.compute.batch.models.BatchPoolCreateParameters
 import com.azure.compute.batch.models.BatchPoolInfo
 import com.azure.compute.batch.models.BatchPoolState
 import com.azure.compute.batch.models.BatchStartTask
@@ -44,16 +46,18 @@ import com.azure.compute.batch.models.BatchSupportedImage
 import com.azure.compute.batch.models.BatchTask
 import com.azure.compute.batch.models.BatchTaskConstraints
 import com.azure.compute.batch.models.BatchTaskContainerSettings
-import com.azure.compute.batch.models.BatchTaskCreateContent
+import com.azure.compute.batch.models.BatchTaskCreateParameters
 import com.azure.compute.batch.models.BatchTaskSchedulingPolicy
-import com.azure.compute.batch.models.ContainerConfiguration
+import com.azure.compute.batch.models.BatchContainerConfiguration
 import com.azure.compute.batch.models.ContainerRegistryReference
 import com.azure.compute.batch.models.ContainerType
 import com.azure.compute.batch.models.ElevationLevel
-import com.azure.compute.batch.models.MetadataItem
+import com.azure.compute.batch.models.ImageVerificationType
+import com.azure.compute.batch.models.BatchVmImageReference
+import com.azure.compute.batch.models.BatchMetadataItem
 import com.azure.compute.batch.models.MountConfiguration
 import com.azure.compute.batch.models.NetworkConfiguration
-import com.azure.compute.batch.models.OnAllBatchTasksComplete
+import com.azure.compute.batch.models.BatchAllTasksCompleteMode
 import com.azure.compute.batch.models.OutputFile
 import com.azure.compute.batch.models.OutputFileBlobContainerDestination
 import com.azure.compute.batch.models.OutputFileDestination
@@ -66,7 +70,6 @@ import com.azure.core.credential.AzureNamedKeyCredential
 import com.azure.core.credential.TokenCredential
 import com.azure.core.exception.ClientAuthenticationException
 import com.azure.core.exception.HttpResponseException
-import com.azure.core.exception.ResourceNotFoundException
 import com.azure.core.http.rest.PagedIterable
 import com.azure.identity.ClientSecretCredentialBuilder
 import com.azure.identity.ManagedIdentityCredentialBuilder
@@ -90,8 +93,10 @@ import nextflow.cloud.azure.config.CopyToolInstallMode
 import nextflow.cloud.azure.nio.AzPath
 import nextflow.cloud.types.CloudMachineInfo
 import nextflow.cloud.types.PriceModel
+import nextflow.file.FileHelper
 import nextflow.fusion.FusionHelper
 import nextflow.fusion.FusionScriptLauncher
+import nextflow.platform.ResourceLabelPolicy
 import nextflow.processor.TaskRun
 import nextflow.util.CacheHelper
 import nextflow.util.MemoryUnit
@@ -108,7 +113,7 @@ import reactor.core.publisher.Flux
 @CompileStatic
 class AzBatchService implements Closeable {
 
-    static private final String AZCOPY_URL = 'https://github.com/nextflow-io/azcopy-tool/raw/linux_amd64_10.8.0/azcopy'
+    static private final String AZCOPY_URL = 'https://github.com/nextflow-io/azcopy-tool/raw/linux_amd64_10.34.1/azcopy'
 
     static private final long _1GB = 1 << 30
 
@@ -118,9 +123,21 @@ class AzBatchService implements Closeable {
 
     Map<AzJobKey,String> allJobIds = new HashMap<>(50)
 
+    private final Map<String,String> jobPoolIds = new ConcurrentHashMap<>()
+
+    private final Map<String,Optional<String>> poolAllocationErrors = new ConcurrentHashMap<>()
+
+    private final Map<String,Long> poolAllocationChecks = new ConcurrentHashMap<>()
+
+    /**
+     * Autoscale pools created by this run with the default formula, which can drop to
+     * zero nodes when the first resize fails and no task samples are collected
+     */
+    private final Set<String> defaultFormulaPools = ConcurrentHashMap.newKeySet()
+
     AzBatchService(AzBatchExecutor executor) {
         assert executor
-        this.config = executor.config
+        this.config = executor.azConfig
     }
 
     protected AzVmPoolSpec getPoolSpec(String poolId) {
@@ -244,7 +261,7 @@ class AzBatchService implements Closeable {
 
         // Calculate weighted scores
         double score = 0.0
-        
+
         // CPU score - heavily weight exact matches
         double cpuScore = Math.abs(cpus - vmCores)
         score += cpuScore * 10  // Give more weight to CPU match
@@ -258,7 +275,7 @@ class AzBatchService implements Closeable {
             score += memScore
         }
 
-        // Disk score if specified  
+        // Disk score if specified
         if( disk ) {
             double diskGb = disk.toGiga()
             if( diskGb > vmDiskGb )
@@ -388,103 +405,6 @@ class AzBatchService implements Closeable {
         return builder.buildClient()
     }
 
-    /**
-     * Determines the pool allocation mode of the Azure Batch account
-     * @return The pool allocation mode ('BatchService' or 'UserSubscription'), or null if it cannot be determined
-     */
-    @Memoized
-    protected String getPoolAllocationMode() {
-        try {
-            // Get batch account name from endpoint
-            final accountName = extractAccountName(config.batch().endpoint)
-            if (!accountName) {
-                log.debug "[AZURE BATCH] Cannot extract account name from endpoint"
-                return null
-            }
-            
-            // Get subscription ID
-            final subscriptionId = config.batch().subscriptionId
-            if (!subscriptionId) {
-                log.debug "[AZURE BATCH] No subscription ID configured. Set azure.batch.subscriptionId or AZURE_SUBSCRIPTION_ID"
-                return null
-            }
-            
-            // Get Azure credentials
-            final credential = getAzureCredential()
-            if (!credential) {
-                log.debug "[AZURE BATCH] No valid credentials for Azure Resource Manager"
-                return null
-            }
-            
-            // Create BatchManager with proper configuration
-            final batchManager = createBatchManager(credential, subscriptionId)
-            
-            // Find the batch account
-            return findBatchAccountPoolMode(batchManager, accountName)
-            
-        } catch (Exception e) {
-            log.warn "[AZURE BATCH] Failed to determine pool allocation mode: ${e.message}", e
-            return null
-        }
-    }
-    
-    /**
-     * Extract account name from batch endpoint URL
-     */
-    private String extractAccountName(String endpoint) {
-        if (!endpoint) return null
-        // Format: https://accountname.region.batch.azure.com
-        return endpoint.split('\\.')[0].replace('https://', '')
-    }
-    
-    /**
-     * Get Azure credentials based on configuration
-     */
-    private TokenCredential getAzureCredential() {
-        if (config.managedIdentity().isConfigured()) {
-            return createBatchCredentialsWithManagedIdentity()
-        } else if (config.activeDirectory().isConfigured()) {
-            return createBatchCredentialsWithServicePrincipal()
-        }
-        return null
-    }
-    
-    /**
-     * Create and configure BatchManager
-     */
-    private com.azure.resourcemanager.batch.BatchManager createBatchManager(TokenCredential credential, String subscriptionId) {
-        // AzureProfile requires: (tenantId, subscriptionId, environment)
-        // We pass null for tenantId to use the default from the credential
-        final profile = new com.azure.core.management.profile.AzureProfile(
-            null, 
-            subscriptionId,
-            com.azure.core.management.AzureEnvironment.AZURE
-        )
-        
-        // Use configure().authenticate() pattern to ensure proper initialization
-        return com.azure.resourcemanager.batch.BatchManager
-            .configure()
-            .authenticate(credential, profile)
-    }
-    
-    /**
-     * Find batch account and return its pool allocation mode
-     */
-    private String findBatchAccountPoolMode(com.azure.resourcemanager.batch.BatchManager batchManager, String accountName) {
-        log.debug "[AZURE BATCH] Searching for account '${accountName}'"
-        
-        for (batchAccount in batchManager.batchAccounts().list()) {
-            if (batchAccount.name() == accountName) {
-                final poolMode = batchAccount.poolAllocationMode()
-                log.debug "[AZURE BATCH] Found account with pool allocation mode: ${poolMode}"
-                return poolMode?.toString()
-            }
-        }
-        
-        log.debug "[AZURE BATCH] Account '${accountName}' not found in subscription"
-        return null
-    }
-
     AzTaskKey submitTask(TaskRun task) {
         final poolId = getOrCreatePool(task)
         final jobId = getOrCreateJob(poolId, task)
@@ -525,6 +445,7 @@ class AzBatchService implements Closeable {
         final jobId = createJob0(poolId,task)
         // add to the map
         allJobIds[mapKey] = jobId
+        jobPoolIds[jobId] = poolId
         return jobId
     }
 
@@ -542,14 +463,63 @@ class AzBatchService implements Closeable {
         log.debug "[AZURE BATCH] created job for ${task.processor.name} with pool ${poolId}"
         // create a batch job
         final jobId = makeJobId(task)
-        final content = new BatchJobCreateContent(jobId, new BatchPoolInfo(poolId: poolId))
+        final content = new BatchJobCreateParameters(jobId, new BatchPoolInfo(poolId: poolId))
 
         if (config.batch().jobMaxWallClockTime) {
             content.setConstraints(createJobConstraints(config.batch().jobMaxWallClockTime))
         }
-        
-        apply(() -> client.createJob(content))
+
+        applyCreateJob(content)
         return jobId
+    }
+
+    protected void applyCreateJob(BatchJobCreateParameters content) {
+        final maxRetries = config.batch().maxJobQuotaRetries
+        final retryDelay = config.batch().jobQuotaRetryDelay
+
+        // define retry condition for job quota errors
+        final cond = new CheckedPredicate<? extends Throwable>() {
+            @Override
+            boolean test(Throwable t) {
+                return t instanceof HttpResponseException && isJobQuotaError((HttpResponseException) t)
+            }
+        }
+
+        final listener = new EventListener<ExecutionAttemptedEvent<Object>>() {
+            @Override
+            void accept(ExecutionAttemptedEvent<Object> event) throws Throwable {
+                log.warn "Azure Batch active job quota reached - waiting ${retryDelay} before retry (attempt ${event.attemptCount} of ${maxRetries})"
+            }
+        }
+
+        // create a retry policy with fixed delay for quota errors
+        final policy = RetryPolicy.builder()
+                .handleIf(cond)
+                .withDelay(Duration.ofMillis(retryDelay.toMillis()))
+                .withMaxAttempts(maxRetries + 1)
+                .onRetry(listener)
+                .build()
+
+        try {
+            Failsafe.with(policy).get(() -> { createJobRequest(content); return null })
+        }
+        catch (HttpResponseException e) {
+            if (isJobQuotaError(e))
+                throw new IllegalStateException("Azure Batch active job quota reached - exceeded maximum number of retries ($maxRetries). Consider increasing 'azure.batch.maxJobQuotaRetries' or reducing the number of concurrent jobs", e)
+            throw e
+        }
+    }
+
+    protected void createJobRequest(BatchJobCreateParameters content) {
+        apply(() -> client.createJob(content))
+    }
+
+    protected boolean isJobQuotaError(HttpResponseException e) {
+        if (e.response.statusCode != 409)
+            return false
+        if (e.message?.contains('ActiveJobAndScheduleQuotaReached'))
+            return true
+        return toString(e.response.body)?.contains('ActiveJobAndScheduleQuotaReached')
     }
 
     String makeJobId(TaskRun task) {
@@ -566,19 +536,24 @@ class AzBatchService implements Closeable {
         return key.size()>MAX_LEN ? key.substring(0,MAX_LEN) : key
     }
 
-    protected BatchTaskCreateContent createTask(String poolId, String jobId, TaskRun task) {
+    protected BatchTaskCreateParameters createTask(String poolId, String jobId, TaskRun task) {
         assert poolId, 'Missing Azure Batch poolId argument'
         assert jobId, 'Missing Azure Batch jobId argument'
         assert task, 'Missing Azure Batch task argument'
 
+        // Fusion with a node managed identity reads and writes the work dir itself, so no SAS is needed
+        final sasless = useNodeIdentity()
         final sas = config.storage().sasToken
-        if( !sas )
+        if( !sas && !sasless )
             throw new IllegalArgumentException("Missing Azure Blob storage SAS token")
 
         final container = task.getContainer()
         if( !container )
             throw new IllegalArgumentException("Missing container image for process: $task.name")
-        final taskId = "nf-${task.hash.toString()}"
+        // every attempt of a task shares its hash: the work dir's attempt suffix (`-N`) keeps their ids
+        // apart, since a failed task is kept in the job by default
+        final attempt = FileHelper.getAttemptFromPath(task.workDir)
+        final taskId = "nf-${task.hash.toString()}${attempt > 1 ? "-${attempt}" : ''}"
         // get the pool config
         final pool = getPoolSpec(poolId)
         if( !pool )
@@ -611,7 +586,7 @@ class AzBatchService implements Closeable {
             // Create the FusionScriptLauncher from the TaskBean
             final taskBean = task.toTaskBean()
             final launcher = FusionScriptLauncher.create(taskBean, 'az')
-            
+
             // Add container options
             opts += "--privileged "
 
@@ -622,7 +597,7 @@ class AzBatchService implements Closeable {
                     opts += "-e $it.key=$it.value "
                 }
             }
-            
+
             // Get the fusion submit command
             final List<String> cmdList = launcher.fusionSubmitCli(task)
             fusionCmd = cmdList ? String.join(' ', cmdList) : null
@@ -642,18 +617,18 @@ class AzBatchService implements Closeable {
         final constraints = taskConstraints(task)
 
         log.trace "[AZURE BATCH] Submitting task: $taskId, cpus=${task.config.getCpus()}, mem=${task.config.getMemory()?:'-'}, slots: $slots"
-        return new BatchTaskCreateContent(taskId, cmd)
+        return new BatchTaskCreateParameters(taskId, cmd)
                 .setUserIdentity(userIdentity(pool.opts.privileged, pool.opts.runAs, AutoUserScope.TASK))
                 .setContainerSettings(containerOpts)
-                .setResourceFiles(resourceFileUrls(task, sas))
-                .setOutputFiles(outputFileUrls(task, sas))
+                .setResourceFiles(sasless ? List.<ResourceFile>of() : resourceFileUrls(task, sas))
+                .setOutputFiles(sasless ? List.<OutputFile>of() : outputFileUrls(task, sas))
                 .setRequiredSlots(slots)
                 .setConstraints(constraints)
     }
 
     /**
      * Create task constraints based on the task configuration
-     * 
+     *
      * @param task The task run to create constraints for
      * @return The BatchTaskConstraints object
      */
@@ -688,9 +663,18 @@ class AzBatchService implements Closeable {
         return result
     }
 
+    /**
+     * Whether Fusion runs with a node managed identity, so tasks need no SAS token
+     */
+    protected boolean useNodeIdentity() {
+        return FusionHelper.isFusionEnabled((Session)Global.session)
+            && (config.storage().nodeIdentity || config.batch().poolIdentityClientId)
+    }
+
     protected List<ResourceFile> resourceFileUrls(TaskRun task, String sas) {
         final cmdRun = (AzPath) task.workDir.resolve(TaskRun.CMD_RUN)
         final cmdScript = (AzPath) task.workDir.resolve(TaskRun.CMD_SCRIPT)
+        final cmdInfile = (AzPath) task.workDir.resolve(TaskRun.CMD_INFILE)
 
         final resFiles = new ArrayList(10)
 
@@ -711,7 +695,7 @@ class AzBatchService implements Closeable {
 
         if( task.stdin ) {
             resFiles << new ResourceFile()
-                    .setHttpUrl(AzHelper.toHttpUrl(cmdScript, sas))
+                    .setHttpUrl(AzHelper.toHttpUrl(cmdInfile, sas))
                     .setFilePath(TaskRun.CMD_INFILE)
         }
 
@@ -744,12 +728,14 @@ class AzBatchService implements Closeable {
     protected BatchSupportedImage getImage(AzPoolOpts opts) {
         PagedIterable<BatchSupportedImage> images = apply(() -> client.listSupportedImages())
 
+        final available = new ArrayList<String>()
         for (BatchSupportedImage it : images) {
+            available.add("${it.imageReference.publisher}:${it.imageReference.offer}:${it.nodeAgentSkuId}:${it.osType}:${it.verificationType}".toString())
             if( !it.nodeAgentSkuId.equalsIgnoreCase(opts.sku) )
                 continue
             if( it.osType != opts.osType )
                 continue
-            if( it.verificationType != opts.verification )
+            if( !opts.allowUnverifiedImages && it.verificationType != ImageVerificationType.VERIFIED )
                 continue
             if( !it.imageReference.publisher.equalsIgnoreCase(opts.publisher) )
                 continue
@@ -757,7 +743,12 @@ class AzBatchService implements Closeable {
                 return it
         }
 
-        throw new IllegalStateException("Cannot find a matching VM image with publisher=$opts.publisher; offer=$opts.offer; OS type=$opts.osType; verification type=$opts.verification")
+        log.debug "[AZURE BATCH] No VM image matching sku=$opts.sku; publisher=$opts.publisher; offer=$opts.offer; OS type=$opts.osType; allow unverified images=${opts.allowUnverifiedImages} - supported images: $available"
+        throw new IllegalStateException("Cannot find a matching VM image with publisher=$opts.publisher; offer=$opts.offer; OS type=$opts.osType; allow unverified images=${opts.allowUnverifiedImages}")
+    }
+
+    protected BatchVmImageReference customImageReference(AzPoolOpts opts) {
+        return new BatchVmImageReference().setVirtualMachineImageId(opts.virtualMachineImageId)
     }
 
     protected AzVmPoolSpec specFromPoolConfig(String poolId) {
@@ -796,22 +787,123 @@ class AzBatchService implements Closeable {
             throw new IllegalArgumentException(msg)
         }
 
-        final metadata = task.config.getResourceLabels()
+        // normalise the auto-derived labels for the Azure Batch metadata syntax; the labels
+        // declared by the process are applied verbatim. Note: the pool id is derived from this
+        // map, therefore a label changing at each run implies a new auto-pool at each run
+        final metadata = task.config.getResourceLabels(ResourceLabelPolicy.AZURE)
         final key = CacheHelper.hasher([vmType.name, opts, metadata]).hash().toString()
         final poolId = "nf-pool-$key-$vmType.name"
         return new AzVmPoolSpec(poolId: poolId, vmType: vmType, opts: opts, metadata: metadata)
     }
 
+    /**
+     * Resize error codes that are transient/retryable. A pool carrying only these
+     * errors can recover on the next resize, so submission should not be blocked.
+     * Compared case-insensitively.
+     */
+    private static final List<String> TRANSIENT_RESIZE_ERROR_CODES = ['AllocationTimedout', 'AllocationFailed']
+
+    private static final Duration POOL_ALLOCATION_CHECK_INTERVAL = Duration.ofMinutes(1)
+
     protected void checkPool(BatchPool pool, AzVmPoolSpec spec) {
         if( pool.state != BatchPoolState.ACTIVE ) {
             throw new IllegalStateException("Azure Batch pool '${pool.id}' not in active state")
         }
-        else if ( pool.resizeErrors && pool.currentDedicatedNodes==0 && pool.currentLowPriorityNodes==0 ) {
-            throw new IllegalStateException("Azure Batch pool '${pool.id}' has resize errors and no agents are available")
+        final resizeError = resizeError(pool)
+        if( resizeError ) {
+            throw new IllegalStateException(resizeError)
         }
         if( pool.taskSlotsPerNode != spec.vmType.numberOfCores ) {
             throw new IllegalStateException("Azure Batch pool '${pool.id}' slots per node does not match the VM num cores (slots: ${pool.taskSlotsPerNode}, cores: ${spec.vmType.numberOfCores})")
         }
+    }
+
+    /**
+     * @return A message describing the pool resize errors when they leave the pool without
+     *      any node and cannot be recovered, or {@code null} otherwise
+     */
+    protected String resizeError(BatchPool pool) {
+        if( !pool.resizeErrors || pool.currentDedicatedNodes!=0 || pool.currentLowPriorityNodes!=0 )
+            return null
+        // Azure Batch persists the last resize error on the pool and only clears it on the next resize.
+        // For a steady autoscale pool carrying only transient errors, a pending task is what triggers
+        // a fresh resize (which clears the stale error), so do not block recovery.
+        if( isRecoverableResizeError(pool) ) {
+            log.warn "Azure Batch pool '${pool.id}' has recoverable resize errors and no agents; waiting for a fresh resize - ${pool.resizeErrors*.code}"
+            return null
+        }
+        final errors = pool.resizeErrors.collect { it.message ? "${it.code}: ${it.message}".toString() : it.code }
+        return "Azure Batch pool '${pool.id}' has resize errors and no agents are available - ${errors.join('; ')}"
+    }
+
+    /**
+     * Check whether the pool of a queued task failed to allocate any node.
+     *
+     * Fixed-size pools are checked because they never retry a failed resize. Autoscale pools can
+     * still grow once quota or capacity frees up, so they are skipped, except a pool created by
+     * this run with the default formula that never allocated a node and settled at a zero target.
+     * The pool is looked up at most once per {@link #POOL_ALLOCATION_CHECK_INTERVAL} until the
+     * outcome is known, then it is kept for the rest of the run and shared by all tasks on that pool.
+     *
+     * @return The pool resize error message, or {@code null} when the task can keep waiting
+     */
+    String poolAllocationError(AzTaskKey key) {
+        final poolId = jobPoolIds.get(key.jobId)
+        if( !poolId )
+            return null
+        final known = poolAllocationErrors.get(poolId)
+        if( known != null )
+            return known.orElse(null)
+        final now = System.currentTimeMillis()
+        final last = poolAllocationChecks.get(poolId)
+        if( last!=null && now - last < getPoolAllocationCheckInterval().toMillis() )
+            return null
+        poolAllocationChecks.put(poolId, now)
+        final pool = fetchPoolQuietly(poolId)
+        if( !pool )
+            return null
+        if( pool.isEnableAutoScale() ) {
+            if( !defaultFormulaPools.contains(poolId) || pool.currentDedicatedNodes!=0 || pool.currentLowPriorityNodes!=0 ) {
+                poolAllocationErrors.put(poolId, Optional.empty())
+                return null
+            }
+            // the default formula retries one node during the first intervals, so wait for a zero target
+            if( pool.targetDedicatedNodes!=0 || pool.targetLowPriorityNodes!=0 )
+                return null
+        }
+        // a pool just created is still resizing, check it again later
+        if( pool.allocationState != AllocationState.STEADY )
+            return null
+        final error = resizeError(pool)
+        // an autoscale pool with only transient errors may still resize, check it again later
+        if( error || !pool.isEnableAutoScale() )
+            poolAllocationErrors.put(poolId, Optional.ofNullable(error))
+        return error
+    }
+
+    protected Duration getPoolAllocationCheckInterval() {
+        return POOL_ALLOCATION_CHECK_INTERVAL
+    }
+
+    protected BatchPool fetchPoolQuietly(String poolId) {
+        try {
+            return getPool(poolId)
+        }
+        catch( Exception e ) {
+            log.debug "[AZURE BATCH] Unable to fetch pool '$poolId' - ${e.message}"
+            return null
+        }
+    }
+
+    /**
+     * A resize error is recoverable when the pool can clear it on its own: it is autoscale-enabled
+     * (so a new task will trigger a fresh resize), it is steady (not currently resizing/stopping),
+     * and every recorded resize error is a transient/retryable code.
+     */
+    protected boolean isRecoverableResizeError(BatchPool pool) {
+        return pool.isEnableAutoScale() &&
+                pool.allocationState == AllocationState.STEADY &&
+                pool.resizeErrors?.every { err -> TRANSIENT_RESIZE_ERROR_CODES.any { it.equalsIgnoreCase(err.code) } }
     }
 
     protected void checkPoolId(String poolId) {
@@ -876,8 +968,10 @@ class AzBatchService implements Closeable {
         catch (IllegalArgumentException | ClientAuthenticationException e) {
             throw e
         }
-        catch (ResourceNotFoundException ignored) {
-            return null
+        catch (HttpResponseException e) {
+            if( e.response?.statusCode == 404 )
+                return null
+            throw e
         }
     }
 
@@ -888,7 +982,7 @@ class AzBatchService implements Closeable {
          *
          * https://github.com/MicrosoftDocs/azure-docs/blob/master/articles/batch/batch-docker-container-workloads.md#:~:text=Run%20container%20applications%20on%20Azure,compatible%20containers%20on%20the%20nodes.
          */
-        final containerConfig = new ContainerConfiguration(ContainerType.DOCKER_COMPATIBLE)
+        final containerConfig = new BatchContainerConfiguration(ContainerType.DOCKER_COMPATIBLE)
         final registryOpts = config.registry()
 
         if( registryOpts && registryOpts.isConfigured() ) {
@@ -901,45 +995,55 @@ class AzBatchService implements Closeable {
             log.debug "[AZURE BATCH] Connecting Azure Batch pool to Container Registry '$registryOpts.server'"
         }
 
-        final image = getImage(opts)
+        final BatchVmImageReference imageRef
+        final String nodeAgentSkuId
+        if( opts.virtualMachineImageId ) {
+            imageRef = customImageReference(opts)
+            nodeAgentSkuId = opts.sku
+            log.debug "[AZURE BATCH] Using custom VM image from Compute Gallery: $opts.virtualMachineImageId (node agent SKU: $nodeAgentSkuId)"
+        }
+        else {
+            final image = getImage(opts)
+            imageRef = image.imageReference
+            nodeAgentSkuId = image.nodeAgentSkuId
+        }
 
-        new VirtualMachineConfiguration(image.imageReference, image.nodeAgentSkuId)
+        new VirtualMachineConfiguration(imageRef, nodeAgentSkuId)
                 .setContainerConfiguration(containerConfig)
     }
 
 
     protected BatchStartTask createStartTask(AzStartTaskOpts opts) {
         log.trace "AzStartTaskOpts: ${opts}"
-        final startCmd = new ArrayList<String>(5)
         final resourceFiles = new ArrayList<ResourceFile>()
+        String script = opts.script
 
-        // If enabled, append azcopy installer to start task command
+        // If enabled, prepend the azcopy installer to the start task command
         if( config.batch().getCopyToolInstallMode() == CopyToolInstallMode.node ) {
-            startCmd << 'bash -c "chmod +x azcopy && mkdir \$AZ_BATCH_NODE_SHARED_DIR/bin/ && cp azcopy \$AZ_BATCH_NODE_SHARED_DIR/bin/"'
+            final install = 'chmod +x azcopy && mkdir -p \$AZ_BATCH_NODE_SHARED_DIR/bin/ && cp azcopy \$AZ_BATCH_NODE_SHARED_DIR/bin/'
+            // Group the user script so a failed install skips all of it, not just its first line.
+            // The newline before } keeps trailing comments and heredocs in the user script safe.
+            script = script ? "${install} && {\n${script}\n}".toString() : install
             resourceFiles << new ResourceFile()
                 .setHttpUrl(AZCOPY_URL)
                 .setFilePath('azcopy')
         }
 
-        // Get any custom start task command
-        if ( opts.script ) {
-            startCmd << "bash -c '${opts.script.replace(/'/,/''/)}'".toString()
-        }
-
         // If there is no start task contents we return a null to indicate no start task
-        if( !startCmd ) {
+        if( !script ) {
             return null
         }
 
-        // otherwise return a StartTask object with the start task command and resource files
-        return new BatchStartTask(startCmd.join('; '))
+        // Batch doesn't run the command line in a shell, so wrap everything in a single bash -c
+        final combinedScript = script.replace(/'/, /'\''/)
+        return new BatchStartTask("bash -c '${combinedScript}'".toString())
             .setResourceFiles(resourceFiles)
             .setUserIdentity(userIdentity(opts.privileged, null, AutoUserScope.POOL))
     }
 
     protected void createPool(AzVmPoolSpec spec) {
 
-        final poolParams = new BatchPoolCreateContent(spec.poolId, spec.vmType.name)
+        final poolParams = new BatchPoolCreateParameters(spec.poolId, spec.vmType.name)
                 .setVirtualMachineConfiguration(poolVmConfig(spec.opts))
                 // same as the number of cores
                 // maximum of 256, which is the limit on Azure Batch
@@ -954,7 +1058,7 @@ class AzBatchService implements Closeable {
         // resource labels
         if( spec.metadata ) {
             final metadata = spec.metadata.collect { name, value ->
-                new MetadataItem(name, value)
+                new BatchMetadataItem(name, value)
             }
             poolParams.setMetadata(metadata)
         }
@@ -978,7 +1082,7 @@ class AzBatchService implements Closeable {
                     final String accountName = config.storage().accountName
                     final endpoint = "https://${config.storage().accountName}.file.core.windows.net/${it.key}" as String
                     final accountKey = config.storage().accountKey
-                    final shareConfig = new AzureFileShareConfiguration( accountName, endpoint, accountKey, it.key )
+                    final shareConfig = new AzureFileShareConfiguration( accountName, accountKey, endpoint, it.key )
                             .setMountOptions(it.value.mountOptions)
 
                     mountConfigs << new MountConfiguration().setAzureFileShareConfiguration(shareConfig)
@@ -1015,6 +1119,8 @@ class AzBatchService implements Closeable {
     protected void safeCreatePool(AzVmPoolSpec spec) {
         try {
             createPool(spec)
+            if( spec.opts?.autoScale && !spec.opts.scaleFormula )
+                defaultFormulaPools.add(spec.poolId)
         }
         catch (HttpResponseException e) {
             if (e.response.statusCode == 409 && toString(e.response.body)?.contains("PoolExists")) {
@@ -1040,16 +1146,18 @@ class AzBatchService implements Closeable {
             // Get pool lifetime since creation.
             lifespan = time() - time("{{poolCreationTime}}");
             interval = TimeInterval_Minute * {{scaleInterval}};
-            
+
             // Compute the target nodes based on pending tasks.
             // \$PendingTasks == The sum of \$ActiveTasks and \$RunningTasks
             \$samples = \$PendingTasks.GetSamplePercent(interval);
             \$tasks = \$samples < 70 ? max(0, \$PendingTasks.GetSample(1)) : max( \$PendingTasks.GetSample(1), avg(\$PendingTasks.GetSample(interval)));
             \$targetVMs = \$tasks > 0 ? \$tasks : max(0, \$TargetDedicatedNodes/2);
             targetPoolSize = max(0, min(\$targetVMs, {{maxVmCount}}));
-            
+
             // For first interval deploy 1 node, for other intervals scale up/down as per tasks.
-            \$${target} = lifespan < interval ? {{vmCount}} : targetPoolSize;
+            // A failed first resize leaves no task samples, so retry one node for two more intervals.
+            bootstrap = \$PendingTasks.Count() == 0 && \$CurrentDedicatedNodes == 0 && \$CurrentLowPriorityNodes == 0 && lifespan < interval * 3;
+            \$${target} = lifespan < interval ? {{vmCount}} : (bootstrap ? 1 : targetPoolSize);
             \$NodeDeallocationOption = taskcompletion;
             """.stripIndent(true)
 
@@ -1084,8 +1192,8 @@ class AzBatchService implements Closeable {
                 final job = apply(() -> client.getJob(jobId))
                 final poolInfo = job.poolInfo
 
-                final jobParameter = new BatchJobUpdateContent()
-                        .setOnAllTasksComplete(OnAllBatchTasksComplete.TERMINATE_JOB)
+                final jobParameter = new BatchJobUpdateParameters()
+                        .setAllTasksCompleteMode(BatchAllTasksCompleteMode.TERMINATE_JOB)
                         .setPoolInfo(poolInfo)
 
                 apply(() -> client.updateJob(jobId, jobParameter))
@@ -1104,7 +1212,7 @@ class AzBatchService implements Closeable {
         for( String jobId : allJobIds.values() ) {
             try {
                 log.trace "Deleting Azure job ${jobId}"
-                apply(() -> client.deleteJob(jobId))
+                apply(() -> client.beginDeleteJob(jobId).waitForCompletion())
             }
             catch (Exception e) {
                 log.warn "Unable to delete Azure Batch job ${jobId} - Reason: ${e.message ?: e}"
@@ -1115,7 +1223,7 @@ class AzBatchService implements Closeable {
     protected void cleanupPools() {
         for( String poolId : allPools.keySet() ) {
             try {
-                apply(() -> client.deletePool(poolId))
+                apply(() -> client.beginDeletePool(poolId).waitForCompletion())
             }
             catch (Exception e) {
                 log.warn "Unable to delete Azure Batch pool ${poolId} - Reason: ${e.message ?: e}"
@@ -1159,12 +1267,12 @@ class AzBatchService implements Closeable {
      * @param cond A predicate that determines when a retry should be triggered
      * @return The {@link RetryPolicy} instance
      */
-    protected <T> RetryPolicy<T> retryPolicy(Predicate<? extends Throwable> cond) {
+    protected <T> RetryPolicy<T> retryPolicy(CheckedPredicate<? extends Throwable> cond) {
         final cfg = config.retryConfig()
         final listener = new EventListener<ExecutionAttemptedEvent<T>>() {
             @Override
             void accept(ExecutionAttemptedEvent<T> event) throws Throwable {
-                log.debug("Azure TooManyRequests response error - attempt: ${event.attemptCount}; reason: ${event.lastFailure.message}")
+                log.debug("Azure TooManyRequests response error - attempt: ${event.attemptCount}; reason: ${event.lastException.message}")
             }
         }
         return RetryPolicy.<T>builder()
@@ -1187,7 +1295,7 @@ class AzBatchService implements Closeable {
      */
     protected <T> T apply(CheckedSupplier<T> action) {
         // define the retry condition
-        final cond = new Predicate<? extends Throwable>() {
+        final cond = new CheckedPredicate<? extends Throwable>() {
             @Override
             boolean test(Throwable t) {
                 if( t instanceof HttpResponseException && t.response.statusCode in RETRY_CODES )

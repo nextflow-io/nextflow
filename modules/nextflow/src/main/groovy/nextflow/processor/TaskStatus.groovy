@@ -1,5 +1,5 @@
 /*
- * Copyright 2013-2024, Seqera Labs
+ * Copyright 2013-2026, Seqera Labs
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,11 +16,14 @@
 
 package nextflow.processor
 
+import groovy.transform.CompileStatic
+
 /**
  * Defines possible task statuses
  *
  * @author Paolo Di Tommaso <paolo.ditommaso@gmail.com>
  */
+@CompileStatic
 enum TaskStatus {
     NEW,        // task has just been created and not yet submitted for execution
     SUBMITTED,  // task has been submitted for execution

@@ -1,5 +1,5 @@
 /*
- * Copyright 2020-2022, Seqera Labs
+ * Copyright 2013-2026, Seqera Labs
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -12,7 +12,6 @@
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  * See the License for the specific language governing permissions and
  * limitations under the License.
- *
  */
 
 package nextflow.cloud.aws.nio
@@ -69,6 +68,40 @@ trait AwsS3BaseSpec {
         return "nf-s3fs-test-${UUID.randomUUID()}"
     }
 
+    /**
+     * Buckets shared by all tests of a spec, created on first use by {@link #createTestDir}.
+     * Implementations must back this with a {@code @Shared} list and call
+     * {@link #deleteSharedBuckets} from {@code cleanupSpec}.
+     */
+    abstract List<String> getSharedBuckets()
+
+    /**
+     * Create a unique directory in the shared bucket at the given index,
+     * returned as {@code <bucket>/<uuid>} so that it can replace a bucket name in a path.
+     */
+    String createTestDir(int index=0) {
+        while( sharedBuckets.size() <= index )
+            sharedBuckets.add(createBucket())
+        return "${sharedBuckets[index]}/${UUID.randomUUID()}"
+    }
+
+    def deleteTestDir(String dir) {
+        log.debug "Deleting blob directory '$dir'"
+        if( !dir )
+            return
+        def (bucketName, prefix) = splitName(dir)
+        assert prefix
+        final request = ListObjectsV2Request.builder().bucket(bucketName).prefix(prefix + '/').build() as ListObjectsV2Request
+        for( S3Object obj : s3Client.listObjectsV2Paginator(request).contents() )
+            s3Client.deleteObject(DeleteObjectRequest.builder().bucket(bucketName).key(obj.key()).build() as DeleteObjectRequest)
+    }
+
+    def deleteSharedBuckets() {
+        for( String bucketName : sharedBuckets )
+            tryDeleteBucket(bucketName)
+        sharedBuckets.clear()
+    }
+
     def createObject(String path, String content) {
         createObject(Paths.get(path), content)
     }
@@ -79,7 +112,7 @@ trait AwsS3BaseSpec {
             ? [ items[0], null ]
             : [ items[0], items[1..-1].join('/') ]
     }
-    
+
     def createObject(Path path, String content) {
         log.debug "Creating s3 blob object '$path'"
         def (bucketName, blobName) = splitName(path)

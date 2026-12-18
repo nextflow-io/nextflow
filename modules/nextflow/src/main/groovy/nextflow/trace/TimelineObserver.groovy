@@ -1,5 +1,5 @@
 /*
- * Copyright 2013-2024, Seqera Labs
+ * Copyright 2013-2026, Seqera Labs
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -26,10 +26,13 @@ import groovy.util.logging.Slf4j
 import nextflow.Session
 import nextflow.exception.AbortOperationException
 import nextflow.processor.TaskId
+import nextflow.script.WorkflowMetadata
+import nextflow.trace.config.TimelineConfig
 import nextflow.trace.event.TaskEvent
 import nextflow.util.Duration
+import nextflow.util.SysHelper
 import nextflow.util.TestOnly
-import org.apache.commons.lang.StringEscapeUtils
+import org.apache.commons.lang3.StringEscapeUtils
 /**
  * Render pipeline timeline processes execution
  *
@@ -38,8 +41,6 @@ import org.apache.commons.lang.StringEscapeUtils
 @Slf4j
 @CompileStatic
 class TimelineObserver implements TraceObserverV2 {
-
-    public static final String DEF_FILE_NAME = "timeline-${TraceHelper.launchTimestampFmt()}.html"
 
     /**
      * Holds the the start time for tasks started/submitted but not yet completed
@@ -61,9 +62,14 @@ class TimelineObserver implements TraceObserverV2 {
 
     private boolean overwrite
 
-    TimelineObserver(Path file, Boolean overwrite=false) {
-        this.reportFile = file
-        this.overwrite = overwrite
+    /**
+     * Holds workflow session
+     */
+    private Session session
+
+    TimelineObserver(TimelineConfig config, Path reportFile) {
+        this.reportFile = reportFile
+        this.overwrite = config.overwrite
     }
 
     @TestOnly
@@ -75,6 +81,7 @@ class TimelineObserver implements TraceObserverV2 {
      */
     @Override
     void onFlowCreate(Session session) {
+        this.session = session
         beginMillis = startMillis = System.currentTimeMillis()
         if( Files.exists(reportFile) && !overwrite )
             throw new AbortOperationException("Timeline file already exists: ${reportFile.toUriString()} -- enable the 'timeline.overwrite' option in your config file to overwrite existing files")
@@ -139,10 +146,24 @@ class TimelineObserver implements TraceObserverV2 {
         beginMillis = Math.min( beginMillis, event.trace.get('submit') as long )
     }
 
+    /**
+     * @return The {@link WorkflowMetadata} object associated to this execution or {@code null} when not available
+     */
+    protected WorkflowMetadata getWorkflowMetadata() {
+        session?.getWorkflowMetadata()
+    }
+
     protected void renderHtml() {
         // render HTML timeline template
         final tpl_fields = [
+                workflow : getWorkflowMetadata(),
                 payload : renderData(),
+                SysHelper : SysHelper,
+                // used to HTML-escape free text such as the command line
+                StringEscapeUtils : StringEscapeUtils,
+                assets_css : [
+                        readTemplate('assets/bootstrap.min.css')
+                ],
                 assets_js : [
                         readTemplate('assets/jquery-3.2.1.min.js'),
                         readTemplate('assets/d3.v3.min.js'),
@@ -195,7 +216,8 @@ class TimelineObserver implements TraceObserverV2 {
         final indent = "    ";
 
         template << indent << indent << '{'
-        template << "\"label\": \"${StringEscapeUtils.escapeJavaScript(name)}\", "
+        template << "\"label\": \"${StringEscapeUtils.escapeEcmaScript(name)}\", "
+        template << "\"process\": \"${StringEscapeUtils.escapeEcmaScript(process ?: '')}\", "
         template << "\"cached\": ${record.cached}, "
         template << "\"index\": $index, "
         template << "\"times\": ["
@@ -204,7 +226,7 @@ class TimelineObserver implements TraceObserverV2 {
             template << "{\"starting_time\": $submit, \"ending_time\": $start}"
 
             if( start && realtime ) {
-                final label = StringEscapeUtils.escapeJavaScript(labelString(record))
+                final label = StringEscapeUtils.escapeEcmaScript(labelString(record))
                 final ending = start+realtime
                 template << ", {\"starting_time\": $start, \"ending_time\": $ending, \"label\": \"$label\"}"
 

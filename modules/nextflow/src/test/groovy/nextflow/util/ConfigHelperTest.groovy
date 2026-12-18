@@ -1,5 +1,5 @@
 /*
- * Copyright 2013-2024, Seqera Labs
+ * Copyright 2013-2026, Seqera Labs
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,34 +16,14 @@
 
 package nextflow.util
 
-import java.nio.file.Files
-import java.nio.file.Paths
-
-import nextflow.SysEnv
 import nextflow.config.ConfigClosurePlaceholder
 import spock.lang.Specification
 import spock.lang.Unroll
-
 /**
  *
  * @author Paolo Di Tommaso <paolo.ditommaso@gmail.com>
  */
 class ConfigHelperTest extends Specification {
-
-    @Unroll
-    def "get config property" () {
-
-        expect:
-        ConfigHelper.getConfigProperty(config, execName, 'foo') == value
-
-        where:
-        config               | execName | value
-        [foo: 0]             | null     | 0
-        [foo: 100]           | null     | 100
-        [foo: 'bar']         | null     | 'bar'
-        [$sge: [foo: 'bar']] | 'sge'    | 'bar'
-
-    }
 
     @Unroll
     def "should parse string value: #str" () {
@@ -61,37 +41,6 @@ class ConfigHelperTest extends Specification {
         "10.2"      | 10.2
         '5sec'      | Duration.of('5sec')
         'live_in_3d'| 'live_in_3d'
-
-    }
-
-    def testResolveClasspaths() {
-
-        given:
-        def path1 = Files.createTempDirectory('path1')
-        path1.resolve('file1').text = 'File 1'
-        path1.resolve('file2.jar').text = 'File 2'
-        path1.resolve('dir').mkdir()
-        path1.resolve('dir/file3').text = 'File 3'
-        path1.resolve('dir/file4').text = 'File 4'
-
-        def path2 = Files.createTempDirectory('path2')
-        path2.resolve('file5').text = 'File 5'
-        path2.resolve('file6.jar').text = 'File 6'
-
-        def path3 = Paths.get('/some/file')
-
-        when:
-        def list = ConfigHelper.resolveClassPaths([path1, path2, path3])
-        then:
-        list.size() == 4
-        list.contains( path1 )
-        list.contains( path1.resolve('file2.jar') )
-        list.contains( path2 )
-        list.contains( path2.resolve('file6.jar') )
-
-        cleanup:
-        path1?.deleteDir()
-        path2?.deleteDir()
 
     }
 
@@ -141,7 +90,7 @@ class ConfigHelperTest extends Specification {
                        executor = 'slurm'
                        queue = 'long'
                     }
-                    
+
                     docker {
                        enabled = true
                     }
@@ -165,7 +114,7 @@ class ConfigHelperTest extends Specification {
                     docker {
                        enabled = true
                     }
-                    
+
                     mail {
                        from = 'yo@mail.com'
                        smtp {
@@ -369,72 +318,5 @@ class ConfigHelperTest extends Specification {
         "withName:2foo"     | "'withName:2foo'"     | "withName:'2foo'"
     }
 
-    @Unroll
-    def 'should get config from map' () {
-        given:
-        def NAME = 'foo'
-        def PREFIX = 'P_'
-        and:
-        SysEnv.push(ENV)
-
-        expect:
-        ConfigHelper.valueOf(CONFIG, NAME, PREFIX, DEF_VAL, DEF_TYPE) == EXPECTED
-
-        cleanup:
-        SysEnv.pop()
-
-        where:
-        CONFIG          | ENV           | DEF_VAL       | DEF_TYPE      | EXPECTED
-        null            | [:]           | null          | String        | null
-        [:]             | [:]           | null          | String        | null
-        [:]             | [:]           | 'one'         | String        | 'one'
-        [foo:'two']     | [:]           | 'one'         | String        | 'two'
-        [foo:'']        | [:]           | 'one'         | String        | ''
-        [foo:'two']     | [P_FOO:'bar'] | 'one'         | String        | 'two'
-        [:]             | [P_FOO:'bar'] | 'one'         | String        | 'bar'
-
-        and:
-        null            | [:]           | null          | Integer       | null
-        [:]             | [:]           | null          | Integer       | null
-        [:]             | [:]           | 1             | Integer       | 1
-        [foo:2]         | [:]           | 1             | Integer       | 2
-        [foo:'2']       | [:]           | 1             | Integer       | 2
-        [foo:'2']       | [P_FOO:'3']   | 1             | Integer       | 2
-        [:]             | [P_FOO:'3']   | 1             | Integer       | 3
-
-        and:
-        null            | [:]           | null          | Boolean       | null
-        [:]             | [:]           | true          | Boolean       | true
-        [foo:false]     | [:]           | true          | Boolean       | false
-        [foo:'false']   | [:]           | true          | Boolean       | false
-        [foo:true]      | [:]           | false         | Boolean       | true
-        [foo:'true']    | [:]           | false         | Boolean       | true
-        [foo:'true']    | [P_FOO:'false']| null         | Boolean       | true
-        [:]             | [P_FOO:'false']| null         | Boolean       | false
-        [:]             | [P_FOO:'true'] | null         | Boolean       | true
-
-        and:
-        [:]             | [:]           | Duration.of('1s') | Duration  | Duration.of('1s')
-        [foo:'10ms']    | [:]           | null              | Duration  | Duration.of('10ms')
-        [:]             | [P_FOO:'1s']  | null              | Duration  | Duration.of('1s')
-    }
-
-    def 'should map camelCase to snake uppercase' () {
-        given:
-        SysEnv.push(ENV)
-
-        expect:
-        ConfigHelper.valueOf([:], NAME, PREFIX, null, String) == EXPECTED
-
-        cleanup:
-        SysEnv.pop()
-
-        where:
-        EXPECTED    | PREFIX    | NAME              | ENV
-        null        | 'foo'     | 'bar'             | [:]
-        'one'       | 'foo'     | 'bar'             | [FOO_BAR: 'one']
-        'one'       | 'foo_'    | 'bar'             | [FOO_BAR: 'one']
-        'one'       | 'foo_'    | 'thisAndThat'     | [FOO_THIS_AND_THAT: 'one']
-    }
 
 }

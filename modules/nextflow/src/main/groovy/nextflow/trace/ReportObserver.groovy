@@ -1,5 +1,5 @@
 /*
- * Copyright 2013-2024, Seqera Labs
+ * Copyright 2013-2026, Seqera Labs
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -26,22 +26,21 @@ import nextflow.Session
 import nextflow.exception.AbortOperationException
 import nextflow.processor.TaskId
 import nextflow.script.WorkflowMetadata
+import nextflow.trace.config.ReportConfig
 import nextflow.trace.event.TaskEvent
+import nextflow.util.SysHelper
 import nextflow.util.TestOnly
+import org.apache.commons.lang3.StringEscapeUtils
 /**
  * Render pipeline report processes execution.
  * Based on original TimelineObserver code by Paolo Di Tommaso
  *
- * @author Phil Ewels <phil.ewels@scilifelab.se>
+ * @author Phil Ewels <phil.ewels@seqera.io>
  * @author Paolo Di Tommaso <paolo.ditommaso@gmail.com>
  */
 @Slf4j
 @CompileStatic
 class ReportObserver implements TraceObserverV2 {
-
-    static final public String DEF_FILE_NAME = "report-${TraceHelper.launchTimestampFmt()}.html"
-
-    static final public int DEF_MAX_TASKS = 10_000
 
     /**
      * Holds the the start time for tasks started/submitted but not yet completed
@@ -62,7 +61,7 @@ class ReportObserver implements TraceObserverV2 {
      * Max number of tasks allowed in the report, when they exceed this
      * number the tasks table is omitted
      */
-    private int maxTasks = DEF_MAX_TASKS
+    private int maxTasks
 
     /**
      * Compute resources usage stats
@@ -74,14 +73,10 @@ class ReportObserver implements TraceObserverV2 {
      */
     private boolean overwrite
 
-    /**
-     * Creates a report observer
-     *
-     * @param file The file path where to store the resulting HTML report document
-     */
-    ReportObserver(Path file, Boolean overwrite=false) {
-        this.reportFile = file
-        this.overwrite = overwrite
+    ReportObserver(ReportConfig config, Path reportFile) {
+        this.reportFile = reportFile
+        this.maxTasks = config.maxTasks
+        this.overwrite = config.overwrite
     }
 
     @TestOnly
@@ -112,25 +107,13 @@ class ReportObserver implements TraceObserverV2 {
     }
 
     /**
-     * Set the number max allowed tasks. If this number is exceed the the tasks
-     * json in not included in the final report
-     *
-     * @param value The number of max task record allowed to be included in the HTML report
-     * @return The {@link ReportObserver} itself
-     */
-    ReportObserver setMaxTasks( int value ) {
-        this.maxTasks = value
-        return this
-    }
-
-    /**
      * Create the trace file, in file already existing with the same name it is
      * "rolled" to a new file
      */
     @Override
     void onFlowCreate(Session session) {
         this.session = session
-        this.aggregator = new ResourcesAggregator(session)
+        this.aggregator = new ResourcesAggregator()
         // check if the process exists
         if( Files.exists(reportFile) && !overwrite )
             throw new AbortOperationException("Report file already exists: ${reportFile.toUriString()} -- enable the 'report.overwrite' option in your config file to overwrite existing files")
@@ -231,6 +214,10 @@ class ReportObserver implements TraceObserverV2 {
         final tpl_fields = [
             workflow : getWorkflowMetadata(),
             payload : renderPayloadJson(),
+            // Add SysHelper to template binding so it can be used in templates
+            SysHelper : SysHelper,
+            // used to HTML-escape free text such as the command line
+            StringEscapeUtils : StringEscapeUtils,
             assets_css : [
                 readTemplate('assets/bootstrap.min.css'),
                 readTemplate('assets/datatables.min.css')
@@ -241,7 +228,7 @@ class ReportObserver implements TraceObserverV2 {
                 readTemplate('assets/bootstrap.min.js'),
                 readTemplate('assets/datatables.min.js'),
                 readTemplate('assets/moment.min.js'),
-                readTemplate('assets/plotly.min.js'),
+                readTemplate('assets/plotly-custom-3.1.2.min.js'),
                 readTemplate('assets/ReportTemplate.js')
             ]
         ]

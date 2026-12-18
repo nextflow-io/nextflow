@@ -1,3 +1,19 @@
+/*
+ * Copyright 2013-2026, Seqera Labs
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 package nextflow.cloud.azure.config
 
 import spock.lang.Specification
@@ -31,6 +47,49 @@ class AzStorageOptsTest extends Specification {
         then:
         opts3.accountName == 'env-name'
         opts3.accountKey == 'env-key'
+    }
+
+    def 'should get storage endpoint'() {
+        expect:
+        new AzStorageOpts([:], [:]).endpoint == null
+        new AzStorageOpts([accountName: 'xyz'], [:]).endpoint == 'https://xyz.blob.core.windows.net'
+        and:
+        def opts = new AzStorageOpts([accountName: 'onelake', endpoint: 'https://onelake.blob.fabric.microsoft.com'], [:])
+        opts.endpoint == 'https://onelake.blob.fabric.microsoft.com'
+        opts.getEnv().AZURE_STORAGE_ENDPOINT == 'https://onelake.blob.fabric.microsoft.com'
+    }
+
+    def 'should validate storage endpoint'() {
+        expect:
+        AzStorageOpts.parseEndpoint(ENDPOINT, 'xyz') == ENDPOINT
+
+        where:
+        ENDPOINT << [
+            'https://xyz.blob.core.usgovcloudapi.net',
+            'https://xyz.blob.core.usgovcloudapi.net/',
+            'http://127.0.0.1:10000/devstoreaccount1',
+        ]
+    }
+
+    def 'should reject invalid storage endpoint'() {
+        when:
+        AzStorageOpts.parseEndpoint(ENDPOINT, 'xyz')
+        then:
+        thrown(IllegalArgumentException)
+
+        where:
+        ENDPOINT << [
+            'xyz.blob.core.windows.net',
+            '//xyz.blob.core.windows.net',
+            'ftp://xyz.blob.core.windows.net',
+            'https:///container',
+            'https://:10000',
+            'https://%',
+            'https://xyz.blob.core.windows.net/?sv=test&sig=test',
+            'https://xyz.blob.core.windows.net/?',
+            'https://xyz.blob.core.windows.net/#container',
+            'https://user:password@xyz.blob.core.windows.net',
+        ]
     }
 
     def 'should get azure files name, root path & options'() {

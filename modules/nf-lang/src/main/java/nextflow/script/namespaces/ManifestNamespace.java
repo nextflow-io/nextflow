@@ -1,5 +1,5 @@
 /*
- * Copyright 2024-2025, Seqera Labs
+ * Copyright 2013-2026, Seqera Labs
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -36,9 +36,10 @@ public interface ManifestNamespace extends Namespace {
     """)
     List<Map> getContributors();
 
+    @Deprecated
     @Constant("defaultBranch")
     @Description("""
-        Git repository default branch (default: `master`).
+        Git repository default branch. Ignored: the default branch of the remote repository is used instead.
     """)
     String getDefaultBranch();
 
@@ -47,6 +48,12 @@ public interface ManifestNamespace extends Namespace {
         Free text describing the workflow project.
     """)
     String getDescription();
+
+    @Constant("diagram")
+    @Description("""
+        Project workflow diagram location (Relative path or URL).
+    """)
+    String getDiagram();
 
     @Constant("docsUrl")
     @Description("""

@@ -1,5 +1,5 @@
 /*
- * Copyright 2013-2024, Seqera Labs
+ * Copyright 2013-2026, Seqera Labs
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -12,7 +12,6 @@
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  * See the License for the specific language governing permissions and
  * limitations under the License.
- *
  */
 
 package nextflow.cloud.azure.fusion
@@ -22,6 +21,8 @@ import nextflow.Global
 import nextflow.cloud.azure.batch.AzHelper
 import groovy.transform.CompileStatic
 import nextflow.cloud.azure.config.AzConfig
+import nextflow.cloud.azure.config.AzStorageOpts
+import nextflow.cloud.azure.nio.AzFileSystemProvider
 import nextflow.fusion.FusionConfig
 import nextflow.fusion.FusionEnv
 import org.pf4j.Extension
@@ -37,7 +38,7 @@ import org.pf4j.Extension
 class AzFusionEnv implements FusionEnv {
 
     /**
-     * Get the environment variables for Fusion with Azure, taking into 
+     * Get the environment variables for Fusion with Azure, taking into
      * account a managed identity ID if provided
      *
      * @param scheme The storage scheme ('az' for Azure)
@@ -52,7 +53,7 @@ class AzFusionEnv implements FusionEnv {
         }
 
         final cfg = AzConfig.config
-        final managedIdentityId = cfg.batch().poolIdentityClientId
+        final managedIdentityId = cfg.storage().nodeIdentity ?: cfg.batch().poolIdentityClientId
         final result = new LinkedHashMap(10)
 
         if (!cfg.storage().accountName) {
@@ -60,6 +61,10 @@ class AzFusionEnv implements FusionEnv {
         }
 
         result.AZURE_STORAGE_ACCOUNT = cfg.storage().accountName
+
+        final endpoint = cfg.storage().endpoint
+        if( endpoint != AzStorageOpts.parseEndpoint(null, cfg.storage().accountName) )
+            result.AZURE_STORAGE_ENDPOINT = endpoint
 
         // If pool has a managed identity, ONLY add the MSI client ID
         // DO NOT add any SAS token or reference cfg.storage().sasToken
@@ -69,12 +74,20 @@ class AzFusionEnv implements FusionEnv {
             // However if set to 'true' it will use whichever is available.
             // This can be helpful if the pools have different managed identities.
             if (managedIdentityId != 'auto') {
+                // Fusion 2.6.17 renamed FUSION_AZ_MSI_CLIENT_ID to FUSION_AZURE_MSI_CLIENT_ID.
+                // Set both so that older Fusion releases, which only read the old name, keep working;
+                // newer ones apply the new name and ignore the deprecated one.
+                result.FUSION_AZURE_MSI_CLIENT_ID = managedIdentityId
                 result.FUSION_AZ_MSI_CLIENT_ID = managedIdentityId
             }
             // No SAS token is added or generated
             return result
         }
-        
+
+        // OneLake only accepts Entra tokens, so a SAS token cannot be used
+        if( AzFileSystemProvider.isOneLake(endpoint) )
+            throw new IllegalArgumentException("Fusion with OneLake requires a managed identity -- set `azure.storage.nodeIdentity` or `azure.batch.poolIdentityClientId`")
+
         // If no managed identity, use the standard environment with SAS token
         result.AZURE_STORAGE_SAS_TOKEN = getOrCreateSasToken()
 

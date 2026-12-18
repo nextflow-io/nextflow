@@ -1,5 +1,5 @@
 /*
- * Copyright 2013-2024, Seqera Labs
+ * Copyright 2013-2026, Seqera Labs
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -12,7 +12,6 @@
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  * See the License for the specific language governing permissions and
  * limitations under the License.
- *
  */
 
 package nextflow.cloud.azure.fusion
@@ -189,12 +188,12 @@ class AzFusionEnvTest extends Specification {
         Global.session = Mock(Session) {
             getConfig() >> [azure: [storage: [accountName: 'x1', accountKey: 'y1', sasToken: 'z1']]]
         }
-        
+
         when:
         def config = Mock(FusionConfig)
         def fusionEnv = new AzFusionEnv()
         def env = fusionEnv.getEnvironment('az', config)
-        
+
         then:
         def ex = thrown(IllegalArgumentException)
         ex.message.contains('Azure Storage Access key and SAS token detected')
@@ -215,11 +214,12 @@ class AzFusionEnvTest extends Specification {
 
         then:
         env.AZURE_STORAGE_ACCOUNT == NAME
+        env.FUSION_AZURE_MSI_CLIENT_ID == POOL_MSI_ID
         env.FUSION_AZ_MSI_CLIENT_ID == POOL_MSI_ID
         !env.AZURE_STORAGE_SAS_TOKEN  // SAS token should NOT be present
-        env.size() == 2  // Only account name and managed identity
+        env.size() == 3  // Only account name and managed identity (new and deprecated name)
     }
-    
+
     def 'should use pool identity from batch config when available'() {
         given:
         def NAME = 'myaccount'
@@ -238,9 +238,10 @@ class AzFusionEnvTest extends Specification {
 
         then:
         env.AZURE_STORAGE_ACCOUNT == NAME
+        env.FUSION_AZURE_MSI_CLIENT_ID == POOL_MSI_ID
         env.FUSION_AZ_MSI_CLIENT_ID == POOL_MSI_ID
         !env.AZURE_STORAGE_SAS_TOKEN  // SAS token should NOT be present
-        env.size() == 2  // Only account name and managed identity
+        env.size() == 3  // Only account name and managed identity (new and deprecated name)
     }
 
     def 'should not provide explicit managed identity when pool identity is set to true'() {
@@ -260,9 +261,66 @@ class AzFusionEnvTest extends Specification {
 
         then:
         env.AZURE_STORAGE_ACCOUNT == NAME
+        !env.FUSION_AZURE_MSI_CLIENT_ID
         !env.FUSION_AZ_MSI_CLIENT_ID
         !env.AZURE_STORAGE_SAS_TOKEN  // SAS token should NOT be present
         env.size() == 1  // Only account name
+    }
+
+    def 'should pass custom storage endpoint to fusion'() {
+        given:
+        def ENDPOINT = 'https://onelake.blob.fabric.microsoft.com'
+        Global.session = Mock(Session) {
+            getConfig() >> [azure: [
+                storage: [accountName: 'onelake', endpoint: ENDPOINT],
+                batch: [poolIdentityClientId: 'pool-managed-identity-id']
+            ]]
+        }
+
+        when:
+        def env = new AzFusionEnv().getEnvironment('az', Mock(FusionConfig))
+
+        then:
+        env.AZURE_STORAGE_ACCOUNT == 'onelake'
+        env.AZURE_STORAGE_ENDPOINT == ENDPOINT
+        env.FUSION_AZURE_MSI_CLIENT_ID == 'pool-managed-identity-id'
+        env.FUSION_AZ_MSI_CLIENT_ID == 'pool-managed-identity-id'
+        !env.AZURE_STORAGE_SAS_TOKEN
+    }
+
+    def 'should throw an exception when using OneLake without a managed identity'() {
+        given:
+        Global.session = Mock(Session) {
+            getConfig() >> [azure: [
+                storage: [accountName: 'onelake', endpoint: 'https://onelake.blob.fabric.microsoft.com'],
+                activeDirectory: [servicePrincipalId: 'id', servicePrincipalSecret: 'secret', tenantId: 'tenant']
+            ]]
+        }
+
+        when:
+        new AzFusionEnv().getEnvironment('az', Mock(FusionConfig))
+
+        then:
+        thrown(IllegalArgumentException)
+    }
+
+    def 'should use the node identity instead of a SAS token'() {
+        given:
+        Global.session = Mock(Session) {
+            getConfig() >> [azure: [storage: [accountName: 'myaccount', nodeIdentity: NODE], batch: [poolIdentityClientId: POOL]]]
+        }
+
+        when:
+        def env = new AzFusionEnv().getEnvironment('az', Mock(FusionConfig))
+
+        then:
+        env == EXPECTED
+
+        where:
+        NODE    | POOL      | EXPECTED
+        'auto'  | null      | [AZURE_STORAGE_ACCOUNT: 'myaccount']
+        'cid'   | null      | [AZURE_STORAGE_ACCOUNT: 'myaccount', FUSION_AZURE_MSI_CLIENT_ID: 'cid', FUSION_AZ_MSI_CLIENT_ID: 'cid']
+        'auto'  | 'pool-id' | [AZURE_STORAGE_ACCOUNT: 'myaccount']
     }
 
 }

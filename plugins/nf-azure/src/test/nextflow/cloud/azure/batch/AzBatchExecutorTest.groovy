@@ -1,135 +1,67 @@
+/*
+ * Copyright 2013-2026, Seqera Labs
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 package nextflow.cloud.azure.batch
 
+import nextflow.Global
 import nextflow.Session
-import nextflow.cloud.azure.config.AzConfig
-import nextflow.cloud.azure.config.AzBatchOpts
-import nextflow.cloud.azure.config.AzPoolOpts
 import nextflow.exception.AbortOperationException
 import spock.lang.Specification
 
-/**
- * Test for AzBatchExecutor validation logic
- */
 class AzBatchExecutorTest extends Specification {
 
-    def 'should validate low priority VMs for BatchService allocation mode'() {
+    static final String ONELAKE = 'https://onelake.blob.fabric.microsoft.com'
+
+    def cleanup() {
+        Global.session = null
+    }
+
+    def 'should reject OneLake without fusion and a node identity'() {
         given:
-        def CONFIG = [
-            batch: [
-                endpoint: 'https://testaccount.eastus.batch.azure.com',
-                pools: [
-                    'pool1': [vmType: 'Standard_D2_v2', lowPriority: true],
-                    'pool2': [vmType: 'Standard_D2_v2', lowPriority: false]
-                ]
-            ]
-        ]
-        
-        and:
-        def config = new AzConfig(CONFIG)
-        def batchService = Mock(AzBatchService) {
-            getPoolAllocationMode() >> 'BatchService'
-        }
-        
-        and:
-        def executor = new AzBatchExecutor()
-        executor.config = config
-        executor.batchService = batchService
+        def session = Mock(Session) { getConfig() >> CONFIG }
+        Global.session = session
+        def executor = new AzBatchExecutor(session: session)
 
         when:
-        executor.validateLowPriorityVMs()
-
+        executor.initBatchService()
         then:
         def e = thrown(AbortOperationException)
-        e.message.contains('Low Priority VMs are not supported with Batch Managed pool allocation mode')
-        e.message.contains('Update your configuration to use standard VMs or switch to User Subscription mode')
-        e.message.contains('pool1')
+        e.message.contains('requires Fusion with a node managed identity')
+
+        where:
+        CONFIG << [
+            // no fusion
+            [azure: [storage: [accountName: 'onelake', endpoint: ONELAKE, nodeIdentity: 'node-mi'], activeDirectory: [servicePrincipalId: 'id', servicePrincipalSecret: 'secret', tenantId: 'tenant']]],
+            // fusion without a node identity
+            [fusion: [enabled: true], azure: [storage: [accountName: 'onelake', endpoint: ONELAKE], activeDirectory: [servicePrincipalId: 'id', servicePrincipalSecret: 'secret', tenantId: 'tenant']]],
+        ]
     }
 
-    def 'should allow low priority VMs for UserSubscription allocation mode'() {
+    def 'should allow OneLake with fusion and a node identity without a SAS token'() {
         given:
-        def CONFIG = [
-            batch: [
-                endpoint: 'https://testaccount.eastus.batch.azure.com',
-                pools: [
-                    'pool1': [vmType: 'Standard_D2_v2', lowPriority: true]
-                ]
-            ]
-        ]
-        
-        and:
-        def config = new AzConfig(CONFIG)
-        def batchService = Mock(AzBatchService) {
-            getPoolAllocationMode() >> 'UserSubscription'
-        }
-        
-        and:
-        def executor = new AzBatchExecutor()
-        executor.config = config
-        executor.batchService = batchService
+        def config = [fusion: [enabled: true], azure: [storage: [accountName: 'onelake', endpoint: ONELAKE, nodeIdentity: 'node-mi'], activeDirectory: [servicePrincipalId: 'id', servicePrincipalSecret: 'secret', tenantId: 'tenant']]]
+        def session = Mock(Session) { getConfig() >> config }
+        Global.session = session
+        def executor = new AzBatchExecutor(session: session)
 
         when:
-        executor.validateLowPriorityVMs()
-
+        executor.initBatchService()
         then:
         noExceptionThrown()
+        executor.azConfig.storage().sasToken == null
     }
 
-    def 'should handle unknown allocation mode gracefully'() {
-        given:
-        def CONFIG = [
-            batch: [
-                endpoint: 'https://testaccount.eastus.batch.azure.com',
-                pools: [
-                    'pool1': [vmType: 'Standard_D2_v2', lowPriority: true]
-                ]
-            ]
-        ]
-        
-        and:
-        def config = new AzConfig(CONFIG)
-        def batchService = Mock(AzBatchService) {
-            getPoolAllocationMode() >> null
-        }
-        
-        and:
-        def executor = new AzBatchExecutor()
-        executor.config = config
-        executor.batchService = batchService
-
-        when:
-        executor.validateLowPriorityVMs()
-
-        then:
-        noExceptionThrown()
-    }
-
-    def 'should not validate when no low priority VMs configured'() {
-        given:
-        def CONFIG = [
-            batch: [
-                endpoint: 'https://testaccount.eastus.batch.azure.com',
-                pools: [
-                    'pool1': [vmType: 'Standard_D2_v2', lowPriority: false],
-                    'pool2': [vmType: 'Standard_D2_v2']
-                ]
-            ]
-        ]
-        
-        and:
-        def config = new AzConfig(CONFIG)
-        def batchService = Mock(AzBatchService) {
-            getPoolAllocationMode() >> 'BatchService'
-        }
-        
-        and:
-        def executor = new AzBatchExecutor()
-        executor.config = config
-        executor.batchService = batchService
-
-        when:
-        executor.validateLowPriorityVMs()
-
-        then:
-        noExceptionThrown()
-    }
 }

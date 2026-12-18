@@ -1,5 +1,5 @@
 /*
- * Copyright 2013-2024, Seqera Labs
+ * Copyright 2013-2026, Seqera Labs
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -77,7 +77,7 @@ class ProviderConfig {
 
             case 'gitea':
                 attr.platform = name
-                if( !attr.server ) attr.server = 'https://try.gitea.io'
+                if( !attr.server ) attr.server = 'https://gitea.com' // default to free tier
                 if( !attr.endpoint ) attr.endpoint = attr.server.toString().stripEnd('/') + '/api/v1'
                 break
 
@@ -326,6 +326,16 @@ class ProviderConfig {
         catch (Throwable e) {
             log.debug "Failed to dump SCM config: ${e.message ?: e}", e
         }
+    }
+
+    /** Names of the providers of the default SCM config file, plus the built-in ones */
+    static List<String> getDefaultProviderNames() {
+        return createFromMap(getDefault())*.name
+    }
+
+    /** Domains of the providers of the default SCM config file, plus the built-in ones */
+    static List<String> getDefaultProviderDomains() {
+        return createFromMap(getDefault())*.domain.findAll() as List<String>
     }
 
     static Map getDefault() {

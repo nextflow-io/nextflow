@@ -1,5 +1,5 @@
 /*
- * Copyright 2021, Microsoft Corp
+ * Copyright 2013-2026, Seqera Labs
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -66,6 +66,7 @@ class AzureConfigTest extends Specification {
         and:
         cfg.storage().getEnv() == [AZURE_STORAGE_ACCOUNT_KEY: KEY,
                                    AZURE_STORAGE_ACCOUNT_NAME: NAME,
+                                   AZURE_STORAGE_ENDPOINT: "https://${NAME}.blob.core.windows.net".toString(),
                                    AZURE_STORAGE_SAS_TOKEN: SAS ]
 
         and:
@@ -102,6 +103,18 @@ class AzureConfigTest extends Specification {
         cfg.batch().poolIdentityClientId == POOL_IDENTITY_CLIENT_ID
     }
 
+    def 'should get azure storage node identity' () {
+        given:
+        def session = Mock(Session) {
+            getConfig() >> [ azure: [storage: [nodeIdentity: 'auto']] ]
+        }
+
+        when:
+        def cfg = AzConfig.getConfig(session)
+        then:
+        cfg.storage().nodeIdentity == 'auto'
+    }
+
     def 'should get azure batch options' () {
 
         given:
@@ -123,7 +136,7 @@ class AzureConfigTest extends Specification {
                                              deleteJobsOnCompletion: true,
                                              deletePoolsOnCompletion: true,
                                              deleteTasksOnCompletion: false,
-                                             pools: [ 
+                                             pools: [
                                                 myPool: [
                                                     vmType: 'Foo_A1',
                                                     autoScale: true,

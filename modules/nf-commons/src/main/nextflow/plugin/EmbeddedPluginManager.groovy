@@ -1,5 +1,5 @@
 /*
- * Copyright 2013-2024, Seqera Labs
+ * Copyright 2013-2026, Seqera Labs
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -12,7 +12,6 @@
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  * See the License for the specific language governing permissions and
  * limitations under the License.
- *
  */
 
 package nextflow.plugin
@@ -22,8 +21,6 @@ import java.nio.file.Path
 import groovy.transform.CompileStatic
 import org.pf4j.DefaultPluginLoader
 import org.pf4j.DefaultPluginRepository
-import org.pf4j.ManifestPluginDescriptorFinder
-import org.pf4j.PluginDescriptorFinder
 import org.pf4j.PluginLoader
 import org.pf4j.PluginRepository
 
@@ -37,11 +34,6 @@ class EmbeddedPluginManager extends CustomPluginManager {
 
     EmbeddedPluginManager(Path repository) {
         super(repository)
-    }
-
-    @Override
-    protected PluginDescriptorFinder createPluginDescriptorFinder() {
-        return new ManifestPluginDescriptorFinder()
     }
 
     @Override

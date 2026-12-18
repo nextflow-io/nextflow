@@ -1,5 +1,5 @@
 /*
- * Copyright 2013-2024, Seqera Labs
+ * Copyright 2013-2026, Seqera Labs
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -128,9 +128,14 @@ class FilePorter {
     }
 
     protected void decOrRemove(FileTransfer action) {
-        //assert stagingTransfers.containsKey(key)
-        if( action.refCount.decrementAndGet() == 0 ) {
-            stagingTransfers.remove(action.source)
+        sync.lock()
+        try {
+            if( action.refCount.decrementAndGet() == 0 ) {
+                stagingTransfers.remove(new FileCopy(action.source, action.target))
+            }
+        }
+        finally {
+            sync.unlock()
         }
     }
 
@@ -345,10 +350,11 @@ class FilePorter {
         }
 
         private boolean recoverableError(IOException e){
+            // network errors such as a connection reset are transient, interruption
+            // is checked by the caller -- see https://github.com/nextflow-io/nextflow/issues/7798
             final result =
                 e !instanceof NoSuchFileException
                 && (e instanceof SocketTimeoutException || e !instanceof InterruptedIOException)
-                && e !instanceof SocketException
             log.debug "Stage foreign file exception: recoverable=$result; type=${e.class.name}; message=${e.message}"
             return result
         }
@@ -370,6 +376,10 @@ class FilePorter {
             log.debug "Copying foreign file ${source.toUriString()} to work dir: ${target.toUriString()}"
             if( debugDelay )
                 sleep ( new Random().nextInt(debugDelay) )
+            return copyForeignFile(source, target)
+        }
+
+        protected Path copyForeignFile(Path source, Path target) {
             return FileHelper.copyPath(source, target)
         }
 
@@ -381,21 +391,28 @@ class FilePorter {
     }
 
     protected FileCopy getCachePathFor(Path sourcePath, Path stageDir) {
+        // note: hashing the source path and checking the target path may require remote calls
+        // (e.g. an HTTP request for a http/https source), therefore they must run without holding
+        // the lock, otherwise one slow or hung call blocks the staging of every other task
+        final dirPath = stageDir.toUriString() // <-- use a string to avoid changes in the dir to alter the hashing
+        int i=0
+        while( true ) {
+            final uniq = List.of(sourcePath, dirPath, i++)
+            final hash = CacheHelper.hasher(uniq).hash().toString()
+            final targetPath = getCacheDir0(stageDir, hash).resolve(sourcePath.getName())
+            final result = new FileCopy(sourcePath, targetPath)
+            if( isStaging(result) )
+                return result
+            final exist = targetPath.exists()
+            if( !exist || checkPathIntegrity(sourcePath, targetPath) )
+                return result
+        }
+    }
+
+    private boolean isStaging(FileCopy copy) {
         sync.lock()
         try {
-            final dirPath = stageDir.toUriString() // <-- use a string to avoid changes in the dir to alter the hashing
-            int i=0
-            while( true ) {
-                final uniq = List.of(sourcePath, dirPath, i++)
-                final hash = CacheHelper.hasher(uniq).hash().toString()
-                final targetPath = getCacheDir0(stageDir, hash).resolve(sourcePath.getName())
-                final result = new FileCopy(sourcePath, targetPath)
-                if( stagingTransfers.containsKey(result) )
-                    return result
-                final exist = targetPath.exists()
-                if( !exist || checkPathIntegrity(sourcePath, targetPath) )
-                    return result
-            }
+            return stagingTransfers.containsKey(copy)
         }
         finally {
             sync.unlock()
@@ -415,7 +432,7 @@ class FilePorter {
     static private boolean checkPathIntegrity(Path source, Path target) {
         try {
             // the file must have the same size. this is needed
-            // to prevent re-using broken files left by a previous interrupted download
+            // to prevent reusing broken files left by a previous interrupted download
             final attrs = Files.readAttributes(source, BasicFileAttributes)
             final same = attrs.isDirectory()
                     ? checkDirIntegrity0(source, target)

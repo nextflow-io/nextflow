@@ -1,5 +1,5 @@
 /*
- * Copyright 2013-2024, Seqera Labs
+ * Copyright 2013-2026, Seqera Labs
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -19,12 +19,21 @@ package nextflow.conda
 import java.nio.file.Files
 import java.nio.file.Paths
 
+import nextflow.SysEnv
 import spock.lang.Specification
 /**
  *
  * @author Paolo Di Tommaso <paolo.ditommaso@gmail.com>
  */
 class CondaCacheTest extends Specification {
+
+    def setupSpec() {
+        SysEnv.push([:])
+    }
+
+    def cleanupSpec() {
+        SysEnv.pop()
+    }
 
     def 'should env file' () {
 
@@ -37,17 +46,49 @@ class CondaCacheTest extends Specification {
         cache.isYamlFilePath('env.yaml')
     }
 
-    def 'should text file' () {
+    def 'should detect explicit file by content' () {
 
         given:
+        def folder = Files.createTempDirectory('test')
         def cache = new CondaCache()
 
+        // File with @EXPLICIT marker
+        def explicitFile = folder.resolve('packages.txt')
+        explicitFile.text = '''\
+            # This file was created by conda
+            @EXPLICIT
+            https://repo.anaconda.com/pkgs/main/linux-64/bwa-0.7.17.tar.bz2
+            '''.stripIndent()
+
+        // File without @EXPLICIT marker
+        def regularFile = folder.resolve('regular.txt')
+        regularFile.text = '''\
+            bwa=0.7.17
+            samtools=1.9
+            '''.stripIndent()
+
+        // YAML file (should not match)
+        def yamlFile = folder.resolve('env.yaml')
+        yamlFile.text = '''\
+            dependencies:
+              - bwa=0.7.17
+            '''.stripIndent()
+
         expect:
-        !cache.isTextFilePath('foo=1.0')
-        !cache.isTextFilePath('env.yaml')
-        !cache.isTextFilePath('foo.txt\nbar.txt')
-        cache.isTextFilePath('env.txt')
-        cache.isTextFilePath('foo/bar/env.txt')
+        // Non-existent file
+        !cache.isExplicitFile('foo=1.0')
+        !cache.isExplicitFile('nonexistent.txt')
+        // String with newline
+        !cache.isExplicitFile('foo.txt\nbar.txt')
+        // File with @EXPLICIT marker
+        cache.isExplicitFile(explicitFile.toString())
+        // File without @EXPLICIT marker
+        !cache.isExplicitFile(regularFile.toString())
+        // YAML file
+        !cache.isExplicitFile(yamlFile.toString())
+
+        cleanup:
+        folder?.deleteDir()
     }
 
 
@@ -138,27 +179,28 @@ class CondaCacheTest extends Specification {
 
     }
 
-    def 'should create conda env prefix path for a text env file' () {
+    def 'should create conda env prefix path for a conda explicit file' () {
 
         given:
         def folder = Files.createTempDirectory('test')
         def cache = Spy(CondaCache)
         def BASE = Paths.get('/conda/envs')
         def ENV = folder.resolve('bar.txt')
-        ENV.text = '''
-                star=2.5.4a
-                bwa=0.7.15
-                multiqc=1.2.3
-                '''
-                .stripIndent(true)  // https://issues.apache.org/jira/browse/GROOVY-9423
+        ENV.text = '''\
+                # This file was created by conda
+                @EXPLICIT
+                https://repo.anaconda.com/pkgs/main/linux-64/star-2.5.4a.tar.bz2
+                https://repo.anaconda.com/pkgs/main/linux-64/bwa-0.7.15.tar.bz2
+                https://repo.anaconda.com/pkgs/main/linux-64/multiqc-1.2.3.tar.bz2
+                '''.stripIndent()
 
         when:
         def prefix = cache.condaPrefixPath(ENV.toString())
         then:
         1 * cache.isYamlFilePath(ENV.toString())
-        1 * cache.isTextFilePath(ENV.toString())
+        1 * cache.isExplicitFile(ENV.toString())
         1 * cache.getCacheDir() >> BASE
-        prefix.toString() == "/conda/envs/env-85371202d8820331ff19ae89c0595497"
+        prefix.toString() == "/conda/envs/env-24d602a5eecba868858ab48a41e2c9bd"
 
         cleanup:
         folder?.deleteDir()
@@ -203,8 +245,34 @@ class CondaCacheTest extends Specification {
         then:
         1 * cache.isYamlFilePath(ENV)
         0 * cache.makeAbsolute(_)
-        1 * cache.runCommand( "conda create --yes --quiet --prefix $PREFIX $ENV" ) >> null
+        1 * cache.runCommand( "conda create --yes --quiet --prefix $PREFIX $ENV" ) >> 0
         result == PREFIX
+    }
+
+    def 'should delete a non-empty env directory when the creation fails' () {
+        given:
+        def ENV = 'bwa=1.1.1'
+        def folder = Files.createTempDirectory('test')
+        def PREFIX = folder.resolve('env')
+        def cache = Spy(CondaCache)
+
+        when:
+        cache.createLocalCondaEnv0(ENV, PREFIX)
+        then:
+        // the command fails after the env has been populated, e.g. in the pip install stage
+        1 * cache.runCommand(_) >> {
+            Files.createDirectories(PREFIX.resolve('bin'))
+            Files.createFile(PREFIX.resolve('bin/python3.11'))
+            Files.createSymbolicLink(PREFIX.resolve('bin/python'), Paths.get('python3.11'))
+            throw new IllegalStateException('Failed to create Conda environment')
+        }
+        and:
+        thrown(IllegalStateException)
+        and:
+        !Files.exists(PREFIX)
+
+        cleanup:
+        folder?.deleteDir()
     }
 
     def 'should create a conda environment - using mamba' () {
@@ -227,7 +295,7 @@ class CondaCacheTest extends Specification {
         then:
         1 * cache.isYamlFilePath(ENV)
         0 * cache.makeAbsolute(_)
-        1 * cache.runCommand("mamba create --yes --quiet --prefix $PREFIX $ENV") >> null
+        1 * cache.runCommand("mamba create --yes --quiet --prefix $PREFIX $ENV") >> 0
         result == PREFIX
     }
 
@@ -251,7 +319,7 @@ class CondaCacheTest extends Specification {
         then:
         1 * cache.isYamlFilePath(ENV)
         0 * cache.makeAbsolute(_)
-        1 * cache.runCommand("micromamba create --yes --quiet --prefix $PREFIX $ENV") >> null
+        1 * cache.runCommand("micromamba create --yes --quiet --prefix $PREFIX $ENV") >> 0
         result == PREFIX
     }
 
@@ -275,7 +343,7 @@ class CondaCacheTest extends Specification {
         then:
         1 * cache.isYamlFilePath(ENV)
         0 * cache.makeAbsolute(_)
-        1 * cache.runCommand("mamba env create --yes --prefix $PREFIX --file $ENV") >> null
+        1 * cache.runCommand("mamba env create --yes --prefix $PREFIX --file $ENV") >> 0
         result == PREFIX
     }
 
@@ -299,7 +367,7 @@ class CondaCacheTest extends Specification {
         then:
         1 * cache.isYamlFilePath(ENV)
         0 * cache.makeAbsolute(_)
-        1 * cache.runCommand("micromamba env create --yes --prefix $PREFIX --file $ENV") >> null
+        1 * cache.runCommand("micromamba env create --yes --prefix $PREFIX --file $ENV") >> 0
         result == PREFIX
     }
 
@@ -314,9 +382,9 @@ class CondaCacheTest extends Specification {
         def result = cache.createLocalCondaEnv0(ENV,PREFIX)
         then:
         1 * cache.isYamlFilePath(ENV)
-        1 * cache.isTextFilePath(ENV)
+        1 * cache.isExplicitFile(ENV)
         0 * cache.makeAbsolute(_)
-        1 * cache.runCommand( "conda create --this --that --yes --quiet --prefix $PREFIX $ENV" ) >> null
+        1 * cache.runCommand( "conda create --this --that --yes --quiet --prefix $PREFIX $ENV" ) >> 0
         result == PREFIX
     }
 
@@ -331,9 +399,9 @@ class CondaCacheTest extends Specification {
         def result = cache.createLocalCondaEnv0(ENV, PREFIX)
         then:
         1 * cache.isYamlFilePath(ENV)
-        1 * cache.isTextFilePath(ENV)
+        1 * cache.isExplicitFile(ENV)
         0 * cache.makeAbsolute(_)
-        1 * cache.runCommand("mamba create --this --that --yes --quiet --prefix $PREFIX $ENV") >> null
+        1 * cache.runCommand("mamba create --this --that --yes --quiet --prefix $PREFIX $ENV") >> 0
         result == PREFIX
     }
 
@@ -348,9 +416,9 @@ class CondaCacheTest extends Specification {
         def result = cache.createLocalCondaEnv0(ENV, PREFIX)
         then:
         1 * cache.isYamlFilePath(ENV)
-        1 * cache.isTextFilePath(ENV)
+        1 * cache.isExplicitFile(ENV)
         0 * cache.makeAbsolute(_)
-        1 * cache.runCommand("micromamba create --this --that --yes --quiet --prefix $PREFIX $ENV") >> null
+        1 * cache.runCommand("micromamba create --this --that --yes --quiet --prefix $PREFIX $ENV") >> 0
         result == PREFIX
     }
 
@@ -359,15 +427,15 @@ class CondaCacheTest extends Specification {
         def ENV = 'bwa=1.1.1'
         def PREFIX = Paths.get('/foo/bar')
         and:
-        def cache = Spy(new CondaCache(new CondaConfig([channels:['bioconda','defaults']])))
+        def cache = Spy(new CondaCache(new CondaConfig([channels:['bioconda','defaults']], [:])))
 
         when:
         def result = cache.createLocalCondaEnv0(ENV, PREFIX)
         then:
         1 * cache.isYamlFilePath(ENV)
-        1 * cache.isTextFilePath(ENV)
+        1 * cache.isExplicitFile(ENV)
         0 * cache.makeAbsolute(_)
-        1 * cache.runCommand("conda create --yes --quiet --prefix /foo/bar -c bioconda -c defaults bwa=1.1.1") >> null
+        1 * cache.runCommand("conda create --yes --quiet --prefix /foo/bar -c bioconda -c defaults bwa=1.1.1") >> 0
         result == PREFIX
     }
 
@@ -382,9 +450,9 @@ class CondaCacheTest extends Specification {
         def result = cache.createLocalCondaEnv0(ENV, PREFIX)
         then:
         1 * cache.isYamlFilePath(ENV)
-        0 * cache.isTextFilePath(ENV)
+        0 * cache.isExplicitFile(ENV)
         1 * cache.makeAbsolute(ENV) >> Paths.get('/usr/base').resolve(ENV)
-        1 * cache.runCommand( "conda env create --prefix $PREFIX --file /usr/base/foo.yml" ) >> null
+        1 * cache.runCommand( "conda env create --prefix $PREFIX --file /usr/base/foo.yml" ) >> 0
         result == PREFIX
 
     }
@@ -400,17 +468,29 @@ class CondaCacheTest extends Specification {
         def result = cache.createLocalCondaEnv0(ENV, PREFIX)
         then:
         1 * cache.isYamlFilePath(ENV)
-        0 * cache.isTextFilePath(ENV)
+        0 * cache.isExplicitFile(ENV)
         1 * cache.makeAbsolute(ENV) >> Paths.get('/usr/base').resolve(ENV)
-        1 * cache.runCommand( "micromamba env create --yes --prefix $PREFIX --file /usr/base/foo.yml" ) >> null
+        1 * cache.runCommand( "micromamba env create --yes --prefix $PREFIX --file /usr/base/foo.yml" ) >> 0
         result == PREFIX
 
     }
 
-    def 'should create a conda env with a text file' () {
+    def 'should create a conda env with an explicit file' () {
 
         given:
-        def ENV = 'foo.txt'
+        def folder = Files.createTempDirectory('test')
+        def envFile = folder.resolve('explicit.txt')
+        envFile.text = '''\
+            # This file may be used to create an environment using:
+            # $ conda create --name <env> --file <this file>
+            # platform: linux-64
+            @EXPLICIT
+            https://conda.anaconda.org/conda-forge/linux-64/_libgcc_mutex-0.1-conda_forge.tar.bz2#d7c89558ba9fa0495403155b64376d81
+            https://conda.anaconda.org/conda-forge/linux-64/libgomp-15.2.0-h767d61c_7.conda#f7b4d76975aac7e5d9e6ad13845f92fe
+            https://conda.anaconda.org/conda-forge/linux-64/_openmp_mutex-4.5-2_gnu.tar.bz2#73aaf86a425cc6e73fcf236a5a46396d
+            https://conda.anaconda.org/conda-forge/linux-64/libgcc-15.2.0-h767d61c_7.conda#c0374badb3a5d4b1372db28d19462c53
+            '''.stripIndent()
+        def ENV = envFile.toString()
         def PREFIX = Paths.get('/conda/envs/my-env')
         and:
         def cache = Spy(new CondaCache(createOptions: '--this --that'))
@@ -419,17 +499,30 @@ class CondaCacheTest extends Specification {
         def result = cache.createLocalCondaEnv0(ENV, PREFIX)
         then:
         1 * cache.isYamlFilePath(ENV)
-        1 * cache.isTextFilePath(ENV)
-        1 * cache.makeAbsolute(ENV) >> Paths.get('/usr/base').resolve(ENV)
-        1 * cache.runCommand( "conda create --this --that --yes --quiet --prefix $PREFIX --file /usr/base/foo.txt" ) >> null
+        1 * cache.isExplicitFile(ENV)
+        1 * cache.makeAbsolute(ENV) >> envFile.toAbsolutePath()
+        1 * cache.runCommand( "conda create --this --that --yes --quiet --prefix $PREFIX --file ${envFile.toAbsolutePath()}" ) >> 0
         result == PREFIX
 
+        cleanup:
+        folder?.deleteDir()
     }
 
-    def 'should create a conda env with a text file - using micromamba' () {
+    def 'should create a conda env with an explicit file - using micromamba' () {
 
         given:
-        def ENV = 'foo.txt'
+        def folder = Files.createTempDirectory('test')
+        def envFile = folder.resolve('explicit.txt')
+        envFile.text = '''\
+            # This file may be used to create an environment using:
+            # $ conda create --name <env> --file <this file>
+            # platform: linux-64
+            @EXPLICIT
+            https://conda.anaconda.org/conda-forge/linux-64/_libgcc_mutex-0.1-conda_forge.tar.bz2#d7c89558ba9fa0495403155b64376d81
+            https://conda.anaconda.org/conda-forge/linux-64/libgomp-15.2.0-h767d61c_7.conda#f7b4d76975aac7e5d9e6ad13845f92fe
+            https://conda.anaconda.org/conda-forge/linux-64/_openmp_mutex-4.5-2_gnu.tar.bz2#73aaf86a425cc6e73fcf236a5a46396d
+            '''.stripIndent()
+        def ENV = envFile.toString()
         def PREFIX = Paths.get('/conda/envs/my-env')
         and:
         def cache = Spy(new CondaCache(useMicromamba: true, createOptions: '--this --that'))
@@ -438,17 +531,20 @@ class CondaCacheTest extends Specification {
         def result = cache.createLocalCondaEnv0(ENV, PREFIX)
         then:
         1 * cache.isYamlFilePath(ENV)
-        1 * cache.isTextFilePath(ENV)
-        1 * cache.makeAbsolute(ENV) >> Paths.get('/usr/base').resolve(ENV)
-        1 * cache.runCommand( "micromamba create --this --that --yes --quiet --prefix $PREFIX --file /usr/base/foo.txt" ) >> null
+        1 * cache.isExplicitFile(ENV)
+        1 * cache.makeAbsolute(ENV) >> envFile.toAbsolutePath()
+        1 * cache.runCommand( "micromamba create --this --that --yes --quiet --prefix $PREFIX --file ${envFile.toAbsolutePath()}" ) >> 0
         result == PREFIX
 
+        cleanup:
+        folder?.deleteDir()
     }
 
     def 'should get options from the config' () {
 
         when:
-        def cache = new CondaCache(new CondaConfig())
+        def config = new CondaConfig([:], [:])
+        def cache = new CondaCache(config)
         then:
         cache.createTimeout.minutes == 20
         cache.createOptions == null
@@ -458,7 +554,8 @@ class CondaCacheTest extends Specification {
         cache.binaryName == "conda"
 
         when:
-        cache = new CondaCache(new CondaConfig(createTimeout: '5 min', createOptions: '--foo --bar', cacheDir: '/conda/cache', useMamba: true))
+        config = new CondaConfig([createTimeout: '5 min', createOptions: '--foo --bar', cacheDir: '/conda/cache', useMamba: true], [:])
+        cache = new CondaCache(config)
         then:
         cache.createTimeout.minutes == 5
         cache.createOptions == '--foo --bar'
@@ -468,7 +565,8 @@ class CondaCacheTest extends Specification {
         cache.binaryName == "mamba"
 
         when:
-        cache = new CondaCache(new CondaConfig(createTimeout: '5 min', createOptions: '--foo --bar', cacheDir: '/conda/cache', useMicromamba: true))
+        config = new CondaConfig([createTimeout: '5 min', createOptions: '--foo --bar', cacheDir: '/conda/cache', useMicromamba: true], [:])
+        cache = new CondaCache(config)
         then:
         cache.createTimeout.minutes == 5
         cache.createOptions == '--foo --bar'
@@ -482,7 +580,7 @@ class CondaCacheTest extends Specification {
 
         given:
         def folder = Files.createTempDirectory('test'); folder.deleteDir()
-        def config = new CondaConfig(cacheDir: folder.toString())
+        def config = new CondaConfig([cacheDir: folder.toString()], [:])
         CondaCache cache = Spy(CondaCache, constructorArgs: [config])
 
         when:
@@ -500,7 +598,7 @@ class CondaCacheTest extends Specification {
 
         given:
         def folder = Paths.get('.test-conda-cache-' + Math.random())
-        def config = new CondaConfig(cacheDir: folder.toString())
+        def config = new CondaConfig([cacheDir: folder.toString()], [:])
         CondaCache cache = Spy(CondaCache, constructorArgs: [config])
 
         when:

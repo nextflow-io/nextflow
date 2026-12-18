@@ -1,5 +1,5 @@
 /*
- * Copyright 2021, Microsoft Corp
+ * Copyright 2013-2026, Seqera Labs
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -23,6 +23,7 @@ import groovy.transform.PackageScope
 import groovy.util.logging.Slf4j
 import nextflow.Global
 import nextflow.cloud.azure.config.AzConfig
+import nextflow.cloud.azure.nio.AzFileSystemProvider
 import nextflow.cloud.azure.nio.AzPath
 import nextflow.exception.AbortOperationException
 import nextflow.executor.Executor
@@ -48,7 +49,7 @@ class AzBatchExecutor extends Executor implements ExtensionPoint {
 
     private Path remoteBinDir
 
-    private AzConfig config
+    private AzConfig azConfig
 
     private AzBatchService batchService
 
@@ -86,36 +87,6 @@ class AzBatchExecutor extends Executor implements ExtensionPoint {
         }
     }
 
-    protected void validateLowPriorityVMs() {
-        // Check if any pool has lowPriority enabled
-        def lowPriorityPools = config.batch().pools.findAll { poolName, poolOpts -> 
-            poolOpts.lowPriority 
-        }
-        
-        if( lowPriorityPools ) {
-            def poolNames = lowPriorityPools.keySet().join(', ')
-            
-            // Get the pool allocation mode to determine if low priority VMs are allowed
-            def poolAllocationMode = batchService.getPoolAllocationMode()
-            log.debug "[AZURE BATCH] Pool allocation mode determined as: ${poolAllocationMode}"
-            
-            if( poolAllocationMode == 'BATCH_SERVICE' || poolAllocationMode == 'BatchService' ) {
-                throw new AbortOperationException(
-                    "Low Priority VMs are not supported with Batch Managed pool allocation mode. " +
-                    "Update your configuration to use standard VMs or switch to User Subscription mode. " +
-                    "Pools: ${poolNames}."
-                )
-            } else if( poolAllocationMode == 'USER_SUBSCRIPTION' || poolAllocationMode == 'UserSubscription' ) {
-                // Low Priority VMs are still supported in User Subscription mode, proceed without warning
-                log.debug "[AZURE BATCH] User Subscription mode detected, allowing low priority VMs in pools: ${poolNames}"
-            } else {
-                // If we can't determine the pool allocation mode, show a warning but allow execution
-                log.warn "[AZURE BATCH] Unable to determine pool allocation mode. Low Priority VMs are configured in pools: ${poolNames}. " +
-                    "Low Priority VMs may not be supported. Set 'azure.batch.subscriptionId' in your config or 'AZURE_SUBSCRIPTION_ID' environment variable for automatic detection."
-            }
-        }
-    }
-
     protected void uploadBinDir() {
         /*
          * upload local binaries
@@ -128,14 +99,19 @@ class AzBatchExecutor extends Executor implements ExtensionPoint {
     }
 
     protected void initBatchService() {
-        config = AzConfig.getConfig(session)
+        azConfig = AzConfig.getConfig(session)
         batchService = new AzBatchService(this)
 
-        // Generate an account SAS token using either activeDirectory configs or storage account keys
-        if (!config.storage().sasToken) {
-            config.storage().sasToken = config.activeDirectory().isConfigured() || config.managedIdentity().isConfigured()
-                    ? AzHelper.generateContainerSasWithActiveDirectory(workDir, config.storage().tokenDuration)
-                    : AzHelper.generateAccountSasWithAccountKey(workDir, config.storage().tokenDuration)
+        // OneLake rejects SAS tokens, so tasks can only access it through Fusion with a node identity
+        if( AzFileSystemProvider.isOneLake(azConfig.storage().endpoint) && !batchService.useNodeIdentity() )
+            throw new AbortOperationException("Azure Batch with OneLake requires Fusion with a node managed identity -- enable `fusion.enabled` and set `azure.storage.nodeIdentity` or `azure.batch.poolIdentityClientId`")
+
+        // Generate an account SAS token using either activeDirectory configs or storage account keys.
+        // Not needed when Fusion uses a node managed identity, e.g. OneLake, which rejects container SAS tokens.
+        if (!azConfig.storage().sasToken && !batchService.useNodeIdentity()) {
+            azConfig.storage().sasToken = azConfig.activeDirectory().isConfigured() || azConfig.managedIdentity().isConfigured()
+                    ? AzHelper.generateContainerSasWithActiveDirectory(workDir, azConfig.storage().tokenDuration)
+                    : AzHelper.generateAccountSasWithAccountKey(workDir, azConfig.storage().tokenDuration)
         }
 
         Global.onCleanup((it) -> batchService.close())
@@ -150,17 +126,16 @@ class AzBatchExecutor extends Executor implements ExtensionPoint {
         initBatchService()
         validateWorkDir()
         validatePathDir()
-        validateLowPriorityVMs()
         uploadBinDir()
     }
 
-    @PackageScope AzConfig getConfig() {
-        return config
+    @PackageScope AzConfig getAzConfig() {
+        return azConfig
     }
 
     @Override
     protected TaskMonitor createTaskMonitor() {
-        TaskPollingMonitor.create(session, name, 1000, Duration.of('10 sec'))
+        TaskPollingMonitor.create(session, config, name, 1000, Duration.of('10 sec'))
     }
 
     @Override
