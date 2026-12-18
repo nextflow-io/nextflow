@@ -59,7 +59,6 @@ dependencies {
     api ('com.sun.mail:javax.mail:1.6.2')
     api ("org.yaml:snakeyaml:${snakeyamlVersion}")
     api ('org.jsoup:jsoup:1.23.2')
-    api 'jline:jline:2.9'
     api "org.pf4j:pf4j:${pf4jVersion}"
     api "dev.failsafe:failsafe:${failsafeVersion}"
     api "io.seqera:lib-trace:${libTraceVersion}"
