@@ -1,5 +1,13 @@
 nf-seqera changelog
 ====================
+0.28.0 - 15 Dec 2026
+- Send the time directive to the Seqera scheduler as maxDurationSecs (#8121) [05e168d93]
+- Add fusion.snapshot hint to the Seqera executor (#8169) [220e2f7e4]
+- Move the Seqera executor to the scheduler v1b1 API (#8192) [e069be8cc]
+- Add additionalRegions setting to the Seqera executor (#8135) [d1f181728]
+- Report the configured provider in the Seqera executor trace name (#8110) [273c22a94]
+- Add azure.storage.nodeIdentity and revert #8092 (#8107) [e1d238a05]
+
 0.27.0 - 17 Nov 2026
 - Use managed identity for Fusion on Azure with Seqera executor (#8092) [4bb8bd966]
 - Add `cuda` option to the accelerator directive (#8032) [189dfd37e]
