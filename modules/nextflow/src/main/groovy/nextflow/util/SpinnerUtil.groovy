@@ -17,12 +17,10 @@
 package nextflow.util
 
 import groovy.transform.CompileStatic
-import org.fusesource.jansi.Ansi
-import org.fusesource.jansi.AnsiConsole
 
 import java.util.concurrent.atomic.AtomicBoolean
 
-import static org.fusesource.jansi.Ansi.Erase
+import static nextflow.util.Ansi.Erase
 
 /**
  * Spinner utility for showing animated progress indicators
@@ -175,7 +173,7 @@ class SpinnerUtil {
     }
 
     /**
-     * Parse color name to Jansi Color enum
+     * Parse color name to ANSI Color enum
      */
     private static Ansi.Color parseColor(String colorName) {
         switch (colorName) {

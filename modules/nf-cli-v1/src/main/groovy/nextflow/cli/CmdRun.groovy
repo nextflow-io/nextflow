@@ -16,7 +16,7 @@
 
 package nextflow.cli
 
-import static org.fusesource.jansi.Ansi.*
+import static nextflow.util.Ansi.*
 
 import java.nio.file.NoSuchFileException
 import java.nio.file.Path
@@ -51,13 +51,13 @@ import nextflow.script.ScriptFile
 import nextflow.script.ScriptRunner
 import nextflow.secret.EmptySecretProvider
 import nextflow.secret.SecretsLoader
+import nextflow.util.AnsiConsole
 import nextflow.util.CustomPoolFactory
 import nextflow.util.Duration
 import nextflow.util.HistoryFile
 import nextflow.util.TestOnly
 import nextflow.util.VersionNumber
 import org.apache.commons.lang3.StringUtils
-import org.fusesource.jansi.AnsiConsole
 import org.yaml.snakeyaml.Yaml
 /**
  * CLI sub-command RUN
@@ -473,7 +473,7 @@ class CmdRun extends CmdBase implements HubAware {
             //   light sea green | #20B2AA | 38;5;0
             //   Don't use black for text as terminals mess with this in their colour schemes.
             //   Use very dark grey, which is more reliable.
-            // Jansi library bundled in Jline can't do exact RGBs,
+            // The Ansi helper only supports basic colours,
             //   so just do the ANSI codes manually
             final BACKGROUND = "\033[1m\033[38;5;232m\033[48;5;43m"
             fmt.a("$BACKGROUND N E X T F L O W ").reset()
