@@ -623,7 +623,8 @@ class PluginsFacade implements PluginStateListener {
         return result
     }
 
-    synchronized void pullPlugins(List<String> ids) {
+    synchronized void pullPlugins(List<String> ids, Map config) {
+        applyRegistryConfig(config)
         updater.pullPlugins(ids)
     }
 

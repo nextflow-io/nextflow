@@ -156,6 +156,22 @@ class LauncherTest extends Specification {
 
     }
 
+    def 'should parse stub option regardless of position' () {
+        when:
+        def launcher = new Launcher().parseMainArgs(ARGS as String[])
+        then:
+        launcher.command instanceof CmdRun
+        launcher.command.stubRun == true
+        launcher.command.args == ['my-pipeline']
+        launcher.command.profile == PROFILE
+
+        where:
+        ARGS                                                    | PROFILE
+        ['run', '-stub', '-profile', 'docker', 'my-pipeline']   | 'docker'
+        ['run', '-stub-run', '-profile', 'test', 'my-pipeline'] | 'test'
+        ['run', 'my-pipeline', '-stub']                         | null
+    }
+
 
     def 'should normalise command line options' () {
 
@@ -274,11 +290,6 @@ class LauncherTest extends Specification {
         launcher.normalizeArgs('run','-ansi-log', 'true', '-x') == ['run', '-ansi-log','true', '-x']
         launcher.normalizeArgs('run','-ansi-log', 'false', '-x') == ['run', '-ansi-log','false', '-x']
 
-        launcher.normalizeArgs('run','-stub', '-x') == ['run', '-stub','true', '-x']
-        launcher.normalizeArgs('run','-stub-run', '-x') == ['run', '-stub-run','true', '-x']
-        launcher.normalizeArgs('run','-stub-run', 'true', '-x') == ['run', '-stub-run', 'true', '-x']
-        launcher.normalizeArgs('run','-stub-run', 'false', '-x') == ['run', '-stub-run', 'false', '-x']
-
         launcher.normalizeArgs( script.toAbsolutePath().toString(), '--x=1' ) == ['run', script.toAbsolutePath().toString(), '--x=1']
 
         launcher.normalizeArgs('--foo', '--bar x') == ['--foo=--bar x']
@@ -325,21 +336,35 @@ class LauncherTest extends Specification {
         ['-c', 'lint', 'info']              | 'info'
     }
 
-    def 'should register all commands when printing the help' () {
+    def 'should register only the help command when printing the help' () {
         when:
         def launcher = new Launcher().parseMainArgs(ARGS as String[])
         launcher.checkForHelp()
         then:
         launcher.command instanceof CmdHelp
         (launcher.command as CmdHelp).args == TARGET
-        launcher.allCommands*.name.toSet() == Launcher.COMMANDS.keySet()
+        launcher.allCommands*.name == ['help']
 
         where:
         ARGS            | TARGET
         []              | null
         ['-h']          | null
-        ['run', '-h']   | ['run']
-        ['info', '-h']  | ['info']
+    }
+
+    def 'should print the usage of a command without registering the others' () {
+        when:
+        def launcher = new Launcher().parseMainArgs(ARGS as String[])
+        launcher.checkForHelp()
+        then:
+        launcher.command == null
+        launcher.allCommands*.name == [NAME]
+        capture.toString().contains("Usage: ${NAME} [options]")
+
+        where:
+        ARGS            | NAME
+        ['run', '-h']   | 'run'
+        ['info', '-h']  | 'info'
+        ['lint', '-h']  | 'lint'
     }
 
     def 'should find command when asking help for it' () {
@@ -473,7 +498,7 @@ class LauncherTest extends Specification {
         given:
         def launcher = new Launcher()
         when:
-        launcher.printCommands( [new CmdInfo(), new CmdRun(), new CmdList()] )
+        launcher.printCommands( Launcher.commandDescriptions().subMap(['info', 'run', 'list']) )
         then:
         capture.toString() == '''
                 Commands:

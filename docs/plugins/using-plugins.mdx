@@ -105,7 +105,7 @@ To use Nextflow plugins in an offline environment:
 
 1. Install a self-contained version of Nextflow in an environment with an internet connection. See [Standalone distribution][install-standalone] for more information. Use the same Nextflow version that you use offline.
 
-2. Run `nextflow plugin install <plugin-name>@<version>` for each required plugin to download it. Alternatively, run the pipeline once, which will automatically download all plugins required by the pipeline.
+2. Run `nextflow plugin install <plugin-name>@<version>` for each required plugin to download it. Alternatively, run the pipeline once, which will automatically download all plugins required by the pipeline. Both use the [plugin registries][plugin-registries] in your configuration, if any.
 
 3. Copy the `nextflow` binary and `$HOME/.nextflow` directory to the offline environment. Keep the symbolic links in the plugins directory, for example with `cp -a` or `rsync -a`.
 
@@ -124,6 +124,7 @@ An old Nextflow (no namespace support) can fail offline on a version range such 
 :::
 
 [install-standalone]: ../install#standalone-distribution
+[plugin-registries]: ./plugin-registry#configuring-plugin-registries
 [using-plugins-config]: ./using-plugins#configuration
 [using-plugins-identifiers]: ./using-plugins#identifiers
 

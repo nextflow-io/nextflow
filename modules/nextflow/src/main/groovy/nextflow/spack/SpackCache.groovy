@@ -301,7 +301,7 @@ class SpackCache {
         }
         catch( Exception e ){
             // clean-up to avoid to keep eventually corrupted image file
-            prefixPath.delete()
+            prefixPath.deleteDir()
             throw e
         }
         return prefixPath

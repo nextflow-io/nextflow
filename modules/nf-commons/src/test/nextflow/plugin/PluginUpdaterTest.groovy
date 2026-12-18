@@ -831,7 +831,7 @@ class PluginUpdaterTest extends Specification {
         def manager = new LocalPluginManager(local)
         def updater = jsonUpdater(manager, local, remote)
         and:
-        def cfg = new RegistryConfig([url: ['https://reg-a.example/api', 'https://reg-b.example/api']])
+        def cfg = new RegistryConfig([url: ['https://reg-a.example/api', 'https://reg-b.example/api'], apiKey: 'my-token'])
 
         when:
         updater.addRegistryRepos(cfg)
@@ -846,6 +846,36 @@ class PluginUpdaterTest extends Specification {
         repos[1] instanceof HttpPluginRepository
         repos[1].id == 'registry-1'
         repos[1].url.toString().startsWith('https://reg-b.example/api')
+        and:
+        repos*.@apiKey == ['my-token', null]
+
+        cleanup:
+        folder?.deleteDir()
+    }
+
+    def 'should download a release with the registry that serves its url' () {
+        given:
+        def folder = Files.createTempDirectory('test')
+        def local = localCache(folder.resolve('plugins'), [])
+        def updater = new PluginUpdater(new LocalPluginManager(local), local, remoteRepository(folder.resolve('repo'), ['1.0.0']), false)
+        // two registries on one server: 127.0.0.1 and localhost are different hosts
+        def regA = "http://127.0.0.1:${wiremock.port()}/a".toString()
+        def regB = "http://localhost:${wiremock.port()}/b".toString()
+        // regB is the primary registry, so only it gets the key
+        updater.addRegistryRepos(new RegistryConfig([url: [regB, regA], apiKey: 'my-token']))
+        and:
+        wiremock.stubFor(get(urlPathEqualTo('/b/v1/plugins/dependencies')).willReturn(aResponse().withStatus(200).withBody('{ "plugins": [] }')))
+        wiremock.stubFor(get(urlPathEqualTo('/a/v1/plugins/dependencies')).willReturn(aResponse().withStatus(200).withBody(
+            """{ "plugins": [ { "id": "nf-x", "releases": [ { "version": "1.0.0", "url": "${regA}/nf-x-1.0.0.zip", "date": "2025-03-21T10:40:36Z" } ] } ] }""")))
+        wiremock.stubFor(get(urlEqualTo('/b/nf-x-2.0.0.zip'))
+            .withHeader('Authorization', equalTo('Bearer my-token'))
+            .willReturn(aResponse().withStatus(200).withBody('zip-content')))
+
+        when: 'regA has the plugin but the release is in regB, the primary'
+        def file = updater.getFileDownloader('nf-x').downloadFile(new URL("${regB}/nf-x-2.0.0.zip"))
+
+        then:
+        file.text == 'zip-content'
 
         cleanup:
         folder?.deleteDir()
