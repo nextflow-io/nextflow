@@ -51,7 +51,7 @@ public interface AgentDsl extends DslScope {
         void maxIterations(Integer value);
 
         @Description("""
-            The `model` directive selects the LLM in `provider/model` form (e.g. `openai/gpt-5-mini`).
+            The `model` directive selects the LLM in `provider/model` form (e.g. `openai/gpt-6-luna`).
         """)
         void model(String value);
 

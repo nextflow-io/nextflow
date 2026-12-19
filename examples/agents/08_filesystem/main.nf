@@ -18,7 +18,7 @@ process word_stats {
 }
 
 agent analyst {
-    model 'openai/gpt-5-mini'
+    model 'openai/gpt-6-luna'
     instruction '''\
         You analyse text. Work step by step:
           1. Call the word_stats tool to get the word and character counts.
