@@ -1078,6 +1078,7 @@ class SeqeraTaskHandlerTest extends Specification {
             getMemory() >> null
             getAccelerator() >> new AcceleratorResource([request: 1, type: 'nvidia-l4', cuda: '12.2'])
             getDisk() >> null
+            getTime() >> Duration.of('4h')
         }
         def taskRun = Mock(TaskRun) {
             getWorkDir() >> Paths.get('/work/ab/cd1234')
@@ -1104,6 +1105,27 @@ class SeqeraTaskHandlerTest extends Specification {
         accelerator.type == AcceleratorTypeV1b1.GPU
         accelerator.name == 'nvidia-l4'
         accelerator.cuda == '12.2'
+        capturedTask.getResources().getMaxDurationSecs() == 14400
+    }
+
+    def 'should forward the time directive in whole seconds, rounded up: #time'() {
+        given:
+        def taskRun = Mock(TaskRun) {
+            getWorkDir() >> Paths.get('/work/ab/cd1234')
+            getConfig() >> Mock(TaskConfig) { getTime() >> time }
+        }
+        def handler = new SeqeraTaskHandler(taskRun, Mock(SeqeraExecutor) { getClient() >> Mock(SchedClient) })
+
+        expect:
+        handler.maxDurationSecs() == expected
+
+        where:
+        time                     || expected
+        Duration.of('4h')        || 14400
+        Duration.of('1h 30m')    || 5400
+        Duration.of('500ms')     || 1
+        Duration.of('0s')        || null
+        null                     || null
     }
 
     def 'should build resource limits from task config'() {

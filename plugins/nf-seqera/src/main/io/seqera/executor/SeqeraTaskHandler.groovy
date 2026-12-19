@@ -108,6 +108,7 @@ class SeqeraTaskHandler extends TaskHandler implements FusionAwareTask {
         final resources = new ResourcesV1b1()
             .cpus(task.config.getCpus() as Double)
             .memoryMiB(memoryMiB())
+            .maxDurationSecs(maxDurationSecs())
             .accelerator(toAccelerator())
             // resource upper bounds for OOM retry scaling, from the process resourceLimits directive
             .limits(toResourceLimits())
@@ -315,6 +316,20 @@ class SeqeraTaskHandler extends TaskHandler implements FusionAwareTask {
             return null
         }
         return (int) (memory.toBytes() / (1024 * 1024))
+    }
+
+    /**
+     * The process {@code time} directive in whole seconds, rounded up so a sub-second value is not
+     * sent as zero, which the scheduler rejects. The scheduler stops each attempt that runs past it
+     * and fails the task with exit code 140.
+     *
+     * @return the limit in seconds, or null when the process declares none (or a non-positive one)
+     */
+    protected Integer maxDurationSecs() {
+        final millis = task.config.getTime()?.toMillis()
+        if( millis == null || millis <= 0 )
+            return null
+        return (int) Math.min(Integer.MAX_VALUE, ((millis + 999L).intdiv(1000L)))
     }
 
     /**
