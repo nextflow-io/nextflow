@@ -61,6 +61,10 @@ Specifies whether to [automount the service account token](https://kubernetes.io
 
 Mounts a [ConfigMap](https://kubernetes.io/docs/tasks/configure-pod-container/configure-pod-configmap/) with name and optional key to the given path. If the key is omitted, the path is interpreted as a directory and all entries in the `ConfigMap` are exposed in that path.
 
+##### `containerSecurityContext: <config>`
+
+Specifies the [security context](https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-container) of the task container with the given configuration, e.g. `[allowPrivilegeEscalation: false]`. Use it for the settings that the pod `securityContext` does not have. The `privileged` option, when enabled, takes precedence over the same key in this configuration.
+
 ##### `csi: '<config>', mountPath: '</absolute/path>'`
 
 *Can be specified multiple times*

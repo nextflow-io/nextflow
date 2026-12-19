@@ -554,6 +554,27 @@ class PodOptionsTest extends Specification {
         opts.getPrivileged()
     }
 
+    def 'should set container security context' () {
+        when:
+        def opts = new PodOptions([:])
+        then:
+        opts.getContainerSecurityContext() == null
+
+        when:
+        opts = new PodOptions([[containerSecurityContext: [allowPrivilegeEscalation: false]]])
+        then:
+        opts.getContainerSecurityContext() == [allowPrivilegeEscalation: false]
+        opts.getSecurityContext() == null
+
+        when:
+        def base = new PodOptions([[containerSecurityContext: [allowPrivilegeEscalation: false]]])
+        def none = new PodOptions([[label: 'foo', value: 'bar']])
+        def other = new PodOptions([[containerSecurityContext: [readOnlyRootFilesystem: true]]])
+        then:
+        (base + none).getContainerSecurityContext() == [allowPrivilegeEscalation: false]
+        (base + other).getContainerSecurityContext() == [readOnlyRootFilesystem: true]
+    }
+
     def 'should set pod schedulerName' () {
         when:
         def opts = new PodOptions()
