@@ -102,6 +102,49 @@ class PodSpecBuilderTest extends Specification {
 
     }
 
+    def 'should create pod spec with container security context' () {
+
+        when:
+        def pod = new PodSpecBuilder()
+                .withPodName('foo')
+                .withImageName('busybox')
+                .withCommand('echo foo')
+                .withContainerSecurityContext(allowPrivilegeEscalation: false, readOnlyRootFilesystem: true)
+                .build()
+
+        then:
+        pod.spec.containers[0].securityContext == [allowPrivilegeEscalation: false, readOnlyRootFilesystem: true]
+        and: 'the pod security context is left alone'
+        !pod.spec.securityContext
+
+        when:
+        pod = new PodSpecBuilder()
+                .withPodName('foo')
+                .withImageName('busybox')
+                .withCommand('echo foo')
+                .withContainerSecurityContext(allowPrivilegeEscalation: false, capabilities: [drop: ['NET_RAW']])
+                .withCapabilities(drop: ['ALL'])
+                .build()
+
+        then: 'the capabilities option wins over the same key of the map'
+        pod.spec.containers[0].securityContext == [allowPrivilegeEscalation: false, capabilities: [drop: ['ALL']]]
+
+        when:
+        pod = new PodSpecBuilder()
+                .withPodName('foo')
+                .withImageName('busybox')
+                .withCommand('echo foo')
+                .withPodOptions(new PodOptions([
+                    [securityContext: [runAsUser: 1000]],
+                    [containerSecurityContext: [allowPrivilegeEscalation: false]] ]))
+                .build()
+
+        then:
+        pod.spec.securityContext == [runAsUser: 1000]
+        pod.spec.containers[0].securityContext == [allowPrivilegeEscalation: false]
+
+    }
+
     def 'should create pod with resources limits' () {
         when:
         def pod1 = new PodSpecBuilder()

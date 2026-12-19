@@ -102,6 +102,8 @@ class PodSpecBuilder {
 
     PodSecurityContext securityContext
 
+    Map containerSecurityContext
+
     PodNodeSelector nodeSelector
 
     Map affinity
@@ -308,6 +310,11 @@ class PodSpecBuilder {
         return this
     }
 
+    PodSpecBuilder withContainerSecurityContext(Map ctx) {
+        this.containerSecurityContext = ctx
+        return this
+    }
+
     PodSpecBuilder withPrivileged(boolean value) {
         this.privileged = value
         return this
@@ -372,6 +379,9 @@ class PodSpecBuilder {
         // -- security context
         if( opts.securityContext )
             securityContext = opts.securityContext
+        // -- container security context
+        if( opts.containerSecurityContext )
+            containerSecurityContext = opts.containerSecurityContext
         // -- node selector
         if( opts.nodeSelector )
             nodeSelector = opts.nodeSelector
@@ -436,7 +446,12 @@ class PodSpecBuilder {
         if( imagePullPolicy )
             container.imagePullPolicy = imagePullPolicy
 
+        // note: the container securityContext holds the settings that the pod-level one
+        // does not have, e.g. `allowPrivilegeEscalation` and `readOnlyRootFilesystem`
         final secContext = new LinkedHashMap(10)
+        if( containerSecurityContext ) {
+            secContext.putAll(containerSecurityContext)
+        }
         if( privileged ) {
             // note: privileged flag needs to be defined in the *container* securityContext
             // not the 'spec' securityContext (see below)

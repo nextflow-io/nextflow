@@ -60,6 +60,8 @@ class PodOptions {
 
     private PodSecurityContext securityContext
 
+    private Map containerSecurityContext
+
     private boolean automountServiceAccountToken
 
     private String priorityClassName
@@ -140,6 +142,9 @@ class PodOptions {
         }
         else if( entry.securityContext instanceof Map ) {
             this.securityContext = new PodSecurityContext(entry.securityContext as Map)
+        }
+        else if( entry.containerSecurityContext instanceof Map ) {
+            this.containerSecurityContext = entry.containerSecurityContext as Map
         }
         else if( entry.nodeSelector ) {
             this.nodeSelector = new PodNodeSelector(entry.nodeSelector)
@@ -239,6 +244,8 @@ class PodOptions {
 
     Boolean getPrivileged() { privileged }
 
+    Map getContainerSecurityContext() { containerSecurityContext }
+
     Integer getTtlSecondsAfterFinished() { ttlSecondsAfterFinished }
 
     String getRuntimeClassName() { runtimeClassName }
@@ -276,6 +283,9 @@ class PodOptions {
 
         // sec context
         result.securityContext = other.securityContext ?: this.securityContext
+
+        // container sec context
+        result.containerSecurityContext = other.containerSecurityContext ?: this.containerSecurityContext
 
         // node selector
         result.nodeSelector = other.nodeSelector ?: this.nodeSelector
