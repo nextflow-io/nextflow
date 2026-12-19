@@ -20,6 +20,8 @@ import spock.lang.Shared
 import spock.lang.Specification
 import test.TestUtils
 
+import static org.codehaus.groovy.ast.tools.GeneralUtils.*
+
 /**
  *
  * @author Ben Sherman <bentshermann@gmail.com>
@@ -82,6 +84,25 @@ class ScriptToGroovyHelperTest extends Specification {
         def process = source.getAST().getProcesses().first()
         then:
         sgh.getSourceText(process.exec) == '    """\n    echo \'hello!\'\n    """\n'
+    }
+
+    def 'should determine whether a directive can be wrapped in a lazy closure' () {
+        expect:
+        ScriptToGroovyHelper.canWrapDirective(NAME, VALUE) == EXPECTED
+
+        where:
+        NAME                | VALUE         | EXPECTED
+        'cpus'              | varX('x')     | true
+        'module'            | varX('x')     | true
+        'publishDir'        | varX('x')     | true
+        'resourceLabels'    | mapX([])      | true
+        'pod'               | mapX([])      | false
+        'publishDir'        | mapX([])      | false
+        'executor'          | varX('x')     | false
+        'label'             | varX('x')     | false
+        'maxForks'          | varX('x')     | false
+        'secret'            | varX('x')     | false
+        null                | varX('x')     | false
     }
 
 }
