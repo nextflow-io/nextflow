@@ -78,6 +78,12 @@ class SeqeraBatchSubmitter {
     private Thread sender
     private volatile boolean completed = false
 
+    /**
+     * Set when the run is terminated: the scheduler then rejects any new task,
+     * so a failed submission is expected and the run needs no keep-alive
+     */
+    volatile boolean runTerminated
+
     /** Executor pool statting input files for the metrics computation */
     private final ExecutorService metricsExecutor
 
@@ -200,7 +206,7 @@ class SeqeraBatchSubmitter {
                         batch.clear()
                     }
                 }
-                else if (delta > keepAliveInterval.millis) {
+                else if (delta > keepAliveInterval.millis && !runTerminated) {
                     // Keep-alive: send empty submission to maintain run
                     try {
                         log.debug "[SEQERA] Sending keep-alive for run ${runId}"
@@ -294,7 +300,10 @@ class SeqeraBatchSubmitter {
             log.debug "[SEQERA] Batch submission complete: ${taskIds.size()} tasks submitted"
 
         } catch (Exception e) {
-            log.error "[SEQERA] Batch submission failed for ${batch.size()} tasks", e
+            if( runTerminated )
+                log.debug "[SEQERA] Batch of ${batch.size()} tasks rejected - run terminated -- cause: ${e.message}"
+            else
+                log.error "[SEQERA] Batch submission failed for ${batch.size()} tasks", e
 
             // Propagate failure to all handlers in this batch
             for (PendingTask pending : batch) {
