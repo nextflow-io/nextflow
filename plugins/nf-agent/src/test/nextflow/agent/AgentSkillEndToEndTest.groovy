@@ -45,7 +45,7 @@ NOTE: <one short sentence of interpretation>''',
 
         and: 'a skills-only request whose instruction does NOT mention the report format'
         def req = new AgentRunnerRequest(
-            model: 'openai/gpt-5-mini',
+            model: 'openai/gpt-6-luna',
             instruction: 'You summarize sequencing and genome-assembly results for bioinformaticians.',
             prompt: 'Summarize this assembly: N50 = 45 kb, total length = 5.1 Mb, GC = 50.8%. Is it good enough to proceed?',
             maxIterations: 5, tools: [], outputSchema: null, inputJson: null,

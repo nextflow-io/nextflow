@@ -97,7 +97,7 @@ class LangChainAgentToolLoopTest extends Specification {
         and: 'a request carrying the greet tool spec and the dispatch callback'
         def descriptor = new ToolDescriptor('greet', 'greet someone', GREET_INPUT_SCHEMA, GREET_OUTPUT_SCHEMA)
         def req = new AgentRunnerRequest(
-            'openai/gpt-5-mini',
+            'openai/gpt-6-luna',
             'Use the greet tool.',
             'greet Ada',
             5,
@@ -164,7 +164,7 @@ class LangChainAgentToolLoopTest extends Specification {
         def runner = new LangChainAgentRunner(modelFactory: Stub(ChatModelFactory) { createModel(*_) >> model })
         def skill = new SkillDescriptor('greet', 'a greeting skill', 'say hi politely', [])
         def req = new AgentRunnerRequest(
-            model: 'openai/gpt-5-mini', instruction: 'You are helpful.', prompt: 'greet Ada',
+            model: 'openai/gpt-6-luna', instruction: 'You are helpful.', prompt: 'greet Ada',
             maxIterations: 5, tools: [], outputSchema: null, inputJson: null,
             toolSpecs: null, dispatch: null, requestTimeoutSeconds: 0, goal: null,
             skills: [skill])
@@ -200,7 +200,7 @@ class LangChainAgentToolLoopTest extends Specification {
         def runner = new LangChainAgentRunner(modelFactory: factory)
         def descriptor = new ToolDescriptor('greet', 'greet someone', GREET_INPUT_SCHEMA, null)
         def req = new AgentRunnerRequest(
-            'openai/gpt-5-mini',
+            'openai/gpt-6-luna',
             'sys',
             'do it',
             5,
@@ -254,7 +254,7 @@ class LangChainAgentToolLoopTest extends Specification {
         })
         def descriptor = new ToolDescriptor('greet', 'greet someone', GREET_INPUT_SCHEMA, null)
         // maxIterations=1: only one tool round-trip is permitted
-        def req = new AgentRunnerRequest('openai/gpt-5-mini', null, 'greet Boundary', 1, [], null, null, [descriptor], dispatch)
+        def req = new AgentRunnerRequest('openai/gpt-6-luna', null, 'greet Boundary', 1, [], null, null, [descriptor], dispatch)
 
         when:
         def answer = runner.run(req)
@@ -286,7 +286,7 @@ class LangChainAgentToolLoopTest extends Specification {
             createModel(*_) >> model
         })
         def descriptor = new ToolDescriptor('greet', 'greet someone', GREET_INPUT_SCHEMA, null)
-        def req = new AgentRunnerRequest('openai/gpt-5-mini', null, 'greet Ada', 2, [], null, null, [descriptor], dispatch)
+        def req = new AgentRunnerRequest('openai/gpt-6-luna', null, 'greet Ada', 2, [], null, null, [descriptor], dispatch)
 
         when:
         runner.run(req)
@@ -311,7 +311,7 @@ class LangChainAgentToolLoopTest extends Specification {
         def runner = new LangChainAgentRunner(modelFactory: factory)
         def descriptor = new ToolDescriptor('greet', 'greet', [type:'object', properties:[name:[type:'string']], required:['name'], additionalProperties:false], null)
         def req = new AgentRunnerRequest(
-            model: 'openai/gpt-5-mini', instruction: 'You are careful.', prompt: 'go',
+            model: 'openai/gpt-6-luna', instruction: 'You are careful.', prompt: 'go',
             maxIterations: 5, tools: [], outputSchema: null, inputJson: null,
             toolSpecs: [descriptor], dispatch: dispatch, requestTimeoutSeconds: 0,
             goal: 'assemble then QC')
@@ -341,7 +341,7 @@ class LangChainAgentToolLoopTest extends Specification {
         def runner = new LangChainAgentRunner(modelFactory: Stub(ChatModelFactory) { createModel(*_) >> model })
         def descriptor = new ToolDescriptor('greet', 'greet', [type:'object', properties:[name:[type:'string']], required:['name'], additionalProperties:false], null)
         def req = new AgentRunnerRequest(
-            model: 'openai/gpt-5-mini', instruction: null, prompt: 'go',
+            model: 'openai/gpt-6-luna', instruction: null, prompt: 'go',
             maxIterations: 5, tools: [], outputSchema: null, inputJson: null,
             toolSpecs: [descriptor], dispatch: dispatch, requestTimeoutSeconds: 0,
             goal: 'reach the objective')
@@ -369,7 +369,7 @@ class LangChainAgentToolLoopTest extends Specification {
         def runner = new LangChainAgentRunner(modelFactory: Stub(ChatModelFactory) { createModel(*_) >> model })
         def descriptor = new ToolDescriptor('greet', 'greet', [type:'object', properties:[name:[type:'string']], required:['name'], additionalProperties:false], null)
         def req = new AgentRunnerRequest(
-            model: 'openai/gpt-5-mini', instruction: null, prompt: 'go',
+            model: 'openai/gpt-6-luna', instruction: null, prompt: 'go',
             maxIterations: 5, tools: [], outputSchema: null, inputJson: null,
             toolSpecs: [descriptor], dispatch: dispatch, requestTimeoutSeconds: 0, goal: null)
 
@@ -394,7 +394,7 @@ class LangChainAgentToolLoopTest extends Specification {
         def runner = new LangChainAgentRunner(modelFactory: Stub(ChatModelFactory) { createModel(*_) >> model })
         def descriptor = new ToolDescriptor('greet', 'greet', [type:'object', properties:[name:[type:'string']], required:['name'], additionalProperties:false], null)
         def req = new AgentRunnerRequest(
-            model: 'openai/gpt-5-mini', instruction: 'You are careful.', prompt: 'go',
+            model: 'openai/gpt-6-luna', instruction: 'You are careful.', prompt: 'go',
             maxIterations: 5, tools: [], outputSchema: null, inputJson: null,
             toolSpecs: [descriptor], dispatch: dispatch, requestTimeoutSeconds: 0,
             goal: null, agentName: 't', trace: true)
@@ -421,7 +421,7 @@ class LangChainAgentToolLoopTest extends Specification {
         def runner = new LangChainAgentRunner(modelFactory: Stub(ChatModelFactory) { createModel(*_) >> model })
         def descriptor = new ToolDescriptor('greet', 'greet', [type:'object', properties:[name:[type:'string']], required:['name'], additionalProperties:false], null)
         def req = new AgentRunnerRequest(
-            model: 'openai/gpt-5-mini', instruction: 'You are careful.', prompt: 'go',
+            model: 'openai/gpt-6-luna', instruction: 'You are careful.', prompt: 'go',
             maxIterations: 5, tools: [], outputSchema: null, inputJson: null,
             toolSpecs: [descriptor], dispatch: dispatch, requestTimeoutSeconds: 0,
             goal: null)
@@ -471,7 +471,7 @@ class LangChainAgentToolLoopTest extends Specification {
         and: 'a request whose ONLY tools are runner-native: no descriptor, no brokered half'
         def runner = new LangChainAgentRunner(modelFactory: Stub(ChatModelFactory) { createModel(*_) >> model })
         def req = new AgentRunnerRequest(
-            model: 'openai/gpt-5-mini', instruction: 'i', prompt: 'go',
+            model: 'openai/gpt-6-luna', instruction: 'i', prompt: 'go',
             maxIterations: 5, tools: [], outputSchema: null, inputJson: null,
             toolSpecs: null, dispatch: dispatch, requestTimeoutSeconds: 0, goal: null,
             nativeToolNames: ['read', 'grep'])

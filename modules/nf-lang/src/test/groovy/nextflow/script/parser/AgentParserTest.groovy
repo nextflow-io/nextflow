@@ -67,7 +67,7 @@ class AgentParserTest extends Specification {
             nextflow.enable.types = true
 
             agent eval_agent {
-                model 'openai/gpt-5-mini'
+                model 'openai/gpt-6-luna'
                 tools()
 
                 input:
@@ -100,7 +100,7 @@ class AgentParserTest extends Specification {
             nextflow.enable.types = true
 
             agent eval_agent {
-                model 'openai/gpt-5-mini'
+                model 'openai/gpt-6-luna'
                 tools()
 
                 input:
@@ -138,7 +138,7 @@ class AgentParserTest extends Specification {
             }
 
             agent eval_agent {
-                model 'openai/gpt-5-mini'
+                model 'openai/gpt-6-luna'
                 instruction 'You are helpful.'
                 tools()
                 maxIterations 20
@@ -174,7 +174,7 @@ class AgentParserTest extends Specification {
             }
 
             agent broken {
-                model 'openai/gpt-5-mini'
+                model 'openai/gpt-6-luna'
                 instruction 'x'
                 tools()
 
@@ -203,7 +203,7 @@ class AgentParserTest extends Specification {
             }
 
             agent eval_agent {
-                model 'openai/gpt-5-mini'
+                model 'openai/gpt-6-luna'
                 instruction 'x'
                 tools()
 
@@ -245,7 +245,7 @@ class AgentParserTest extends Specification {
             }
 
             agent eval_agent {
-                model 'openai/gpt-5-mini'
+                model 'openai/gpt-6-luna'
                 instruction 'You are helpful.'
                 tools()
                 maxIterations 20
@@ -275,7 +275,7 @@ class AgentParserTest extends Specification {
             agent eval_agent {
                 label 'reasoning'
                 label 'fast'
-                model 'openai/gpt-5-mini'
+                model 'openai/gpt-6-luna'
 
                 input:
                 question: String
@@ -308,7 +308,7 @@ class AgentParserTest extends Specification {
             }
 
             agent eval_agent {
-                model 'openai/gpt-5-mini'
+                model 'openai/gpt-6-luna'
                 instruction 'You are helpful.'
                 tools()
 
@@ -335,7 +335,7 @@ class AgentParserTest extends Specification {
             nextflow.enable.types = true
 
             agent eval_agent {
-                model 'openai/gpt-5-mini'
+                model 'openai/gpt-6-luna'
                 instruction 'You are helpful.'
                 tools()
 

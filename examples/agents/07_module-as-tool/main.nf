@@ -13,7 +13,7 @@ record Assembly {
 // the LLM bridges the two from the prompt. The `contigs` field of the typed output is the
 // path of the contigs returned by the tool call. See README.md.
 agent assembler {
-    model 'openai/gpt-5-mini'
+    model 'openai/gpt-6-luna'
     instruction """
         You are a genome assembly assistant. Use the available tools to
         assemble the provided sequencing reads into contigs,
