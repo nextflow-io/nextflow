@@ -37,10 +37,6 @@ import groovy.util.logging.Slf4j
 import nextflow.SysEnv
 import nextflow.io.LogOutputStream
 import nextflow.plugin.Plugins
-import org.jsoup.Jsoup
-import org.jsoup.nodes.Document
-import org.jsoup.parser.Parser
-import org.jsoup.safety.Safelist
 /**
  * This class implements the send mail functionality
  *
@@ -354,13 +350,7 @@ class Mailer {
         if( !guessHtml(html) )
             return html
 
-        Document document = Jsoup.parse(html);
-        document.outputSettings(new Document.OutputSettings().prettyPrint(false));//makes html() preserve linebreaks and spacing
-        document.select("br").append("\\n");
-        document.select("p").prepend("\\n");
-        String s = document.html().replaceAll("\\\\n", "\n");
-        def result = Jsoup.clean(s, "", Safelist.none(), new Document.OutputSettings().prettyPrint(false));
-        Parser.unescapeEntities(result, false)
+        return HtmlToText.convert(html)
     }
 
     protected boolean guessHtml(String str) {
