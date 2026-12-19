@@ -1,5 +1,25 @@
 # Nextflow change-log
 
+## [Version 26.10.9](https://github.com/nextflow-io/nextflow/releases/tag/v26.10.9) - 18 Dec 2026
+
+- Add additionalRegions setting to the Seqera executor (#8135) [93ca87851]
+- Add fusion.snapshot hint to the Seqera executor (#8169) [4c0afe858]
+- Bump Guava to 33.7.2-jre to fix GHSA-xxph-c9ww-hj94 (#8209) [ac61cc8b1]
+- Bump nf-agent-pi@0.6.1 [ef88a6b23]
+- Bump nf-amazon@3.12.3 [c638b4a03]
+- Bump nf-google@1.29.2 [d318dd57e]
+- Bump nf-k8s@1.6.3 [e31358244]
+- Bump nf-seqera@0.26.4 [a393d05fd]
+- Bump nf-wave@1.22.8 [8e1cf9357]
+- Cancel the Seqera tasks with one run terminate on abort (#8198) [fd9428bad]
+- Fix evaluation of `secret` directive in typed processes (#8231) [e9a83a578]
+- Move the Seqera executor to the scheduler v1b1 API (#8192) [adfc6749a]
+- Replace the retired gpt-5-mini model with gpt-6-luna (#8207) [9346626c9]
+- Rerun Seqera tasks the scheduler marks retryable as new tasks (#7933) [db63afb4e]
+- Send the time directive to the Seqera scheduler as maxDurationSecs (#8121) [fddd1b14b]
+- Skip the Wave Fusion layer in native Fusion mode (#8196) [c04e9bda9]
+- Stop array children from writing control files into array work dir (#8030) [1eb0292ae]
+
 ## [Version 26.10.8](https://github.com/nextflow-io/nextflow/releases/tag/v26.10.8) - 10 Dec 2026
 
 - Apply the POSIX dot rule to each glob pattern component (#7481) [14b60c130]
