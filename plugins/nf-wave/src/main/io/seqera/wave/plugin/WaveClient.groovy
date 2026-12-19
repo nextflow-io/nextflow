@@ -119,6 +119,13 @@ class WaveClient {
 
     final private boolean awsFargate
 
+    /**
+     * Whether Wave adds the Fusion layer: not in the Seqera executor native Fusion mode, where the compute
+     * hosts provide the Fusion client. Decided once per session (see {@link WaveFactory#isFusionNative}),
+     * since native Fusion mode requires all processes to use the {@code seqera} executor
+     */
+    final private boolean fusionLayer
+
     final private URL s5cmdConfigUrl
 
     final private RateLimiter limiter
@@ -132,6 +139,7 @@ class WaveClient {
         this.fusion = new FusionConfig(session.config.fusion as Map ?: Collections.emptyMap(), SysEnv.get())
         this.tower = new TowerConfig(session.config.tower as Map ?: Collections.emptyMap(), SysEnv.get())
         this.awsFargate = WaveFactory.isAwsBatchFargateMode(session.config)
+        this.fusionLayer = fusion.enabled() && !WaveFactory.isFusionNative(session.config)
         this.s5cmdConfigUrl = session.config.navigate('wave.s5cmdConfigUrl') as URL
         this.endpoint = config.endpoint()
         this.condaChannels = session.getCondaConfig()?.getChannels() ?: DEFAULT_CONDA_CHANNELS
@@ -461,7 +469,7 @@ class WaveClient {
     ContainerConfig resolveContainerConfig(String platform = DEFAULT_DOCKER_PLATFORM) {
         final uris = new ArrayList<URI>(config.containerConfigUrl().collect { it.toURI() })
         final platforms = platform ? platform.tokenize(',') : List.of(DEFAULT_DOCKER_PLATFORM)
-        if( fusion.enabled() ) {
+        if( fusionLayer ) {
             final customUri = fusion.containerConfigURI()
             for( String p : platforms ) {
                 final fusionUri = customUri ? replaceFusionArch(customUri, p.trim()) : defaultFusionUrl(p.trim()).toURI()
