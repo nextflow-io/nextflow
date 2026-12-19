@@ -387,6 +387,7 @@ class SeqeraExecutorTest extends Specification {
             provider: 'aws',
             strategy: 'vm',
             region: 'eu-west-1',
+            additionalRegions: ['eu-central-1', [region: 'eu-west-2', network: [vpcId: 'vpc-1', subnetIds: ['subnet-1'], securityGroups: ['sg-1']]]],
             fusionMode: 'native'
         )
         def executor = new SeqeraExecutor()
@@ -402,10 +403,56 @@ class SeqeraExecutorTest extends Specification {
         captured.getProvider() == 'aws'
         captured.getStrategy() == 'vm'
         captured.getRegion() == 'eu-west-1'
+        captured.getAdditionalRegions()*.getRegion() == ['eu-central-1', 'eu-west-2']
+        captured.getAdditionalRegions()[0].getNetwork() == null
+        captured.getAdditionalRegions()[1].getNetwork().getVpcId() == 'vpc-1'
+        captured.getAdditionalRegions()[1].getNetwork().getSubnetIds() == ['subnet-1']
+        captured.getAdditionalRegions()[1].getNetwork().getSecurityGroups() == ['sg-1']
         captured.getFusionMode() == FusionMode.NATIVE
 
         cleanup:
         executor.batchSubmitter?.shutdown()
+    }
+
+    def 'createRun sends an empty additionalRegions only for a literal empty list'() {
+        given:
+        SysEnv.push([:])
+        CreateRunRequest captured = null
+        def mockClient = Mock(SchedClient) {
+            createRun(_) >> { args ->
+                captured = args[0] as CreateRunRequest
+                new CreateRunResponse().runId('run-1')
+            }
+        }
+        def workflowMeta = Mock(WorkflowMetadata) {
+            getPlatform() >> null
+        }
+        def session = Mock(Session) {
+            getConfig() >> [tower: [:]]
+            getWorkflowMetadata() >> workflowMeta
+            getWorkDir() >> java.nio.file.Paths.get('/work')
+            getRunName() >> 'test-run'
+        }
+        def executor = new SeqeraExecutor()
+        executor.session = session
+        executor.@seqeraConfig = new ExecutorOpts(OPTS + [endpoint: 'https://sched.example.com', batchFlushInterval: '100ms'])
+        executor.@client = mockClient
+
+        when:
+        executor.createRun()
+
+        then:
+        captured.getAdditionalRegions() == EXPECTED
+
+        cleanup:
+        executor.batchSubmitter?.shutdown()
+
+        where:
+        OPTS                        | EXPECTED
+        [:]                         | null
+        [additionalRegions: []]     | []
+        [additionalRegions: '']     | null
+        [additionalRegions: [null]] | null
     }
 
     def 'createRun passes maxCpusPerUser to CreateRunRequest.schedulingRequirement'() {
