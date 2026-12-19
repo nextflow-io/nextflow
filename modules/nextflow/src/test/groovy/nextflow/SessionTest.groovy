@@ -442,7 +442,7 @@ class SessionTest extends Specification {
     def 'should validate agent selectors against the agent names' () {
         given:
         def session = new Session([agent: [
-            model: 'openai/gpt-5-mini',
+            model: 'openai/gpt-6-luna',
             'withName:critic': [cpus: 2],
             'withName:planer': [cpus: 4],
             'withLabel:reasoning': [cpus: 8] ]])

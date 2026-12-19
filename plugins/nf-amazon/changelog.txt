@@ -1,5 +1,9 @@
 nf-amazon changelog
 ===================
+3.12.3 - 18 Dec 2026
+- Bump Guava to 33.7.2-jre to fix GHSA-xxph-c9ww-hj94 (#8209) [ac61cc8b1]
+- Stop array children from writing control files into array work dir (#8030) [1eb0292ae]
+
 3.12.2 - 10 Dec 2026
 - Use adaptive retry strategy for the S3 client (#8162) [91e93f51e]
 

@@ -64,7 +64,7 @@ process META_FETCH {
 // Structured output + a `skill` (the ontology): the skill loop runs, then a final
 // structuring turn encodes the answer into the SampleLabels schema.
 agent classify {
-    model 'openai/gpt-5-mini'
+    model 'openai/gpt-6-luna'
     instruction '''\
         You are a biomedical metadata curator. Given one sequencing run's raw metadata
         (JSON from the ENA "filereport" API — an array holding one run record), assign
@@ -94,7 +94,7 @@ agent classify {
 
 // REDUCE: all label records -> one harmonized cohort + review queue. Structured, no tools.
 agent audit {
-    model 'openai/gpt-5-mini'
+    model 'openai/gpt-6-luna'
     instruction '''\
         You reconcile a cohort of per-sample metadata labels into one harmonized table.
           - Unify labels that mean the same thing across samples (same cell line or term
