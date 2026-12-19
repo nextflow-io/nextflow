@@ -124,6 +124,9 @@ class RegistrySupport {
      */
     static PipelineSource resolveRelease(RegistryAddress address, String revision, RegistryClient client = null) {
         final release = PipelineSource.resolve(client ?: RegistryClientFactory.forUrls([address.url], address.apiKey), address.name, revision)
+        // the run cache only fetches from Git
+        if( release.artifactChecksum && !(release.repositoryUrl && (release.revision || release.commitId)) )
+            throw new AbortOperationException("Pipeline ${address.name}@${release.version} is a registry bundle, and `run`, `pull` and `clone` don't support bundles yet -- install it with `nextflow module install ${address.name}`")
         log.info "Using registry release ${address.name}@${release.version}" + (release.commitId ? " (commit ${release.commitId.take(10)})" : '')
         return release
     }

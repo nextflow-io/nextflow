@@ -81,8 +81,13 @@ Output mode for list results. Options: `table` (default), `json`.
 
 Publish a module to the registry so that others can install it.
 The argument can be either a `namespace/name` reference to an already-installed module, or a local directory path containing the module files.
+With a `namespace/name` reference, the name in `meta.yml`, or `manifest.name` for a pipeline, must be that same `namespace/name`.
 Authenticate with the `NXF_REGISTRY_TOKEN` environment variable or the `registry.apiKey` config option.
 The module directory must contain `main.nf`, `meta.yml`, and `README.md`.
+
+A directory with a `nextflow.config` and no `meta.yml` is published as a pipeline.
+It must contain `README.md` and a `main.nf` with an entry workflow, and its `manifest` must set `name` (`namespace/name`), `version`, and `description`.
+The manifest `homePage`, `license`, and the authors and maintainers in `contributors` are published with it.
 
 The following options are available:
 

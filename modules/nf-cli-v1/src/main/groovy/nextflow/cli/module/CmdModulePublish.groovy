@@ -20,9 +20,15 @@ import com.beust.jcommander.Parameter
 import com.beust.jcommander.Parameters
 import groovy.transform.CompileStatic
 import groovy.util.logging.Slf4j
+import io.seqera.npr.api.schema.v1.PublishPipelineReleaseRequest
 import io.seqera.npr.client.RegistryClient
+import io.seqera.npr.client.RegistryException
+import nextflow.Const
 import nextflow.cli.CmdBase
+import nextflow.config.ConfigBuilder
 import nextflow.config.ConfigCmdAdapter
+import nextflow.config.ConfigMap
+import nextflow.config.Manifest
 import nextflow.config.RegistryConfig
 import nextflow.exception.AbortOperationException
 import nextflow.module.ModuleChecksum
@@ -33,9 +39,14 @@ import nextflow.module.ModuleSpecFactory
 import nextflow.module.ModuleReference
 import nextflow.module.ModuleResolver
 import nextflow.module.ModuleValidator
+import nextflow.module.PipelineBundle
+import nextflow.module.PipelineSource
 import nextflow.module.RegistryClientFactory
 import nextflow.module.ModuleStorage
+import nextflow.script.ast.ScriptNode
 import nextflow.script.control.ModuleResolver as ScriptModuleResolver
+import nextflow.script.control.ScriptParser
+import nextflow.util.MemoryUnit
 import nextflow.util.TestOnly
 
 import java.nio.file.Files
@@ -49,8 +60,13 @@ import java.nio.file.Paths
  */
 @Slf4j
 @CompileStatic
-@Parameters(commandDescription = "Publish a module to the registry")
+@Parameters(commandDescription = "Publish a module or pipeline to the registry")
 class CmdModulePublish extends CmdBase {
+
+    // same rule as the registry server
+    private static final String SEMVER = /^\d{1,9}\.\d{1,9}\.\d{1,9}(-[a-zA-Z0-9.]+)?(\+[a-zA-Z0-9.]+)?$/
+
+    private static final MemoryUnit MAX_PIPELINE_BUNDLE_SIZE = MemoryUnit.of('50 MB')
 
     @Parameter(names = ["-dry-run"], description = "Validate without uploading", arity=0)
     boolean dryRun = false
@@ -61,7 +77,7 @@ class CmdModulePublish extends CmdBase {
     @Parameter(names = ["-schema"], description = "URL or local path of the JSON schema used to validate meta.yml")
     String schema
 
-    @Parameter(description = "Module directory path or scope/name")
+    @Parameter(description = "Module or pipeline directory path, or module scope/name")
     List<String> args
 
     @TestOnly
@@ -70,8 +86,8 @@ class CmdModulePublish extends CmdBase {
     @TestOnly
     protected RegistryClient client
 
-    //Flag if publish is invoked from a scope/name. In this case we should create/update the .module-info with the correct checksum
-    private boolean useModuleReference = false
+    // The scope/name argument, null for a folder path: it must match the published name, and gets a fresh .module-info
+    private ModuleReference moduleReference
 
     @Override
     String getName() {
@@ -85,6 +101,11 @@ class CmdModulePublish extends CmdBase {
         }
 
         Path moduleDir = determineModuleDir(args[0])
+        // a pipeline has no meta.yml: its metadata is in the manifest
+        if( !Files.exists(moduleDir.resolve(ModuleStorage.MODULE_MANIFEST_FILE)) && Files.exists(moduleDir.resolve('nextflow.config')) ) {
+            publishPipeline(moduleDir)
+            return
+        }
 
         log.info "Publishing module from: ${moduleDir}"
 
@@ -100,12 +121,10 @@ class CmdModulePublish extends CmdBase {
 
         // Step 2: Load spec for publish metadata
         def spec = ModuleSpecFactory.fromYaml(manifestPath)
+        requireSameName(spec.name, '`meta.yml`')
 
         // Config / registry access (needed to verify dependencies and to publish)
-        def config = new ConfigCmdAdapter()
-            .setOptions(launcher.options)
-            .setBaseDir(moduleDir)
-            .build()
+        def config = projectConfig(moduleDir)
         def registryConfig = config.navigate('registry') as RegistryConfig ?: new RegistryConfig()
 
         // Step 3: Verify declared dependencies resolve in the registry. Dependencies are not
@@ -158,7 +177,7 @@ class CmdModulePublish extends CmdBase {
             def registryClient = RegistryClientFactory.forUrls([registry], registryConfig.apiKey)
             def response = registryClient.publishModuleRelease(spec.name, request, registry)
 
-            if (useModuleReference) {
+            if (moduleReference) {
                 // If publish is performed using the module reference we should create/update the .module-info with the correct checksum
                 try {
                     ModuleInfo.save(moduleDir, [checksum: ModuleChecksum.compute(moduleDir), registryUrl: registry] )
@@ -187,6 +206,102 @@ class CmdModulePublish extends CmdBase {
                 }
             }
         }
+    }
+
+    /** A `scope/name` argument must be the name the folder publishes under. */
+    private void requireSameName(String published, String source) {
+        if( moduleReference && published != moduleReference.fullName )
+            throw new AbortOperationException("The name in ${source} (${published}) does not match ${moduleReference.fullName}")
+    }
+
+    /** Contributors of the type as `@handle`, or name; authors fall back to `manifest.author`. */
+    static List<String> people(Manifest manifest, Manifest.ContributionType type) {
+        final result = manifest.contributors
+            .findAll { it.contribution.contains(type) }
+            .collect { it.github ? '@' + it.github.replaceFirst(/^@/, '') : it.name }
+            .findAll()
+        return result ?: (type == Manifest.ContributionType.AUTHOR ? listOf(manifest.author) : null)
+    }
+
+    /** A list, or a comma-separated string as `manifest.author`; null when empty. */
+    static List<String> listOf(Object value) {
+        final items = value instanceof Collection ? value as Collection : value?.toString()?.tokenize(',') ?: []
+        final result = items.collect { it?.toString()?.trim() }.findAll()
+        return result ?: null
+    }
+
+    private ConfigMap projectConfig(Path dir) {
+        return new ConfigCmdAdapter()
+            .setOptions(launcher.options)
+            .setBaseDir(dir)
+            .build()
+    }
+
+    private void publishPipeline(Path dir) {
+        log.info "Publishing pipeline from: ${dir}"
+        // only the pipeline's own config, so the metadata matches the manifest in the bundle
+        final manifest = new Manifest(new ConfigBuilder().setBaseDir(dir).build([dir.resolve('nextflow.config')]).manifest as Map)
+        if( !PipelineSource.isValidName(manifest.name) )
+            throw new AbortOperationException("Pipeline name must be set in `manifest.name` in the form `scope/name` (found: ${manifest.name ?: 'none'})")
+        if( !(manifest.version ==~ SEMVER) )
+            throw new AbortOperationException("Pipeline version must be set in `manifest.version` as a semantic version, e.g. `1.0.0` (found: ${manifest.version ?: 'none'})")
+        requireSameName(manifest.name, '`manifest.name`')
+        // required as for modules: search matches it, and the registry refuses a release without it
+        if( !manifest.description?.trim() )
+            throw new AbortOperationException("Pipeline description must be set in `manifest.description`")
+        final files = PipelineBundle.files(dir)
+        if( !files.contains(dir.fileSystem.getPath(ModuleStorage.MODULE_README_FILE)) )
+            throw new AbortOperationException("Pipeline `${ModuleStorage.MODULE_README_FILE}` is missing or ignored by Git")
+        // the registry rejects a bundle without it, and an include always uses it
+        final main = dir.resolve(Const.DEFAULT_MAIN_FILE_NAME)
+        if( !files.contains(dir.fileSystem.getPath(Const.DEFAULT_MAIN_FILE_NAME)) || !hasEntryWorkflow(main) )
+            throw new AbortOperationException("Pipeline `${Const.DEFAULT_MAIN_FILE_NAME}` is missing, ignored by Git, or has no entry workflow")
+
+        final bundle = Files.createTempFile("nf-pipeline-publish-", ".tar.gz")
+        try {
+            final checksum = PipelineBundle.create(dir, bundle)
+            final size = MemoryUnit.of(Files.size(bundle))
+            if( size > MAX_PIPELINE_BUNDLE_SIZE )
+                throw new AbortOperationException("The pipeline bundle is ${size}, over the ${MAX_PIPELINE_BUNDLE_SIZE} limit")
+            final request = new PublishPipelineReleaseRequest()
+                .version(manifest.version)
+                .checksum(checksum)
+                .description(manifest.description)
+                .websiteUrl(manifest.homePage)
+                .license(manifest.license)
+                .authors(people(manifest, Manifest.ContributionType.AUTHOR))
+                .maintainers(people(manifest, Manifest.ContributionType.MAINTAINER))
+            if( dryRun ) {
+                println "Pipeline details:"
+                println "  Name: ${manifest.name}"
+                println "  Version: ${manifest.version}"
+                println "  Files: ${files.size()}"
+                println "  Size: ${size}"
+                println "  Checksum: ${checksum}"
+                println ""
+                println "Dry run complete. Run without -dry-run to publish to the registry."
+                return
+            }
+            final registryConfig = projectConfig(dir).navigate('registry') as RegistryConfig ?: new RegistryConfig()
+            final registry = client ?: RegistryClientFactory.forConfig(registryUrl ? new RegistryConfig(url: registryUrl, apiKey: registryConfig.apiKey) : registryConfig)
+            final ref = "${manifest.name}@${manifest.version}"
+            println "Publishing pipeline ${ref}..."
+            try {
+                registry.publishPipelineRelease(manifest.name, request, bundle)
+            }
+            catch( RegistryException e ) {
+                throw new AbortOperationException("Cannot publish pipeline ${ref}: ${e.message}", e)
+            }
+            println "Published pipeline ${ref}"
+        }
+        finally {
+            Files.deleteIfExists(bundle)
+        }
+    }
+
+    private static boolean hasEntryWorkflow(Path main) {
+        final source = new ScriptParser().parse(main.toFile())
+        return !source.errorCollector.hasErrors() && (source.AST as ScriptNode)?.entry != null
     }
 
     private void printDryRunInfo(ModuleSpec spec) {
@@ -235,7 +350,7 @@ class CmdModulePublish extends CmdBase {
         if (!localStorage.isInstalled(ref)){
             throw new AbortOperationException("No module directory found for $module")
         }
-        useModuleReference = true
+        moduleReference = ref
         return localStorage.getModuleDir(ref)
     }
 }
