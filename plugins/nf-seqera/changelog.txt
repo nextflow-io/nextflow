@@ -1,5 +1,13 @@
 nf-seqera changelog
 ====================
+0.26.4 - 18 Dec 2026
+- Add additionalRegions setting to the Seqera executor (#8135) [93ca87851]
+- Add fusion.snapshot hint to the Seqera executor (#8169) [4c0afe858]
+- Cancel the Seqera tasks with one run terminate on abort (#8198) [fd9428bad]
+- Move the Seqera executor to the scheduler v1b1 API (#8192) [adfc6749a]
+- Rerun Seqera tasks the scheduler marks retryable as new tasks (#7933) [db63afb4e]
+- Send the time directive to the Seqera scheduler as maxDurationSecs (#8121) [fddd1b14b]
+
 0.26.3 - 20 Nov 2026
 - Add `cuda` option to the accelerator directive (#8032) [cfcbe7326]
 - Report the configured provider in the Seqera executor trace name (#8110) [b5873c84e]
