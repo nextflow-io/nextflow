@@ -1729,7 +1729,7 @@ class SeqeraTaskHandlerTest extends Specification {
         def handler = new SeqeraTaskHandler(task, executor)
 
         expect:
-        handler.maxSpotAttempts(ATTEMPTS != null ? new SchedulingOpts([maxSpotAttempts: ATTEMPTS]) : null) == EXPECTED
+        handler.maxSpotAttempts(ATTEMPTS != null ? new SchedulingOpts([maxSpotAttempts: ATTEMPTS]) : null, SNAPSHOTS) == EXPECTED
 
         cleanup:
         Global.config = null
@@ -1745,6 +1745,19 @@ class SeqeraTaskHandlerTest extends Specification {
         2           | true      | 2
     }
 
+    @Unroll
+    def 'should map the task fusion settings' () {
+        expect:
+        SeqeraTaskHandler.toFusion(HINT, ENABLED)?.getSnapshot() == EXPECTED
+
+        where:
+        HINT    | ENABLED | EXPECTED
+        null    | false   | null      // no hint, snapshots off: inherit the run setting (off)
+        null    | true    | true
+        false   | false   | false     // hinted off: sent explicitly, overriding a run with snapshots on
+        true    | true    | true
+    }
+
     def 'should reject negative max spot attempts' () {
         given:
         Global.config = [fusion: [enabled: true, snapshots: true]]
@@ -1754,7 +1767,7 @@ class SeqeraTaskHandlerTest extends Specification {
         def handler = new SeqeraTaskHandler(task, executor)
 
         when:
-        handler.maxSpotAttempts(new SchedulingOpts([maxSpotAttempts: -1]))
+        handler.maxSpotAttempts(new SchedulingOpts([maxSpotAttempts: -1]), true)
 
         then:
         def e = thrown(IllegalArgumentException)
