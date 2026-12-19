@@ -25,7 +25,7 @@ $ nextflow module create
 
 The command creates a module directory with the following files:
 
-- `main.nf`: The module script containing your process definition.
+- `main.nf`: The module script containing your process or workflow definition.
 - `meta.yml`: The module spec describing metadata, inputs, and outputs.
 - `README.md`: Documentation for the module.
 
@@ -53,11 +53,13 @@ modules/
         └── templates/       # Optional: Process script templates
 ```
 
+A workflow module also has a `modules/` directory that holds the modules it includes. Nextflow installs them there when you install the workflow module. `module publish` does not publish this directory.
+
 Local modules that are not intended for publishing do not need to follow this structure, although it is recommended as a best practice.
 
 ### main.nf
 
-The `main.nf` file contains the process definition. For example, a simple module wrapping FastQC:
+The `main.nf` file contains the process or workflow definition. For example, a process module wrapping FastQC:
 
 ```nextflow
 process FASTQC {
@@ -81,18 +83,71 @@ process FASTQC {
 }
 ```
 
+A workflow module includes other modules and connects them. For example, a workflow module that runs the FastQC module above:
+
+```nextflow
+include { FASTQC } from 'myorg/fastqc'
+
+workflow FASTQ_QC {
+    take:
+    reads
+
+    main:
+    FASTQC(reads)
+
+    emit:
+    html = FASTQC.out.html
+    zip  = FASTQC.out.zip
+}
+```
+
 Registry modules are subject to the following constraints:
 
 - The module must contain a single script called `main.nf`
 - The module must define a single process or named workflow
-- The module may define an entry workflow to override the default behavior of `module run`.
+- A process module may define an entry workflow to override the default behavior of `module run`. A workflow module may not.
 - The module may define any number of functions and types
+- The module may include only registry modules, not local scripts
 
 Local scripts can define any number of processes, workflows, functions, and types. As a best practice, each process and named workflow should be defined in its own script.
 
+### Dependencies
+
+A workflow module includes other modules by name. These includes resolve against the module's own `modules/` directory. To add a dependency, run `nextflow module install` from the module directory.
+
+The module's `meta.yml` pins each included module in `requires.modules`:
+
+```yaml
+requires:
+  modules:
+    - myorg/fastqc@1.0.0
+```
+
+`requires.modules` must list exactly the modules that `main.nf` includes. `module spec` fills it in from the includes.
+
 ### meta.yml
 
-The `meta.yml` file contains the module's metadata, including its name, version, description, authors, and input/output specifications. The registry uses this file to display module information and generate usage templates.
+The `meta.yml` file is the module spec. The registry uses it to display module information and generate usage templates.
+
+`module create` writes a starter `meta.yml`. [`module spec`](#generating-a-module-spec) fills in the kind, inputs, outputs, and dependencies from `main.nf`.
+
+Required fields:
+
+- `name`: Module name, as `namespace/name`.
+- `version`: Semantic version, e.g. `1.0.0`.
+- `description`: What the module does.
+- `license`: SPDX license identifier, e.g. `MIT`.
+
+Optional fields:
+
+- `kind`: `Process` (default) or `Workflow`.
+- `keywords`, `authors`, `maintainers`
+- `requires.nextflow`: Nextflow version constraint, e.g. `">=25.10.0"`.
+- `requires.modules`: Included modules, as `namespace/name@version`. See [Dependencies](#dependencies).
+- `input`, `output`: For a process module, the `input:` and `output:` blocks. For a workflow module, the `take:` and `emit:` sections.
+- `topics`, `tools`: Topic outputs and wrapped software tools. Process modules only.
+
+`module validate` checks `meta.yml` against the [module JSON schema](https://github.com/nextflow-io/schemas/blob/main/module/v1/schema.json).
 
 ### README.md
 
@@ -178,7 +233,7 @@ Use `-dry-run` to preview the generated spec without writing to disk:
 $ nextflow module spec -dry-run myorg/my-module
 ```
 
-When generating the module spec for the first time, provide required fields directly to avoid `TODO` placeholders in the generated file:
+When generating the module spec for the first time, provide the required fields directly, since `module spec` cannot infer them from `main.nf`:
 
 ```console
 $ nextflow module spec \
