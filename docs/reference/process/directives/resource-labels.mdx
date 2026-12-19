@@ -82,6 +82,19 @@ Available names and their label keys:
 | `workflowId`     | `seqera.io/platform/workflowId`   |
 | `workspaceId`    | `seqera.io/platform/workspaceId`  |
 | `computeEnvId`   | `seqera.io/platform/computeEnvId` |
+| `process`        | `nextflow.io/process`             |
+| `tag`            | `nextflow.io/tag`                 |
+| `hash`           | `nextflow.io/hash`                |
+
+The `process`, `tag`, and `hash` labels are resolved for each task, from the fully qualified process name, the [tag](./tag) directive, and the task hash. They are not included by `tower.autoLabels = true` and must be selected by name, for example `tower.autoLabels = ['runName', 'process', 'tag', 'hash']`. A job array carries only the `process` label, since it groups several tasks.
+
+These labels are meant for per-task cost attribution on executors that tag a resource for each task:
+
+- AWS Batch applies them as job tags, which are propagated to the ECS task. Use [split cost allocation data](https://docs.aws.amazon.com/cur/latest/userguide/split-cost-allocation-data.html) to attribute the instance cost to each task.
+- Google Cloud Batch applies them to the job and to the VMs created for it.
+- Kubernetes applies them to the task pod.
+
+Azure Batch does not apply them, since it attaches labels to the pool rather than the task. The Seqera executor records them on the task, but does not use them for cost attribution, since it tags its VMs only with the run-level labels.
 
 Nextflow omits any label whose metadata value is not available. The `seqera.io/platform/*` labels are attached only when workflow monitoring with Seqera Platform is enabled.
 

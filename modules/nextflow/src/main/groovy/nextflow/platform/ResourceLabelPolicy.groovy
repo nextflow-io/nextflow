@@ -269,6 +269,17 @@ abstract class ResourceLabelPolicy {
 
         AzurePolicy() { super('azure') }
 
+        /**
+         * Drop the task-level auto labels: the pool id is derived from the labels, therefore
+         * a label changing at each task would imply a new auto-pool at each task
+         */
+        @Override
+        Map<String,String> sanitize(Map<String,String> labels) {
+            if( !labels )
+                return super.sanitize(labels)
+            return super.sanitize(labels.findAll { k, v -> !(k in AutoLabels.TASK_LABEL_KEYS) })
+        }
+
         @Override
         String sanitizeKey(String key) {
             if( !key )

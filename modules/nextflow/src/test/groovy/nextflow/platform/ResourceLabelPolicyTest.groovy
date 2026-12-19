@@ -253,4 +253,11 @@ class ResourceLabelPolicyTest extends Specification {
         Locale.setDefault(previous)
     }
 
+    def 'should drop the task-level auto labels for azure'() {
+        expect:
+        ResourceLabelPolicy.AZURE.sanitize(['nextflow.io/runName': 'foo', 'nextflow.io/process': 'FOO', 'nextflow.io/tag': 'x', 'nextflow.io/hash': 'abc']) == ['nextflow.io/runName': 'foo']
+        ResourceLabelPolicy.AWS.sanitize(['nextflow.io/process': 'FOO:BAR', 'nextflow.io/tag': 'sample (1)']) == ['nextflow.io:process': 'FOO:BAR', 'nextflow.io:tag': 'sample _1_']
+        ResourceLabelPolicy.K8S.sanitize(['nextflow.io/process': 'FOO:BAR', 'nextflow.io/tag': 'sample 1']) == ['nextflow.io/process': 'FOO_BAR', 'nextflow.io/tag': 'sample_1']
+    }
+
 }
