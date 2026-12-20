@@ -205,9 +205,10 @@ Verifies that:
 
 The following options are available:
 
-###### `-schema`
+###### `-schema <location>`
 
-URL or local path of the JSON schema used to validate `meta.yml`. Defaults to the `NXF_MODULE_SPEC_SCHEMA` environment variable, then the `$schema` field in `meta.yml`, then the [module JSON schema](https://github.com/nextflow-io/schemas/blob/main/module/v1/schema.json).
+URL or local path of the JSON schema used to validate `meta.yml`.
+If not specified, Nextflow uses the `NXF_MODULE_SPEC_SCHEMA` environment variable, then the `$schema` field in `meta.yml`, then the [module JSON schema](https://github.com/nextflow-io/schemas/blob/main/module/v1/schema.json).
 
 ## Examples
 
