@@ -59,7 +59,7 @@ class AzPoolOpts implements CacheFunnel, ConfigScope {
 
     @ConfigOption
     @Description("""
-        Enable the use of low-priority VMs (default: `false`).
+        Enable the use of Spot VMs (default: `false`).
     """)
     final boolean lowPriority
 

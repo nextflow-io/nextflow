@@ -24,7 +24,7 @@ import com.beust.jcommander.DynamicParameter;
 import com.beust.jcommander.Parameter;
 import nextflow.SysEnv;
 import nextflow.exception.AbortOperationException;
-import org.fusesource.jansi.Ansi;
+import nextflow.util.Ansi;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

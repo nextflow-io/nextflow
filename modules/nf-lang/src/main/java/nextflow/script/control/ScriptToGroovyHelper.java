@@ -25,6 +25,7 @@ import org.codehaus.groovy.ast.CodeVisitorSupport;
 import org.codehaus.groovy.ast.Variable;
 import org.codehaus.groovy.ast.expr.ClosureExpression;
 import org.codehaus.groovy.ast.expr.Expression;
+import org.codehaus.groovy.ast.expr.MapExpression;
 import org.codehaus.groovy.ast.expr.PropertyExpression;
 import org.codehaus.groovy.ast.expr.VariableExpression;
 import org.codehaus.groovy.ast.stmt.Statement;
@@ -39,6 +40,34 @@ import static org.codehaus.groovy.ast.tools.GeneralUtils.*;
  * @author Ben Sherman <bentshermann@gmail.com>
  */
 public class ScriptToGroovyHelper {
+
+    /**
+     * Process directives that are evaluated once when the process is created,
+     * and therefore should not be wrapped in a lazy closure.
+     */
+    private static final Set<String> NON_DYNAMIC_DIRECTIVES = Set.of(
+        "executor",
+        "label",
+        "maxForks",
+        "secret"
+    );
+
+    /**
+     * Process directives that append each named-params map to a list,
+     * and therefore cannot accept a lazy closure in place of the map.
+     */
+    private static final Set<String> NAMED_PARAMS_DIRECTIVES = Set.of(
+        "pod",
+        "publishDir"
+    );
+
+    static boolean canWrapDirective(String name, Expression value) {
+        if( name == null || NON_DYNAMIC_DIRECTIVES.contains(name) )
+            return false;
+        if( value instanceof MapExpression && NAMED_PARAMS_DIRECTIVES.contains(name) )
+            return false;
+        return true;
+    }
 
     private SourceUnit sourceUnit;
 
