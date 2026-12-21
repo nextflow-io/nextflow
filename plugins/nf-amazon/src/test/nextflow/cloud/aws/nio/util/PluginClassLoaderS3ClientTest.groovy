@@ -16,6 +16,9 @@
 
 package nextflow.cloud.aws.nio.util
 
+import javax.xml.stream.XMLInputFactory
+
+import com.ctc.wstx.stax.WstxInputFactory
 import software.amazon.awssdk.services.s3.S3Client
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse
@@ -25,57 +28,74 @@ import spock.lang.Specification
 
 class PluginClassLoaderS3ClientTest extends Specification {
 
+    ClassLoader saved
+
+    // a classloader that can't see woodstox, like the app classloader in a real run
+    ClassLoader isolated = new URLClassLoader(new URL[0], (ClassLoader) null)
+
+    def setup() {
+        saved = Thread.currentThread().getContextClassLoader()
+    }
+
+    def cleanup() {
+        Thread.currentThread().setContextClassLoader(saved)
+    }
+
     def 'should use the plugin classloader while invoking an operation' () {
         given:
         def delegate = Mock(S3Client)
         def client = new PluginClassLoaderS3Client(delegate)
-        def original = new URLClassLoader(new URL[0], null)
+        // after creating mocks, which Spock looks up through the context classloader
+        Thread.currentThread().setContextClassLoader(isolated)
         ClassLoader seen = null
-        Thread.currentThread().setContextClassLoader(original)
+        XMLInputFactory factory = null
 
         when:
         client.headObject(HeadObjectRequest.builder().bucket('foo').key('bar').build())
         then:
         1 * delegate.headObject(_ as HeadObjectRequest) >> {
             seen = Thread.currentThread().getContextClassLoader()
+            factory = XMLInputFactory.newInstance()
             HeadObjectResponse.builder().build()
         }
         seen === PluginClassLoaderS3Client.class.getClassLoader()
-        Thread.currentThread().getContextClassLoader() === original
+        factory instanceof WstxInputFactory
+        Thread.currentThread().getContextClassLoader() === isolated
 
         when:
         client.headObject(HeadObjectRequest.builder().bucket('foo').key('bar').build())
         then:
         1 * delegate.headObject(_ as HeadObjectRequest) >> { throw new RuntimeException('boom') }
         thrown(RuntimeException)
-        Thread.currentThread().getContextClassLoader() === original
-
-        cleanup:
-        Thread.currentThread().setContextClassLoader(PluginClassLoaderS3ClientTest.class.getClassLoader())
+        Thread.currentThread().getContextClassLoader() === isolated
     }
 
     def 'should use the plugin classloader for each paginator page' () {
         given:
         def delegate = Mock(S3Client)
         def client = new PluginClassLoaderS3Client(delegate)
-        def original = new URLClassLoader(new URL[0], null)
-        def seen = []
-        Thread.currentThread().setContextClassLoader(original)
+        // after creating mocks, which Spock looks up through the context classloader
+        Thread.currentThread().setContextClassLoader(isolated)
+        def factories = []
 
         when:
         def pages = client.listObjectsV2Paginator(ListObjectsV2Request.builder().bucket('foo').build()).collect()
         then:
         2 * delegate.listObjectsV2(_ as ListObjectsV2Request) >> { ListObjectsV2Request req ->
-            seen << Thread.currentThread().getContextClassLoader()
+            factories << XMLInputFactory.newInstance()
             req.continuationToken()
                 ? ListObjectsV2Response.builder().isTruncated(false).build()
                 : ListObjectsV2Response.builder().isTruncated(true).nextContinuationToken('t1').build()
         }
         pages.size() == 2
-        seen.every { it === PluginClassLoaderS3Client.class.getClassLoader() }
-        Thread.currentThread().getContextClassLoader() === original
+        factories.every { it instanceof WstxInputFactory }
+        Thread.currentThread().getContextClassLoader() === isolated
+    }
 
-        cleanup:
-        Thread.currentThread().setContextClassLoader(PluginClassLoaderS3ClientTest.class.getClassLoader())
+    def 'should not find woodstox without the wrapper' () {
+        given:
+        Thread.currentThread().setContextClassLoader(isolated)
+        expect:
+        !(XMLInputFactory.newInstance() instanceof WstxInputFactory)
     }
 }
