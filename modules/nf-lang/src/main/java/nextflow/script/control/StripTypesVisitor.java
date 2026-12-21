@@ -67,6 +67,11 @@ public class StripTypesVisitor extends ClassCodeExpressionTransformer {
         ClassHelper.makeCached(Value.class)
     );
 
+    private static final List<ClassNode> DATAFLOW_TYPES = List.of(
+        ClassHelper.makeCached(Channel.class),
+        ClassHelper.makeCached(Value.class)
+    );
+
     private static final ClassNode TYPE_HELPER = ClassHelper.makeWithoutCaching("nextflow.util.TypeHelper");
 
     private SourceUnit sourceUnit;
@@ -82,15 +87,16 @@ public class StripTypesVisitor extends ClassCodeExpressionTransformer {
 
     @Override
     public void visitMethod(MethodNode node) {
-        // Erase record type parameters so that records (with type Record)
-        // can be dispatched to these methods at runtime
+        // Erase record and dataflow type parameters so that records
+        // (with type Record) and channels/values (with their runtime
+        // types) can be dispatched to these methods at runtime
         for( var param : node.getParameters() ) {
-            if( isNamedRecordType(param.getType()) )
+            if( isDataflowOrRecordType(param.getType()) )
                 param.setType(ClassHelper.dynamicType());
         }
-        // Erase record return type so that records are not coerced
-        // into instances of the record class
-        if( isNamedRecordType(node.getReturnType()) )
+        // Erase record and dataflow return types so that return values
+        // are not coerced into instances of these types
+        if( isDataflowOrRecordType(node.getReturnType()) )
             node.setReturnType(ClassHelper.dynamicType());
         super.visitMethod(node);
     }
@@ -189,6 +195,10 @@ public class StripTypesVisitor extends ClassCodeExpressionTransformer {
 
     private boolean shouldStripType(ClassNode type) {
         return STRIP_TYPES.contains(type) || isNamedRecordType(type);
+    }
+
+    private boolean isDataflowOrRecordType(ClassNode type) {
+        return DATAFLOW_TYPES.contains(type) || isNamedRecordType(type);
     }
 
     private boolean isNamedRecordType(ClassNode type) {

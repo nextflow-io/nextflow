@@ -51,9 +51,14 @@ class FunctionDef extends ComponentDef implements ChainableDef {
     @Override
     String getName() { alias }
 
+    boolean isTypingEnabled() {
+        return target instanceof BaseScript && ((BaseScript) target).isTypingEnabled()
+    }
+
     @Override
     Object invoke_a(Object[] args) {
-        final arr = ChannelOut.spread(args).toArray()
+        // spread multi-channel outputs before normalizing, so they are not collapsed into a record
+        final arr = DataflowTypeHelper.normalizeArray(ChannelOut.spread(args).toArray(), isTypingEnabled())
         final meta = target.metaClass.getMetaMethod(name, arr)
         if( meta == null )
             throw new MissingMethodException(name, target.getClass(), arr)
@@ -61,7 +66,9 @@ class FunctionDef extends ComponentDef implements ChainableDef {
         final callMethod = target.getClass().getMethod(name, types)
         if( callMethod == null )
             throw new MissingMethodException(name, target.getClass(), arr)
-        return callMethod.invoke(target, coerce0(arr,types))
+        // return v1 dataflow types like workflow outputs, callers convert to their own typing
+        final result = callMethod.invoke(target, coerce0(arr,types))
+        return DataflowTypeHelper.normalizeV1(result)
     }
 
     static protected Object[] coerce0(Object[] arr, Class[] types) {
