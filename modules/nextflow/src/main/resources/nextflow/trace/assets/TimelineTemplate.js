@@ -35,13 +35,15 @@ $(function() {
     function fmtDuration(millis) {
       if( millis < 1000 )
         return millis + 'ms';
-      var secs = millis / 1000;
-      if( secs < 60 )
-        return secs.toFixed(1) + 's';
+      // round to the precision shown before choosing the unit, so that a value
+      // just below a minute carries over instead of showing as '60.0s' or '1m 60s'
+      var tenths = Math.round(millis / 100);
+      if( tenths < 600 )
+        return (tenths / 10).toFixed(1) + 's';
+      var secs = Math.round(millis / 1000);
       var mins = Math.floor(secs / 60);
-      secs = Math.round(secs % 60);
       if( mins < 60 )
-        return mins + 'm ' + secs + 's';
+        return mins + 'm ' + (secs % 60) + 's';
       var hours = Math.floor(mins / 60);
       return hours + 'h ' + (mins % 60) + 'm';
     }
