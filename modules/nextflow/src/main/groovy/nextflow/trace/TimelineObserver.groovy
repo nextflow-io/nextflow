@@ -196,9 +196,12 @@ class TimelineObserver implements TraceObserverV2 {
         result << indent << '"beginningMillis": ' << beginMillis << ',\n'
         result << indent << '"endingMillis": ' << endMillis << ',\n'
         result << indent << '"processes": [\n'
-        records.values().eachWithIndex { TraceRecord it, index ->
-            if( index ) result << ',\n'
-            append(result, it)
+        // tasks can still be submitted or complete while the timeline is rendered
+        synchronized (records) {
+            records.values().eachWithIndex { TraceRecord it, index ->
+                if( index ) result << ',\n'
+                append(result, it)
+            }
         }
         result << '\n' << indent << ']\n'
         result << '}\n'

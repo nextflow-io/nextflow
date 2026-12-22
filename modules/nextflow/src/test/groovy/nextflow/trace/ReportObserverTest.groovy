@@ -23,6 +23,7 @@ import java.time.OffsetDateTime
 
 import groovy.json.JsonSlurper
 import nextflow.NextflowMeta
+import nextflow.Session
 import nextflow.config.Manifest
 import nextflow.processor.TaskHandler
 import nextflow.processor.TaskId
@@ -296,5 +297,36 @@ class ReportObserverTest extends Specification {
         trace[2].'write_bytes' == '300'
     }
 
+    def 'should render the payload when a task completes in the meantime' () {
+        given:
+        def observer = new ReportObserver(new ReportConfig([:]), TestHelper.createInMemTempFile('report.html'))
+        observer.onFlowCreate(Mock(Session))
+        and:
+        def late = new TraceRecord([task_id: TaskId.of(3), process: 'late', name: 'late'])
+        def completion = new Thread({ observer.onTaskComplete(new TaskEvent(null, late)) })
+        and:
+        def first = new TraceRecord([task_id: TaskId.of(1), process: 'fastqc', name: 'fastqc-1']) {
+            @Override
+            CharSequence renderJson(StringBuilder result, List<String> fields, List<String> formats) {
+                completion.start()
+                while( completion.state !in [Thread.State.BLOCKED, Thread.State.TERMINATED] )
+                    sleep(1)
+                return super.renderJson(result, fields, formats)
+            }
+        }
+        def second = new TraceRecord([task_id: TaskId.of(2), process: 'fastqc', name: 'fastqc-2'])
+        and:
+        observer.onTaskComplete(new TaskEvent(null, first))
+        observer.onTaskComplete(new TaskEvent(null, second))
+
+        when:
+        def payload = new JsonSlurper().parseText(observer.renderPayloadJson()) as Map
+        completion.join()
+        then:
+        payload.trace.name == ['fastqc-1', 'fastqc-2']
+        payload.summary.process == ['fastqc']
+        and:
+        observer.records.size() == 3
+    }
 
 }
