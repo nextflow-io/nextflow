@@ -18,6 +18,9 @@ package nextflow.script
 
 import java.nio.file.Files
 
+import nextflow.util.ArrayBag
+import nextflow.util.HashBag
+
 import test.Dsl2Spec
 
 import static test.ScriptHelper.*
@@ -277,6 +280,209 @@ class DataflowTypesTest extends Dsl2Spec {
         then:
         def e = thrown(Exception)
         e.message.contains('input field `id` at index 0 cannot be null')
+    }
+
+    def 'should allow typed workflow to call function with dataflow parameters' () {
+        when:
+        def result = runScript('''
+            nextflow.enable.types = true
+
+            workflow {
+                ch = addSuffix(channel.of('a', 'b'))
+                collectAll(ch)
+            }
+
+            def addSuffix(ch: Channel<String>) -> Channel<String> {
+                return ch.map { s -> s + '_x' }
+            }
+
+            def collectAll(ch: Channel<String>) -> Value<Bag<String>> {
+                return ch.collect()
+            }
+            ''')
+        then:
+        result.val instanceof HashBag
+        result.val.sort() == ['a_x', 'b_x']
+    }
+
+    def 'should allow typed workflow to call function with value parameter' () {
+        when:
+        def result = runScript('''
+            nextflow.enable.types = true
+
+            workflow {
+                sizeOf(channel.of(1, 2).collect())
+            }
+
+            def sizeOf(v: Value<Bag<Integer>>) -> Value<Integer> {
+                return v.map { b -> b.size() }
+            }
+            ''')
+        then:
+        result.val == 2
+    }
+
+    def 'should allow typed workflow to call included function with untyped parameter' () {
+        given:
+        def folder = Files.createTempDirectory('test')
+
+        folder.resolve('main.nf').text = '''
+            nextflow.enable.types = true
+
+            include { gather } from './module.nf'
+
+            workflow {
+                gather(channel.of('a', 'b'))
+            }
+            '''
+
+        folder.resolve('module.nf').text = '''
+            nextflow.enable.types = true
+
+            def gather(ch) {
+                return ch.collect()
+            }
+            '''
+
+        when:
+        def result = runScript(folder.resolve('main.nf'))
+        then:
+        result.val instanceof HashBag
+        result.val.sort() == ['a', 'b']
+
+        cleanup:
+        folder?.deleteDir()
+    }
+
+    def 'should allow typed workflow to call included legacy function' () {
+        given:
+        def folder = Files.createTempDirectory('test')
+
+        folder.resolve('main.nf').text = '''
+            nextflow.enable.types = true
+
+            include { gather } from './module.nf'
+
+            workflow {
+                gather(channel.of('a', 'b'))
+            }
+            '''
+
+        folder.resolve('module.nf').text = '''
+            def gather(ch) {
+                return ch.collect()
+            }
+            '''
+
+        when:
+        def result = runScript(folder.resolve('main.nf'))
+        then:
+        result.val instanceof ArrayBag
+        result.val.sort() == ['a', 'b']
+
+        cleanup:
+        folder?.deleteDir()
+    }
+
+    def 'should allow legacy workflow to call and pipe typed function' () {
+        given:
+        def folder = Files.createTempDirectory('test')
+
+        folder.resolve('main.nf').text = '''
+            include { addSuffix ; collectAll } from './module.nf'
+
+            workflow {
+                direct = addSuffix(channel.of('a', 'b')).toSortedList()
+                piped = channel.of('a', 'b') | addSuffix | collectAll
+                [direct, piped]
+            }
+            '''
+
+        folder.resolve('module.nf').text = '''
+            nextflow.enable.types = true
+
+            def addSuffix(ch: Channel<String>) -> Channel<String> {
+                return ch.map { s -> s + '_x' }
+            }
+
+            def collectAll(ch: Channel<String>) -> Value<Bag<String>> {
+                return ch.collect()
+            }
+            '''
+
+        when:
+        def result = runScript(folder.resolve('main.nf'))
+        then:
+        result[0].val == ['a_x', 'b_x']
+        result[1].val instanceof HashBag
+        result[1].val.sort() == ['a_x', 'b_x']
+
+        cleanup:
+        folder?.deleteDir()
+    }
+
+    def 'should spread multi-output process into typed function parameters' () {
+        given:
+        def folder = Files.createTempDirectory('test')
+
+        folder.resolve('main.nf').text = '''
+            include { tagBoth } from './module.nf'
+
+            process foo {
+                input:
+                val x
+
+                output:
+                val a
+                val b
+
+                exec:
+                a = x
+                b = x * 10
+            }
+
+            workflow {
+                foo(channel.of(1, 2))
+                tagBoth(foo.out).toSortedList()
+            }
+            '''
+
+        folder.resolve('module.nf').text = '''
+            nextflow.enable.types = true
+
+            def tagBoth(a: Channel<Integer>, b: Channel<Integer>) -> Channel<String> {
+                return a.map { v -> 'a:' + v }.mix(b.map { v -> 'b:' + v })
+            }
+            '''
+
+        when:
+        def result = runScript(folder.resolve('main.nf'))
+        then:
+        result.val == ['a:1', 'a:2', 'b:10', 'b:20']
+
+        cleanup:
+        folder?.deleteDir()
+    }
+
+    def 'should dispatch functions overloaded on record and tuple parameters' () {
+        when:
+        def result = runScript('''
+            nextflow.enable.types = true
+
+            workflow {
+                [f(record(id: 1)), f(tuple(1, 2))]
+            }
+
+            def f(r: Record) -> String {
+                return 'record'
+            }
+
+            def f(t: Tuple) -> String {
+                return 'tuple'
+            }
+            ''')
+        then:
+        result == ['record', 'tuple']
     }
 
 }
