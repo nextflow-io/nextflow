@@ -147,7 +147,7 @@ Output mode for search results. Options: `simple` (default), `json`.
 
 Generate the `meta.yml` for a local module from the source code (`main.nf`).
 
-The generated file includes `TODO` placeholders for fields you do not specify.
+The generated file includes `TODO` placeholders for input and output types and descriptions that Nextflow cannot infer from the source code.
 If a spec file already exists, Nextflow incorporates it into the new file.
 
 The following options are available:
@@ -158,19 +158,19 @@ Module namespace, used to construct the module name. Required when the argument 
 
 ###### `-version <version>`
 
-Module version string, for example `1.0.0`. Defaults to `TODO: Add version`.
+Module version string, for example `1.0.0`. Omitted if not specified.
 
 ###### `-description <text>`
 
-Short description of what the module does. Defaults to `TODO: Add description`.
+Short description of what the module does. Omitted if not specified.
 
 ###### `-license <identifier>`
 
-SPDX license identifier, for example `MIT` or `Apache-2.0`. Defaults to `TODO: Add license (e.g., MIT)`.
+SPDX license identifier, for example `MIT` or `Apache-2.0`. Omitted if not specified.
 
 ###### `-author <name>`
 
-Module author. Can be specified multiple times, once per author. Defaults to `[TODO: Add author]`.
+Module author. Can be specified multiple times, once per author. Omitted if not specified.
 
 ###### `-dry-run`
 
@@ -202,6 +202,13 @@ Verifies that:
 - The module spec contains all required fields (name, version, description, and license).
 - Every module included by the module script is a registry module, not a local module.
 - The dependencies declared in `requires.modules` are exactly the modules included by the module script, each pinned to an exact version.
+
+The following options are available:
+
+###### `-schema <location>`
+
+URL or local path of the JSON schema used to validate `meta.yml`.
+If not specified, Nextflow uses the `NXF_MODULE_SPEC_SCHEMA` environment variable, then the `$schema` field in `meta.yml`, then the [module JSON schema](https://github.com/nextflow-io/schemas/blob/main/module/v1/schema.json).
 
 ## Examples
 
