@@ -49,7 +49,7 @@ class DefaultCacheStore implements CacheStore {
     /** Sessions open in this process. Closing a second handle of a lock file would release the lock */
     private static final Set<Path> OPEN_SESSIONS = ConcurrentHashMap.newKeySet()
 
-    /** The item of this store in OPEN_SESSIONS */
+    /** Set only when this store added its session to OPEN_SESSIONS */
     private Path openSession
 
     /** The session UUID */
@@ -150,13 +150,13 @@ class DefaultCacheStore implements CacheStore {
             return new MvStoreEntryStore(mvFile, compactOnClose)
         }
         catch( Exception e ) {
-            // not a lock problem, because db.lock is on the same file system
+            // no advice about file locks, because db.lock on the same file system was locked
             final msg = """\
                 Can't open cache DB: $mvFile
 
                 Cause: ${e.message}
 
-                If the file is damaged, delete it to resume without its entries.""".stripIndent()
+                If the file is damaged, delete it and resume. The tasks saved only in it will run again.""".stripIndent()
             throw new IOException(msg, e)
         }
     }

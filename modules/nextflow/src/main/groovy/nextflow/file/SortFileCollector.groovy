@@ -342,9 +342,7 @@ class SortFileCollector extends FileCollector implements Closeable {
     @Override
     void close() {
         log.trace "Closing sorting dbs"
-        if( !deleteTempFilesOnClose )
-            store?.getStore()?.commit()
-        store?.getStore()?.closeImmediately()
+        MvStoreHelper.closeTempMap(store, !deleteTempFilesOnClose)
         index?.closeQuietly()
         trail?.closeQuietly()
 

@@ -30,11 +30,15 @@ import org.h2.mvstore.type.LongDataType;
 import org.h2.store.fs.FileBaseDefault;
 import org.h2.store.fs.FilePath;
 import org.h2.store.fs.FilePathWrapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Opens H2 MVStore files that stay usable when a thread is interrupted
  */
 public class MvStoreHelper {
+
+    private static final Logger log = LoggerFactory.getLogger(MvStoreHelper.class);
 
     private static final String SCHEME = "nxf-raf";
 
@@ -46,7 +50,7 @@ public class MvStoreHelper {
         return new MVStore.Builder().fileName(SCHEME + ":" + file.toAbsolutePath());
     }
 
-    /** Open a map for temporary data. Call {@code getStore().closeImmediately()} on the map to close it */
+    /** Open a map for temporary data. Close it with {@link #closeTempMap} */
     public static MVMap<Long, byte[]> openTempMap(Path file) {
         final MVStore store = builder(file).open();
         // old versions are never read
@@ -54,6 +58,22 @@ public class MvStoreHelper {
         return store.openMap("entries", new MVMap.Builder<Long, byte[]>()
                 .keyType(LongDataType.INSTANCE)
                 .valueType(ByteArrayDataType.INSTANCE));
+    }
+
+    /** Close a temporary map. The last entries are lost unless {@code keep} is true */
+    public static void closeTempMap(MVMap<Long, byte[]> map, boolean keep) {
+        if( map == null )
+            return;
+        try {
+            if( keep )
+                map.getStore().commit();
+        }
+        catch( Exception e ) {
+            log.warn("Unable to save temporary file: {}", map.getStore().getFileStore(), e);
+        }
+        finally {
+            map.getStore().closeImmediately();
+        }
     }
 
     /** Unlike a {@link FileChannel}, a {@link RandomAccessFile} is not closed by an interrupt */

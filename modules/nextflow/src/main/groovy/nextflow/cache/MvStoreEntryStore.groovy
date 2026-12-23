@@ -42,6 +42,8 @@ class MvStoreEntryStore implements EntryStore {
 
     private final MVMap<byte[], byte[]> entries
 
+    private boolean closed
+
     MvStoreEntryStore(Path file, boolean compactOnClose) {
         this.file = file
         this.compactOnClose = compactOnClose
@@ -51,7 +53,7 @@ class MvStoreEntryStore implements EntryStore {
         // H2 opens a truncated file as an empty store
         if( !isNew && !store.hasMap('entries') ) {
             store.closeImmediately()
-            throw new IOException("The file is damaged: it has no entries map")
+            throw new IOException("The file is damaged: the task entries are missing")
         }
         this.entries = store.openMap('entries', new MVMap.Builder<byte[], byte[]>()
             .keyType(ByteArrayDataType.INSTANCE)
@@ -89,9 +91,10 @@ class MvStoreEntryStore implements EntryStore {
 
     @Override
     synchronized void close() {
-        if( store.isClosed() )
+        if( closed )
             return
-        // H2 does not report a failed commit on an interrupted thread, so use one that nobody interrupts
+        closed = true
+        // use a new thread, because H2 does not report a failed commit on an interrupted one
         final closer = Thread.startDaemon('cache-close') {
             if( save() )
                 closeFile()
@@ -103,9 +106,12 @@ class MvStoreEntryStore implements EntryStore {
     private boolean save() {
         try {
             store.commit()
+            // set when a background save failed, and H2 closed the store by itself
+            if( store.panicException )
+                throw store.panicException
             return true
         }
-        catch( Exception e ) {
+        catch( Throwable e ) {
             log.warn("Unable to save cache DB: $file -- ${e.message}", e)
             store.closeImmediately()
             return false
@@ -116,7 +122,7 @@ class MvStoreEntryStore implements EntryStore {
         try {
             store.close(compactOnClose ? -1 : 0)
         }
-        catch( Exception e ) {
+        catch( Throwable e ) {
             log.warn("Unable to compact cache DB: $file -- No entries were lost -- ${e.message}", e)
             store.closeImmediately()
             new File("${file}.tempFile").delete()

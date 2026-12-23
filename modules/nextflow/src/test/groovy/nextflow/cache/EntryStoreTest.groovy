@@ -20,6 +20,10 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.security.MessageDigest
 
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
+import org.slf4j.LoggerFactory
 import spock.lang.Specification
 import spock.lang.TempDir
 import spock.lang.Unroll
@@ -162,6 +166,28 @@ class EntryStoreTest extends Specification {
 
         where:
         INTERRUPTED << [false, true]
+    }
+
+    def 'should warn once on close when a background save failed' () {
+        given:
+        def logger = (Logger) LoggerFactory.getLogger(MvStoreEntryStore)
+        def appender = new ListAppender<ILoggingEvent>()
+        appender.start()
+        logger.addAppender(appender)
+        and:
+        def store = mvStore(folder)
+        store.put(key(1), value(1))
+        store.store.fileStore.fileChannel.close()
+
+        when: 'H2 closes the store by itself'
+        try { store.store.commit() } catch( Exception e ) { }
+        store.close()
+        store.close()
+        then:
+        appender.list.count { it.formattedMessage.startsWith('Unable to save cache DB') } == 1
+
+        cleanup:
+        logger.detachAppender(appender)
     }
 
     def 'should fail to open a truncated file' () {

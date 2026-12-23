@@ -332,6 +332,24 @@ class SortFileCollectorTest extends Specification {
         folder?.deleteDir()
     }
 
+    def 'should close everything when a temporary file cannot be saved' () {
+        given:
+        def folder = Files.createTempDirectory('test')
+        def collector = new SortFileCollector(deleteTempFilesOnClose: false)
+        collector.setTempDir(folder)
+        collector.add('alpha', 'AAA')
+        collector.store.getStore().fileStore.fileChannel.close()
+
+        when:
+        collector.close()
+        then:
+        noExceptionThrown()
+        collector.index.db.getStore().isClosed()
+
+        cleanup:
+        folder?.deleteDir()
+    }
+
     def 'should save nothing when no item was added' () {
         given:
         def folder = Files.createTempDirectory('test')
