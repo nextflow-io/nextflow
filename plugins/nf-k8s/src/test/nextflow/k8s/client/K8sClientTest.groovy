@@ -24,6 +24,7 @@ import nextflow.exception.K8sOutOfMemoryException
 import javax.net.ssl.HttpsURLConnection
 
 import nextflow.exception.NodeTerminationException
+import nextflow.exception.ProcessFailedException
 import spock.lang.Specification
 /**
  *
@@ -1103,6 +1104,40 @@ class K8sClientTest extends Specification {
         // The key assertion: exitCode should not be present (null) so fallback to .exitcode file works
         result.terminated.exitCode == null
         result.terminated.exitcode == null
+    }
+
+    def 'should report node termination when job failed and pod is gone' () {
+        given:
+        def JOB_STATUS_JSON = """
+        {
+            "apiVersion": "batch/v1",
+            "kind": "Job",
+            "metadata": { "name": "test-job" },
+            "status": {
+                "failed": 1,
+                "startTime": "2025-01-15T10:00:00Z",
+                "conditions": [
+                    { "type": "FailureTarget", "status": "True", "reason": "${REASON}", "message": "${MESSAGE}" },
+                    { "type": "Failed", "status": "True", "reason": "${REASON}", "message": "${MESSAGE}" }
+                ]
+            }
+        }
+        """
+        def client = Spy(K8sClient)
+
+        when:
+        client.jobStateFallback0('test-job')
+
+        then:
+        1 * client.jobStatus('test-job') >> new K8sResponseJson(JOB_STATUS_JSON)
+        and:
+        def e = thrown(EXPECTED)
+        e.message == ERROR
+
+        where:
+        REASON                 | MESSAGE                                       | EXPECTED                 | ERROR
+        'BackoffLimitExceeded' | 'Job has reached the specified backoff limit' | NodeTerminationException | 'K8s Job test-job failed and its pod is gone - The pod may have been evicted by a node drain'
+        'DeadlineExceeded'     | 'Job was active longer than specified deadline' | ProcessFailedException | 'K8s Job test-job execution failed: Job was active longer than specified deadline'
     }
 
     def 'should re-read token from disk and retry on 401 when tokenPath is set' () {

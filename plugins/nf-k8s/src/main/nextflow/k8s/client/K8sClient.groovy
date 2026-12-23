@@ -434,11 +434,19 @@ class K8sClient {
 
         if( jobStatus?.failed && (int)(jobStatus.failed) > 0 ) {
             String message = 'unknown'
+            String reason = null
             if( jobStatus.conditions instanceof List ) {
                 final allConditions = jobStatus.conditions as List<Map>
                 final cond = allConditions.find { cond -> cond.type == 'Failed' }
                 message = cond?.message
+                reason = cond?.reason
             }
+            // this method is reached only when the job's pod is gone. A pod that fails
+            // by itself is kept in the `Failed` phase, so a job that ran out of retries
+            // and has no pod lost it to an eviction, a node drain or a node failure:
+            // report it as a node termination so that the task is retried
+            if( reason == 'BackoffLimitExceeded' )
+                throw new NodeTerminationException("K8s Job $jobName failed and its pod is gone - The pod may have been evicted by a node drain")
             throw new ProcessFailedException("K8s Job $jobName execution failed: $message")
         }
 
