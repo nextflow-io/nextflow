@@ -53,7 +53,7 @@ export NXF_OPTS="-XX:TieredStopAtLevel=4 -XX:+UseG1GC"
 
 ### New task cache format
 
-The default task cache uses H2 MVStore instead of LevelDB, which is no longer maintained. Resuming a run is faster, and the cache takes less disk space. When you resume a run created by an earlier version, Nextflow copies its cache to the new format and keeps the old files. Set `NXF_LEGACY_CACHE=true` to keep using LevelDB for sessions that have not been copied.
+The default task cache uses H2 MVStore instead of LevelDB, which is no longer maintained. Resuming a run is faster, and the cache takes less disk space. When you resume a run created by an earlier version, Nextflow copies its cache to the new format and keeps the old files. Set `NXF_LEGACY_CACHE=true` to use LevelDB for new sessions and for sessions that have not been copied.
 
 See [Cache stores][cache-stores] for details.
 

@@ -32,7 +32,7 @@ import nextflow.util.CacheHelper
 /**
  * Implement the default nextflow cache store that save the cache data
  * into the local directory using an embedded H2 MVStore, or LevelDB
- * for the caches written by earlier versions
+ * for the caches written by earlier versions or when NXF_LEGACY_CACHE is set
  *
  * @author Paolo Di Tommaso <paolo.ditommaso@gmail.com>
  */
@@ -85,8 +85,8 @@ class DefaultCacheStore implements CacheStore {
     }
 
     private void openDb(boolean newRun) {
-        acquireLock()
         try {
+            acquireLock()
             db = newRun ? openForRun() : openExisting()
             if( newRun )
                 indexFile.delete()
@@ -110,18 +110,15 @@ class DefaultCacheStore implements CacheStore {
             log.trace "Session locked by the same process: $file"
         }
         catch( IOException e ) {
-            lockHandle.closeQuietly()
             throw openError(file, e)
         }
-        if( !lock ) {
-            lockHandle.closeQuietly()
+        if( !lock )
             throw lockError(file)
-        }
     }
 
     private EntryStore openForRun() {
         if( !mvFile.exists() ) {
-            if( SysEnv.get('NXF_LEGACY_CACHE') == 'true' )
+            if( SysEnv.getBool('NXF_LEGACY_CACHE', false) )
                 return openLevelDb()
             if( hasLevelDb() )
                 migrate()
@@ -156,7 +153,7 @@ class DefaultCacheStore implements CacheStore {
             return new LevelDbEntryStore(levelDbDir)
         }
         catch( Exception e ) {
-            // an earlier version only takes this lock
+            // earlier versions take this lock, not db.lock
             throw e.message?.startsWith('Unable to acquire lock') ? lockError(new File(file, 'LOCK')) : openError(file, e)
         }
     }
@@ -168,13 +165,15 @@ class DefaultCacheStore implements CacheStore {
         final source = openLevelDb()
         try {
             Files.deleteIfExists(temp)
-            final target = new MvStoreEntryStore(temp, false)
-            try {
-                source.copyTo(target)
+            int count
+            try( final target = new MvStoreEntryStore(temp, false) ) {
+                count = source.copyTo(target)
                 target.flush()
             }
-            finally {
-                target.close()
+            // read it again, because H2 can miss a write error when the thread is interrupted
+            try( final target = new MvStoreEntryStore(temp, false) ) {
+                if( target.size() != count )
+                    throw new IOException("Copied ${target.size()} of $count entries")
             }
             Files.move(temp, mvFile, StandardCopyOption.ATOMIC_MOVE)
         }
@@ -224,7 +223,6 @@ class DefaultCacheStore implements CacheStore {
 
     @Override
     DefaultCacheStore open() {
-        // make sure the db path exists
         dataDir.mkdirs()
         openDb(true)
         return this
@@ -247,11 +245,11 @@ class DefaultCacheStore implements CacheStore {
     @Override
     void close() {
         try {
-            indexHandle?.closeQuietly()
-            db?.closeQuietly()
+            indexHandle.closeQuietly()
+            db.closeQuietly()
         }
         finally {
-            lockHandle?.closeQuietly()
+            lockHandle.closeQuietly()
         }
     }
 

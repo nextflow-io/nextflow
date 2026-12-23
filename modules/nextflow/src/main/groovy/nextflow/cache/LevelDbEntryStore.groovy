@@ -50,14 +50,18 @@ class LevelDbEntryStore implements EntryStore {
         db.delete(key)
     }
 
-    void copyTo(EntryStore target) {
+    /** Return the number of entries copied */
+    int copyTo(EntryStore target) {
+        int count = 0
         try( final entries = db.iterator() ) {
             entries.seekToFirst()
             while( entries.hasNext() ) {
                 final entry = entries.next()
                 target.put(entry.key, entry.value)
+                count++
             }
         }
+        return count
     }
 
     @Override

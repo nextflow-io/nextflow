@@ -54,7 +54,7 @@ The default cache store uses the `.nextflow/cache` directory, relative to the la
 The database for a given session ID can only be accessed by one reader/writer at a time. This means, for example, that you cannot use `nextflow log` to query the task metadata for a pipeline run while it is still running.
 
 <ChangedInVersion version="27.04">
-The default cache store uses H2 MVStore instead of LevelDB. When you resume a run created by an earlier version, Nextflow copies its cache to the new format. The LevelDB files (`db/`) are kept, so the earlier version can still resume the run. Set `NXF_LEGACY_CACHE=true` to keep using LevelDB for sessions that have not been copied.
+The default cache store uses H2 MVStore instead of LevelDB. When you resume a run created by an earlier version, Nextflow copies its cache to the new format. The LevelDB files (`db/`) are kept, so the earlier version can still resume the run. Set `NXF_LEGACY_CACHE=true` to use LevelDB for new sessions and for sessions that have not been copied.
 </ChangedInVersion>
 
 :::warning

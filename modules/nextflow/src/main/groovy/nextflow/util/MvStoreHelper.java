@@ -56,7 +56,8 @@ public class MvStoreHelper {
                 .valueType(ByteArrayDataType.INSTANCE));
     }
 
-    /** An interrupt closes a {@link FileChannel} in use, but not a {@link RandomAccessFile}. Public because H2 creates it by reflection */
+    /** Unlike a {@link FileChannel}, a {@link RandomAccessFile} is not closed by an interrupt */
+    // public because H2 creates it by reflection
     public static class RafFilePath extends FilePathWrapper {
         @Override
         public String getScheme() {

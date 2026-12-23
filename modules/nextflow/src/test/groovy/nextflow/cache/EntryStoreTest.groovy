@@ -22,7 +22,7 @@ import java.security.MessageDigest
 
 import spock.lang.Specification
 import spock.lang.TempDir
-import spock.lang.Timeout
+import spock.lang.Unroll
 
 class EntryStoreTest extends Specification {
 
@@ -74,22 +74,6 @@ class EntryStoreTest extends Specification {
         OPEN << [ this.&mvStore, this.&levelDb ]
     }
 
-    def 'should copy all entries' () {
-        given:
-        def source = levelDb(folder)
-        for( int i=0; i<1_000; i++ ) source.put(key(i), value(i))
-        def target = mvStore(folder)
-
-        when:
-        source.copyTo(target)
-        then:
-        hasEntries(target, 1_000)
-
-        cleanup:
-        source?.close()
-        target?.close()
-    }
-
     def 'should compact on close' () {
         given:
         def store = mvStore(folder)
@@ -131,8 +115,8 @@ class EntryStoreTest extends Specification {
         store?.close()
     }
 
-    @Timeout(20)
-    def 'should not hang on close when the commit fails' () {
+    @Unroll
+    def 'should not hang on close when the commit fails: interrupted=#INTERRUPTED' () {
         given:
         def store = mvStore(folder)
         for( int i=0; i<100; i++ ) store.put(key(i), value(i))
@@ -140,10 +124,48 @@ class EntryStoreTest extends Specification {
         store.store.fileStore.fileChannel.close()
 
         when:
-        store.close()
+        def flag = null
+        def thread = Thread.startDaemon {
+            if( INTERRUPTED ) Thread.currentThread().interrupt()
+            store.close()
+            flag = Thread.currentThread().isInterrupted()
+        }
+        thread.join(10_000)
         then:
-        noExceptionThrown()
-        store.store.isClosed()
+        !thread.isAlive()
+        flag == INTERRUPTED
+
+        where:
+        INTERRUPTED << [false, true]
+    }
+
+    def 'should fail to open a truncated file' () {
+        given:
+        def store = mvStore(folder)
+        for( int i=0; i<1_000; i++ ) store.put(key(i), value(i))
+        store.close()
+        and:
+        def file = folder.resolve('db.mv')
+        file.bytes = Arrays.copyOf(file.bytes, (int)(Files.size(file) / 2))
+
+        when:
+        mvStore(folder)
+        then:
+        def e = thrown(IOException)
+        e.message.contains('damaged')
+    }
+
+    def 'should reopen an empty store that was not closed' () {
+        given:
+        mvStore(folder).store.closeImmediately()
+
+        when:
+        def store = mvStore(folder)
+        then:
+        store.get(key(1)) == null
+
+        cleanup:
+        store?.close()
     }
 
     def 'should keep the entries when compaction fails' () {

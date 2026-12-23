@@ -16,6 +16,7 @@
 
 package nextflow.cache
 
+import java.nio.file.Files
 import java.nio.file.Path
 
 import groovy.transform.CompileStatic
@@ -43,11 +44,20 @@ class MvStoreEntryStore implements EntryStore {
     MvStoreEntryStore(Path file, boolean compactOnClose) {
         this.file = file
         this.compactOnClose = compactOnClose
+        final isNew = !Files.exists(file) || Files.size(file)==0
         // smaller pages rewrite fewer bytes for each changed entry (default 16 KB)
         this.store = MvStoreHelper.builder(file).pageSplitSize(2048).open()
+        // H2 opens a truncated file as an empty store
+        if( !isNew && !store.hasMap('entries') ) {
+            store.closeImmediately()
+            throw new IOException("The file is damaged. Delete it to continue without its entries")
+        }
         this.entries = store.openMap('entries', new MVMap.Builder<byte[], byte[]>()
             .keyType(ByteArrayDataType.INSTANCE)
             .valueType(ByteArrayDataType.INSTANCE))
+        // save the empty map, so that a killed run does not look like a damaged file
+        if( isNew )
+            store.commit()
     }
 
     @Override
@@ -65,7 +75,11 @@ class MvStoreEntryStore implements EntryStore {
         entries.remove(key)
     }
 
-    /** Save all the entries to the disk, or fail */
+    int size() {
+        return entries.size()
+    }
+
+    /** Save all the entries to the disk */
     void flush() {
         store.commit()
         store.sync()
@@ -75,15 +89,38 @@ class MvStoreEntryStore implements EntryStore {
     void close() {
         if( store.isClosed() )
             return
+        // on an interrupted thread, H2 does not report a failed commit
+        final interrupted = Thread.interrupted()
         try {
-            // MVStore.close() never returns if its own commit fails
+            if( save() )
+                closeFile()
+        }
+        finally {
+            if( interrupted )
+                Thread.currentThread().interrupt()
+        }
+    }
+
+    /** Needed because MVStore.close() never returns if its own commit fails */
+    private boolean save() {
+        try {
             store.commit()
+            return true
+        }
+        catch( Exception e ) {
+            log.warn("Unable to save cache DB: $file -- ${e.message}", e)
+            store.closeImmediately()
+            return false
+        }
+    }
+
+    private void closeFile() {
+        try {
             store.close(compactOnClose ? -1 : 0)
         }
         catch( Exception e ) {
-            log.warn("Unable to close cache DB: $file -- ${e.message}", e)
+            log.warn("Unable to compact cache DB: $file -- No entries were lost -- ${e.message}", e)
             store.closeImmediately()
-            // left by a failed compaction
             new File("${file}.tempFile").delete()
         }
     }

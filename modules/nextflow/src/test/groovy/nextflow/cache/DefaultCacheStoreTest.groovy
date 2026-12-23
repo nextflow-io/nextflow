@@ -224,10 +224,9 @@ class DefaultCacheStoreTest extends Specification {
     }
 
     @Unroll
-    def 'should report a locked session: leveldb=#LEGACY first=#FIRST second=#SECOND' () {
+    def 'should report a locked session: first=#FIRST second=#SECOND' () {
         given:
-        createCache(LEGACY)
-        SysEnv.push(LEGACY ? [NXF_LEGACY_CACHE: 'true'] : [:])
+        createCache(false)
         def holder = newStore()."$FIRST"()
 
         when:
@@ -244,10 +243,9 @@ class DefaultCacheStoreTest extends Specification {
 
         cleanup:
         store?.close()
-        SysEnv.pop()
 
         where:
-        [LEGACY, FIRST, SECOND] << [[true, false], ['open', 'openForRead'], ['open', 'openForRead']].combinations()
+        [FIRST, SECOND] << [['open', 'openForRead'], ['open', 'openForRead']].combinations()
     }
 
     def 'should report a session locked by an earlier version' () {

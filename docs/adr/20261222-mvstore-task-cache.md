@@ -66,7 +66,8 @@ MVStore and SQLite were benchmarked against LevelDB. RocksDB and LMDB were not.
 
 - Good, because a resume is 2.5 times faster than with LevelDB, and `nextflow log` is 3 times faster.
 - Good, because the jar is small (0.4 MB), and it runs on any platform that has a JVM.
-- Bad, because a killed process loses up to 1 s of writes. See [Crash during a run](#crash-during-a-run).
+- Bad, because a new run is slower: 0.7 s more for 100k tasks.
+- Bad, because a killed process loses about the last 1 s of writes. See [Crash during a run](#crash-during-a-run).
 - Bad, because an interrupted thread can close the store, which needs extra code. See [Interrupted threads](#interrupted-threads).
 
 ### SQLite
@@ -84,9 +85,9 @@ MVStore and SQLite were benchmarked against LevelDB. RocksDB and LMDB were not.
 
 ### Migrate
 
-- Good, because each session has one store after the first resume.
+- Good, because Nextflow uses only one store for each session after the first resume.
 - Good, because the LevelDB entries are not changed, so an earlier version can still use them.
-- Bad, because the first resume is slower: 6 s for 100k entries on a busy laptop.
+- Bad, because the first resume is slower: 6 s for 100k entries, on a laptop that was running other work.
 - Bad, because the entries take disk space twice until the session is cleaned.
 
 ### Read-through
@@ -139,7 +140,7 @@ Compaction on close took 1 to 2 s.
 
 ### Crash during a run
 
-If the Nextflow process is killed, MVStore loses the writes since the last auto-commit, up to 1 s. LevelDB loses almost nothing, because it writes each entry to its log file at once and the operating system keeps it. MVStore keeps the changes in the memory of the process until the commit.
+If the Nextflow process is killed, MVStore loses the writes since the last auto-commit, about 1 s. LevelDB loses almost nothing, because it writes each entry to its log file at once and the operating system keeps it. MVStore keeps the changes in the memory of the process until the commit.
 
 In a test, `kill -9` stopped a run after about 15k of 30k very small tasks. Both caches opened without errors on resume. MVStore ran 128 tasks again, and LevelDB ran 1. The run was completing about 120 tasks per second.
 
@@ -174,13 +175,13 @@ Two alternatives were rejected:
 
 **Problem**: after a failed write, for example because the disk is full, MVStore closes itself and every later read fails. LevelDB does the same: in a test with a full disk, all its reads failed too. The difference is on close. If the last commit fails inside `MVStore.close()`, H2 2.4.240 waits forever, and Nextflow would never exit.
 
-**Solution**: the store calls `commit()` before `close()`. In tests with a full disk, the failure was then reported at once and the process ended. When only compaction ran out of space, all the entries were kept. The rest is the same as with LevelDB: Nextflow logs a warning, and the tasks that cannot be read run again. The entries already on disk are available on the next resume.
+**Solution**: the store calls `commit()` before `close()`. It clears the interrupt flag of the thread first and restores it afterwards, because H2 does not report a failed commit on an interrupted thread. In tests with a full disk, the failure was then reported at once and the process ended. When only compaction ran out of space, all the entries were kept. The rest is the same as with LevelDB: Nextflow logs a warning, and the tasks that cannot be read run again. The entries already on disk are available on the next resume.
 
 ### Session lock
 
 **Problem**: only one process can use a session at a time. MVStore locks its file, but during compaction it releases the lock before it renames the new file over `db.mv`. A process that opened the old file in that moment would lose all its writes.
 
-**Solution**: Nextflow takes its own lock on `.nextflow/cache/<session>/db.lock` before it looks at the other files, and holds it until the store is closed. This applies to both stores and to `openForRead`. If the lock is taken, the error message is the current one.
+**Solution**: Nextflow takes its own lock on `.nextflow/cache/<session>/db.lock` before it chooses or opens a store, and holds it until the store is closed. This applies to both stores and to `openForRead`. If the lock is taken, the error message is the same as in earlier versions, except for the path of the lock file.
 
 ### Choosing the store
 
@@ -191,8 +192,8 @@ The store is chosen from the files in the session folder. This happens in `open(
 | `db.mv`, with or without `db/` | MVStore | MVStore |
 | `db/CURRENT` only | Migrate, then MVStore | LevelDB |
 | `db/CURRENT` only, `NXF_LEGACY_CACHE=true` | LevelDB | LevelDB |
-| Neither | New MVStore | Error: missing cache index |
-| Neither, `NXF_LEGACY_CACHE=true` | New LevelDB | Error: missing cache index |
+| Neither | New MVStore | Error: missing cache |
+| Neither, `NXF_LEGACY_CACHE=true` | New LevelDB | Error: missing cache |
 
 `openForRead` is not read-only, despite its name: `clean` and `cleanup` delete entries through it. It never migrates and never creates a store.
 
@@ -200,7 +201,8 @@ The store is chosen from the files in the session folder. This happens in `open(
 
 1. Open LevelDB, which takes its own lock. This fails if an earlier Nextflow version is using the session.
 2. Copy all entries to `db.mv.migrating`, replacing any file left by an interrupted migration.
-3. Close the new file, rename it to `db.mv` in one atomic step, and close LevelDB.
+3. Close the new file and open it again to check the number of entries. H2 can miss a write error when the thread is interrupted.
+4. Rename it to `db.mv` in one atomic step, and close LevelDB.
 
 If the process stops before the rename, `db.mv` does not exist and the next resume starts the migration again. If the migration fails, for example because the disk is full, the run stops with an error that mentions `NXF_LEGACY_CACHE`. Continuing with an empty cache would run every task again.
 
@@ -209,9 +211,13 @@ The `db/` folder is not renamed or deleted. An earlier Nextflow version can stil
 This has four limits:
 
 - After the migration the two stores are independent. A version does not see the entries added to the other store, and those tasks run again.
-- The reference counts are also independent. If an earlier version resumes a migrated session, `nextflow clean` in the new version can delete work directories that the later run still uses, and the other way round. The documentation must advise against `clean` on a session used by both.
+- The reference counts are also independent. If an earlier version resumes a migrated session, `nextflow clean` in the new version can delete work directories that the later run still uses, and the other way round. The user documentation advises against `clean` on a session used by both.
 - Earlier versions do not know the session lock, so an earlier version and a new version can open a migrated session at the same time.
 - Seqera Platform copies the whole session folder to the work directory (`CacheManager` in `nf-tower`), so it copies both stores for a migrated session.
+
+### Damaged files
+
+H2 opens a truncated file as an empty store. Every task would then run again with no explanation, and `nextflow clean` would find nothing to delete. For this reason, a file without the `entries` map is reported as damaged. The map is saved when the file is created, so a killed run does not look like a damaged file. A file that was not compacted can lose only its last entries when it is truncated. This is not detected, and those tasks run again.
 
 ### Opt-out
 
@@ -221,9 +227,9 @@ It is an environment variable and not a config option because it is temporary.
 
 ### `collectFile` sorting
 
-`collectFile` keeps the items on disk while it sorts them, in `SortFileCollector` and `LevelDbSort`. The files are temporary and are deleted when the operator ends, so they need no migration, lock, compaction or opt-out. `NXF_LEGACY_CACHE` does not affect them. They move to MVStore with the same file layer as the cache and the default page size.
+`collectFile` keeps the items on disk while it sorts them, in `SortFileCollector` and `MvStoreSort` (`LevelDbSort` before this change). The files are temporary and are deleted when the operator ends, so they need no migration, lock, compaction or opt-out. `NXF_LEGACY_CACHE` does not affect them. They use MVStore with the same file layer as the cache and the default page size.
 
-In tests with the current sorting code, the output was the same with both stores. MVStore was about 40% faster with 200,000 items of 100 bytes. It was not slower with items of up to 1 MB, with 6 collectors at the same time, or with more data than the Java heap.
+With the same sorting code on both stores, the output was the same. MVStore was about 40% faster with 200,000 items of 100 bytes. It was not slower with items of up to 1 MB, with 6 collectors at the same time, or with more data than the Java heap.
 
 ### Removal of LevelDB
 
