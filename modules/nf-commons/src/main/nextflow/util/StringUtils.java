@@ -19,6 +19,7 @@ package nextflow.util;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
@@ -35,6 +36,7 @@ import org.codehaus.groovy.runtime.typehandling.DefaultTypeTransformation;
 public class StringUtils {
 
     public static final Pattern URL_PROTOCOL = Pattern.compile("^([a-zA-Z0-9]*):\\/\\/(.+)");
+    private static final Pattern URL_USER_INFO = Pattern.compile("(?<=[a-zA-Z0-9]://)[^/\\s'\"]+(?=@)");
     private static final Pattern URL_PASSWORD = Pattern.compile("^[a-zA-Z][a-zA-Z0-9]*:\\/\\/(.+)@.+");
 
     /**
@@ -151,9 +153,30 @@ public class StringUtils {
         final String str = String.valueOf(value);
         final Matcher m = URL_PASSWORD.matcher(str);
         if( m.matches() ) {
-            return replaceGroup(m, str, 1, redact(m.group(1)));
+            // mask it all: a prefix can show the password after a short user name, and the user name can be a token
+            return replaceGroup(m, str, 1, "****");
         }
         return str;
+    }
+
+    /**
+     * Mask all the values of a map, whatever their name. Use it for environment variables, which
+     * can hold a credential under any name; use {@link #stripSecrets(Map)} to mask by name instead
+     */
+    public static Map<String,String> redactValues(Map<String,?> map) {
+        if( map == null )
+            return null;
+        final Map<String,String> result = new LinkedHashMap<>();
+        for( Map.Entry<String,?> it : map.entrySet() )
+            result.put(it.getKey(), redact(it.getValue()));
+        return result;
+    }
+
+    /**
+     * Mask the user info of any url in a text e.g. {@code https://user:token@host/path}
+     */
+    public static String redactUserInfo(String text) {
+        return text != null ? URL_USER_INFO.matcher(text).replaceAll("****") : null;
     }
 
     // Groovy truth of an arbitrary value; strings are checked without the Groovy runtime

@@ -29,6 +29,7 @@ import nextflow.config.spec.ConfigScope
 import nextflow.config.spec.ScopeName
 import nextflow.script.dsl.Description
 import nextflow.util.IniFile
+import nextflow.util.StringUtils
 /**
  * Model AWS cloud configuration settings
  *
@@ -170,7 +171,7 @@ class AwsConfig implements ConfigScope {
             result.putAll(config)
         }
 
-        log.debug "AWS S3 config properties: ${dumpAwsConfig(result)}"
+        log.debug "AWS S3 config properties: ${StringUtils.stripSecrets(result)}"
         return result
     }
 
@@ -191,20 +192,6 @@ class AwsConfig implements ConfigScope {
         }
 
         return result
-    }
-
-    static private String dumpAwsConfig( Map<String,String> config ) {
-        def result = new HashMap(config)
-        if( config.access_key && config.access_key.size()>6 )
-            result.access_key = "${config.access_key.substring(0,6)}.."
-
-        if( config.secret_key && config.secret_key.size()>6 )
-            result.secret_key = "${config.secret_key.substring(0,6)}.."
-
-        if( config.session_token && config.session_token.size()>6 )
-            result.session_token = "${config.session_token.substring(0,6)}.."
-
-        return result.toString()
     }
 
     static private AwsConfig getConfig0(Map config) {
