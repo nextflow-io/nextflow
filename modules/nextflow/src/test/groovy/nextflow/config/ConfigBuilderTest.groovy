@@ -1050,6 +1050,9 @@ class ConfigBuilderTest extends Specification {
         def file = Files.createTempFile('test','config')
         file.text = """
             tower.accessToken = 'my-secret'
+            password = ['my-secret-1', 'my-secret-2']
+            awsKey = 'my-secret'
+            args = '--token=my-secret'
             params.foo = bar
             """
         when:

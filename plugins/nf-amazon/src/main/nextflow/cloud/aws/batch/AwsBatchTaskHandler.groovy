@@ -388,7 +388,7 @@ class AwsBatchTaskHandler extends TaskHandler implements BatchHandler<String,Job
          * create submit request
          */
         final req = newSubmitRequest(task)
-        log.trace "[AWS BATCH] new job request > ${hideEnvValues(req, req.containerOverrides()?.environment())}"
+        log.trace "[AWS BATCH] new job request > ${dumpRequest(req)}"
 
         /*
          * submit the task execution
@@ -516,7 +516,7 @@ class AwsBatchTaskHandler extends TaskHandler implements BatchHandler<String,Job
             }
             // log the request
             if( log.isTraceEnabled() )
-                log.debug "[AWS BATCH] $msg; request=${hideEnvValues(req, req.containerProperties?.environment).indent()}"
+                log.debug "[AWS BATCH] $msg; request=${dumpRequest(req.toBatchRequest()).indent()}"
             else
                 log.debug "[AWS BATCH] $msg"
 
@@ -931,13 +931,24 @@ class AwsBatchTaskHandler extends TaskHandler implements BatchHandler<String,Job
     /**
      * Render a request masking the environment values, because they can hold credentials
      */
-    static protected String hideEnvValues(Object req, List<KeyValuePair> env) {
-        if( !env )
-            return String.valueOf(req)
-        final vars = new LinkedHashMap<String,String>()
-        for( KeyValuePair it : env )
-            vars.put(it.name(), it.value())
-        return req.toString().replace(env.toString(), StringUtils.redactValues(vars).toString())
+    static protected String dumpRequest(SubmitJobRequest req) {
+        final container = req.containerOverrides()
+        if( !container?.hasEnvironment() )
+            return req.toString()
+        final masked = container.toBuilder().environment(redactEnv(container.environment())).build()
+        return req.toBuilder().containerOverrides(masked).build().toString()
+    }
+
+    static protected String dumpRequest(RegisterJobDefinitionRequest req) {
+        final container = req.containerProperties()
+        if( !container?.hasEnvironment() )
+            return req.toString()
+        final masked = container.toBuilder().environment(redactEnv(container.environment())).build()
+        return req.toBuilder().containerProperties(masked).build().toString()
+    }
+
+    static private List<KeyValuePair> redactEnv(List<KeyValuePair> env) {
+        return env.collect { KeyValuePair it -> it.toBuilder().value(StringUtils.redact(it.value())).build() }
     }
 
     /**
