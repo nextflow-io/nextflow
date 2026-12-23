@@ -175,13 +175,13 @@ Two alternatives were rejected:
 
 **Problem**: after a failed write, for example because the disk is full, MVStore closes itself and every later read fails. LevelDB does the same: in a test with a full disk, all its reads failed too. The difference is on close. If the last commit fails inside `MVStore.close()`, H2 2.4.240 waits forever, and Nextflow would never exit.
 
-**Solution**: the store calls `commit()` before `close()`. It clears the interrupt flag of the thread first and restores it afterwards, because H2 does not report a failed commit on an interrupted thread. In tests with a full disk, the failure was then reported at once and the process ended. When only compaction ran out of space, all the entries were kept. The rest is the same as with LevelDB: Nextflow logs a warning, and the tasks that cannot be read run again. The entries already on disk are available on the next resume.
+**Solution**: the store calls `commit()` before `close()`. Both run on a separate thread, because H2 does not report a failed commit on an interrupted thread. In tests with a full disk, the failure was then reported at once and the process ended. When only compaction ran out of space, all the entries were kept. The rest is the same as with LevelDB: Nextflow logs a warning, and the tasks that cannot be read run again. The entries already on disk are available on the next resume.
 
 ### Session lock
 
 **Problem**: only one process can use a session at a time. MVStore locks its file, but during compaction it releases the lock before it renames the new file over `db.mv`. A process that opened the old file in that moment would lose all its writes.
 
-**Solution**: Nextflow takes its own lock on `.nextflow/cache/<session>/db.lock` before it chooses or opens a store, and holds it until the store is closed. This applies to both stores and to `openForRead`. If the lock is taken, the error message is the same as in earlier versions, except for the path of the lock file.
+**Solution**: Nextflow takes its own lock on `.nextflow/cache/<session>/db.lock` before it chooses or opens a store, and holds it until the store is closed. This applies to both stores and to `openForRead`. Nextflow also keeps a list of the sessions open in its own process, because on Linux a second handle to the lock file releases the lock when it is closed. If the lock is taken, the error message is the same as in earlier versions, except for the path of the lock file.
 
 ### Choosing the store
 

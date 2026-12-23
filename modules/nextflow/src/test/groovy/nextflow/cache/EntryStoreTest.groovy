@@ -115,6 +115,31 @@ class EntryStoreTest extends Specification {
         store?.close()
     }
 
+    def 'should keep every write accepted while closing' () {
+        given:
+        def store = mvStore(folder)
+        def accepted = 0
+
+        when: 'the writer runs until the store rejects a write'
+        def writer = Thread.startDaemon {
+            try {
+                while( true ) { store.put(key(accepted), value(accepted)); accepted++ }
+            }
+            catch( Exception e ) { }
+        }
+        sleep 300
+        store.close()
+        writer.join(10_000)
+        and:
+        store = mvStore(folder)
+        then:
+        accepted > 0
+        hasEntries(store, accepted)
+
+        cleanup:
+        store?.close()
+    }
+
     @Unroll
     def 'should not hang on close when the commit fails: interrupted=#INTERRUPTED' () {
         given:

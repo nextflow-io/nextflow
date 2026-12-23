@@ -71,8 +71,11 @@ public class MvStoreSort<V> extends BigSort<V> {
      * Shutdown the DB and remove temporary files
      */
     public void close() {
-        if( db != null )
+        if( db != null ) {
+            if( !getDeleteTempFilesOnClose() )
+                db.getStore().commit();
             db.getStore().closeImmediately();
+        }
         super.close();
     }
 }

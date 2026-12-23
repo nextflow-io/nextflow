@@ -18,6 +18,7 @@ package nextflow.file
 import java.nio.file.Files
 
 import nextflow.exception.AbortOperationException
+import nextflow.util.MvStoreHelper
 import org.h2.mvstore.MVMap
 import spock.lang.Specification
 /**
@@ -306,6 +307,28 @@ class SortFileCollectorTest extends Specification {
         cleanup:
         Thread.interrupted()
         collector?.close()
+        folder?.deleteDir()
+    }
+
+    def 'should keep complete temporary files' () {
+        given:
+        def folder = Files.createTempDirectory('test')
+        def collector = new SortFileCollector(deleteTempFilesOnClose: false)
+        collector.setTempDir(Files.createDirectory(folder.resolve('temp')))
+
+        when:
+        collector.add('alpha', 'AAA')
+        collector.close()
+        and:
+        def items = MvStoreHelper.openTempMap(folder.resolve('temp/data.mv'))
+        def index = MvStoreHelper.openTempMap(folder.resolve('temp/index/data.mv'))
+        then:
+        items.size() == 1
+        index.size() == 1
+
+        cleanup:
+        items?.getStore()?.closeImmediately()
+        index?.getStore()?.closeImmediately()
         folder?.deleteDir()
     }
 

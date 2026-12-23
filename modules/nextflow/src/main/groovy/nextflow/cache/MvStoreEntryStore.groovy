@@ -19,6 +19,7 @@ package nextflow.cache
 import java.nio.file.Files
 import java.nio.file.Path
 
+import com.google.common.util.concurrent.Uninterruptibles
 import groovy.transform.CompileStatic
 import groovy.util.logging.Slf4j
 import nextflow.util.MvStoreHelper
@@ -50,7 +51,7 @@ class MvStoreEntryStore implements EntryStore {
         // H2 opens a truncated file as an empty store
         if( !isNew && !store.hasMap('entries') ) {
             store.closeImmediately()
-            throw new IOException("The file is damaged. Delete it to continue without its entries")
+            throw new IOException("The file is damaged: it has no entries map")
         }
         this.entries = store.openMap('entries', new MVMap.Builder<byte[], byte[]>()
             .keyType(ByteArrayDataType.INSTANCE)
@@ -65,13 +66,14 @@ class MvStoreEntryStore implements EntryStore {
         return entries.get(key)
     }
 
+    // synchronized with close(), so that a write is either saved or rejected
     @Override
-    void put(byte[] key, byte[] value) {
+    synchronized void put(byte[] key, byte[] value) {
         entries.put(key, value)
     }
 
     @Override
-    void delete(byte[] key) {
+    synchronized void delete(byte[] key) {
         entries.remove(key)
     }
 
@@ -86,19 +88,15 @@ class MvStoreEntryStore implements EntryStore {
     }
 
     @Override
-    void close() {
+    synchronized void close() {
         if( store.isClosed() )
             return
-        // on an interrupted thread, H2 does not report a failed commit
-        final interrupted = Thread.interrupted()
-        try {
+        // H2 does not report a failed commit on an interrupted thread, so use one that nobody interrupts
+        final closer = Thread.startDaemon('cache-close') {
             if( save() )
                 closeFile()
         }
-        finally {
-            if( interrupted )
-                Thread.currentThread().interrupt()
-        }
+        Uninterruptibles.joinUninterruptibly(closer)
     }
 
     /** Needed because MVStore.close() never returns if its own commit fails */

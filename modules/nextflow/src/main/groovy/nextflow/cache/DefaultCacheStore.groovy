@@ -17,10 +17,10 @@
 package nextflow.cache
 
 import java.nio.channels.FileLock
-import java.nio.channels.OverlappingFileLockException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.util.concurrent.ConcurrentHashMap
 
 import com.google.common.hash.HashCode
 import groovy.transform.CompileStatic
@@ -45,6 +45,12 @@ class DefaultCacheStore implements CacheStore {
 
     /** Holds the session lock until it is closed */
     private RandomAccessFile lockHandle
+
+    /** Sessions open in this process. Closing a second handle of a lock file would release the lock */
+    private static final Set<Path> OPEN_SESSIONS = ConcurrentHashMap.newKeySet()
+
+    /** The item of this store in OPEN_SESSIONS */
+    private Path openSession
 
     /** The session UUID */
     private UUID uniqueId
@@ -101,13 +107,14 @@ class DefaultCacheStore implements CacheStore {
     /** Needed because MVStore releases its own lock during compaction */
     private void acquireLock() {
         final file = dataDir.resolve('db.lock').toFile()
-        FileLock lock = null
+        final session = dataDir.toRealPath()
+        if( !OPEN_SESSIONS.add(session) )
+            throw lockError(file)
+        openSession = session
+        FileLock lock
         try {
             lockHandle = new RandomAccessFile(file, 'rw')
             lock = lockHandle.channel.tryLock()
-        }
-        catch( OverlappingFileLockException e ) {
-            log.trace "Session locked by the same process: $file"
         }
         catch( IOException e ) {
             throw openError(file, e)
@@ -143,7 +150,14 @@ class DefaultCacheStore implements CacheStore {
             return new MvStoreEntryStore(mvFile, compactOnClose)
         }
         catch( Exception e ) {
-            throw openError(mvFile.toFile(), e)
+            // not a lock problem, because db.lock is on the same file system
+            final msg = """\
+                Can't open cache DB: $mvFile
+
+                Cause: ${e.message}
+
+                If the file is damaged, delete it to resume without its entries.""".stripIndent()
+            throw new IOException(msg, e)
         }
     }
 
@@ -250,6 +264,9 @@ class DefaultCacheStore implements CacheStore {
         }
         finally {
             lockHandle.closeQuietly()
+            if( openSession )
+                OPEN_SESSIONS.remove(openSession)
+            openSession = null
         }
     }
 

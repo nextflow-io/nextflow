@@ -248,6 +248,30 @@ class DefaultCacheStoreTest extends Specification {
         [FIRST, SECOND] << [['open', 'openForRead'], ['open', 'openForRead']].combinations()
     }
 
+    def 'should keep the lock when the same process fails to open the session again' () {
+        given:
+        def holder = newStore().open()
+        def source = folder.resolve('TryLock.java')
+        source.text = '''
+            public class TryLock { public static void main(String[] args) throws Exception {
+                System.out.print(new java.io.RandomAccessFile(args[0], "rw").getChannel().tryLock() != null);
+            } }'''
+        def java = Path.of(System.getProperty('java.home'), 'bin/java')
+
+        when:
+        newStore().open()
+        then:
+        thrown(IOException)
+
+        when:
+        def acquired = [java, source, dataDir.resolve('db.lock')].collect { it.toString() }.execute().text
+        then:
+        acquired == 'false'
+
+        cleanup:
+        holder?.close()
+    }
+
     def 'should report a session locked by an earlier version' () {
         given:
         createCache(true)
@@ -285,7 +309,8 @@ class DefaultCacheStoreTest extends Specification {
         def e = thrown(IOException)
         e.message.startsWith("Can't open cache DB:")
         e.message.contains('Cause: ')
-        e.message.contains('NXF_CACHE_DIR')
+        e.message.contains('If the file is damaged, delete it')
+        !e.message.contains('NXF_CACHE_DIR')
         file.text == 'garbage'
         and: 'the index of the previous run is kept'
         Files.size(dataDir.resolve('index.run_1')) > 0
