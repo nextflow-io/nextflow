@@ -45,7 +45,7 @@ class SraExplorerTest extends Specification {
         TERM            | API   | EXPECTED
         'foo'           | null  | 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=sra&usehistory=y&retmode=json&term=foo'
         'foo and bar'   | null  | 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=sra&usehistory=y&retmode=json&term=foo+and+bar'
-        'xxx'           | '1234'| 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=sra&usehistory=y&retmode=json&api_key=1234&term=xxx'
+        'xxx'           | '1234'| 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=sra&usehistory=y&retmode=json&term=xxx&api_key=1234'
     }
 
     def 'should return data url' () {
@@ -255,10 +255,10 @@ class SraExplorerTest extends Specification {
         explorer.query1('foo')
         then:
         def e = thrown(IllegalStateException)
-        e.message.contains('api_key=****&term=foo')
+        e.message.contains('&term=foo&api_key=****')
         !e.message.contains('my-secret-key')
         and:
-        capture.toString().contains('api_key=****&term=foo')
+        capture.toString().contains('&term=foo&api_key=****')
         !capture.toString().contains('my-secret-key')
     }
 }
