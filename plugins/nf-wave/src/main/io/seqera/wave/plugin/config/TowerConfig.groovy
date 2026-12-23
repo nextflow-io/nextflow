@@ -25,7 +25,7 @@ import nextflow.platform.PlatformHelper
  *
  * @author Paolo Di Tommaso <paolo.ditommaso@gmail.com>
  */
-@ToString(includeNames = true, includePackage = false)
+@ToString(includeNames = true, includePackage = false, excludes = ['accessToken', 'refreshToken'])
 @CompileStatic
 class TowerConfig {
 

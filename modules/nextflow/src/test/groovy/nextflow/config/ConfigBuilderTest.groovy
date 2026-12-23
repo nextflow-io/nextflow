@@ -16,6 +16,8 @@
 
 package nextflow.config
 
+import test.OutputCapture
+import org.junit.Rule
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -32,6 +34,9 @@ import spock.lang.Unroll
  * @author Paolo Di Tommaso <paolo.ditommaso@gmail.com>
  */
 class ConfigBuilderTest extends Specification {
+
+    @Rule
+    OutputCapture capture = new OutputCapture()
 
     def 'build config object' () {
 
@@ -1039,4 +1044,24 @@ class ConfigBuilderTest extends Specification {
         SysEnv.pop()
     }
 
+    def 'should not log secrets when an attribute is missing' () {
+        given:
+        SysEnv.push(NXF_SYNTAX_PARSER: 'v1')
+        def file = Files.createTempFile('test','config')
+        file.text = """
+            tower.accessToken = 'my-secret'
+            params.foo = bar
+            """
+        when:
+        new ConfigBuilder().build([file])
+        then:
+        thrown(ConfigParseException)
+        and:
+        capture.toString().contains('attribute `bar` is empty')
+        !capture.toString().contains('my-secret')
+
+        cleanup:
+        SysEnv.pop()
+        file?.delete()
+    }
 }

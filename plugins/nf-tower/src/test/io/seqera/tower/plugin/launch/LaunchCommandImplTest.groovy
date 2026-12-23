@@ -929,4 +929,14 @@ class LaunchCommandImplTest extends Specification {
         result.repository == 'https://github.com/org/repo'
         result.trackingUrl == 'https://cloud.seqera.io/watch/wf-123'
     }
+
+    def 'should not log the compute environment config' () {
+        given:
+        def client = Mock(TowerClient) { apiGet(*_) >> [computeEnv: [id: '1', config: [workDir: 's3://foo', preRunScript: 'export X=my-secret']]] }
+        when:
+        def result = new LaunchCommandImpl().getComputeEnvironment(client, '1', '2')
+        then:
+        result.workDir == 's3://foo'
+        !capture.toString().contains('my-secret')
+    }
 }

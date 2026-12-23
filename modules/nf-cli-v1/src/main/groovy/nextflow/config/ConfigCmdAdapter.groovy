@@ -266,7 +266,7 @@ class ConfigCmdAdapter {
 
         final envVars = cmdRun?.env
         if( envVars ) {
-            log.debug "Adding the following variables to session environment: $envVars"
+            log.debug "Adding the following variables to session environment: ${envVars.keySet()}"
             env.putAll(envVars)
         }
 

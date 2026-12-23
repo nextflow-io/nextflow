@@ -27,6 +27,7 @@ import nextflow.exception.AbortOperationException
 import nextflow.exception.ConfigParseException
 import nextflow.secret.SecretsLoader
 import nextflow.secret.SecretsProvider
+import nextflow.util.StringUtils
 /**
  * Builds up the Nextflow configuration object
  *
@@ -304,7 +305,7 @@ class ConfigBuilder {
                         warnings.add(msg)
                     }
                     else {
-                        log.debug("In the following config snippet the attribute `$fqKey` is empty:\n${->config.prettyPrint().indent('  ')}")
+                        log.debug("In the following config snippet the attribute `$fqKey` is empty:\n${->StringUtils.stripSecrets(config.prettyPrint()).indent('  ')}")
                         throw new ConfigParseException(msg)
                     }
                 }

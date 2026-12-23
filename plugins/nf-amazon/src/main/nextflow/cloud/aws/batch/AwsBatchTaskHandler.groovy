@@ -387,7 +387,7 @@ class AwsBatchTaskHandler extends TaskHandler implements BatchHandler<String,Job
          * create submit request
          */
         final req = newSubmitRequest(task)
-        log.trace "[AWS BATCH] new job request > $req"
+        log.trace "[AWS BATCH] new job request > ${hideEnvValues(req, req.containerOverrides()?.environment())}"
 
         /*
          * submit the task execution
@@ -515,7 +515,7 @@ class AwsBatchTaskHandler extends TaskHandler implements BatchHandler<String,Job
             }
             // log the request
             if( log.isTraceEnabled() )
-                log.debug "[AWS BATCH] $msg; request=${req.toString().indent()}"
+                log.debug "[AWS BATCH] $msg; request=${hideEnvValues(req, req.containerProperties?.environment).indent()}"
             else
                 log.debug "[AWS BATCH] $msg"
 
@@ -925,6 +925,15 @@ class AwsBatchTaskHandler extends TaskHandler implements BatchHandler<String,Job
         }
 
         return builder.build()
+    }
+
+    /**
+     * Render a request replacing its environment with the variable names, because the values can hold credentials
+     */
+    static protected String hideEnvValues(Object req, List<KeyValuePair> env) {
+        return env
+            ? req.toString().replace(env.toString(), env.collect { it.name() }.toString())
+            : String.valueOf(req)
     }
 
     /**

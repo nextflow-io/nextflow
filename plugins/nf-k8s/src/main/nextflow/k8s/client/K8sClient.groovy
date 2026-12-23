@@ -39,6 +39,7 @@ import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 
 import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
 import groovy.transform.CompileStatic
 import groovy.util.logging.Slf4j
 import nextflow.exception.NodeTerminationException
@@ -677,9 +678,26 @@ class K8sClient {
         makeRequest('GET',path)
     }
 
+    /**
+     * Mask the values of the container environment variables, because they can hold credentials
+     */
+    static private Object hideEnvValues(Object node) {
+        if( node instanceof List )
+            return node.collect { hideEnvValues(it) }
+        if( node !instanceof Map )
+            return node
+        final result = new LinkedHashMap<Object,Object>()
+        for( Map.Entry entry : (node as Map).entrySet() ) {
+            result.put(entry.key, entry.key == 'env' && entry.value instanceof List
+                ? (entry.value as List).collect { it instanceof Map && it.containsKey('value') ? it + [value: '****'] : it }
+                : hideEnvValues(entry.value))
+        }
+        return result
+    }
+
     static protected String prettyPrint(String json) {
         try {
-            JsonOutput.prettyPrint(json)
+            JsonOutput.prettyPrint(JsonOutput.toJson(hideEnvValues(new JsonSlurper().parseText(json))))
         }
         catch( Exception e ) {
             return json

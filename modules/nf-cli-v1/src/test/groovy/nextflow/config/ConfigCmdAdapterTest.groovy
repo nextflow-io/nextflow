@@ -16,6 +16,8 @@
 
 package nextflow.config
 
+import test.OutputCapture
+import org.junit.Rule
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -35,6 +37,9 @@ import spock.lang.Unroll
  * @author Paolo Di Tommaso <paolo.ditommaso@gmail.com>
  */
 class ConfigCmdAdapterTest extends Specification {
+
+    @Rule
+    OutputCapture capture = new OutputCapture()
 
     def setupSpec() {
         SysEnv.push([:])
@@ -1835,4 +1840,11 @@ class ConfigCmdAdapterTest extends Specification {
         base?.deleteDir()
     }
 
+    def 'should not log the values of the command line environment' () {
+        when:
+        new ConfigCmdAdapter(new ConfigBuilder()).setCmdRun(new CmdRun(env: [FOO: 'my-secret'])).buildConfigObject()
+        then:
+        capture.toString().contains('session environment: [FOO]')
+        !capture.toString().contains('my-secret')
+    }
 }

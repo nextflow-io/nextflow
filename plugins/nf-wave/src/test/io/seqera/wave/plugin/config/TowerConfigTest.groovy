@@ -149,4 +149,12 @@ class TowerConfigTest extends Specification {
         then:
         config.endpoint == 'http://bar.com'
     }
+
+    def 'should not render the tokens' () {
+        when:
+        def str = new TowerConfig([accessToken: 'my-access-secret', refreshToken: 'my-refresh-secret', endpoint: 'http://foo.com'], [:]).toString()
+        then:
+        str.contains('http://foo.com')
+        !str.contains('secret')
+    }
 }

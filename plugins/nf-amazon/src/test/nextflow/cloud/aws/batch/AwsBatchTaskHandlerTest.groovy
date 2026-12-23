@@ -1549,4 +1549,22 @@ class AwsBatchTaskHandlerTest extends Specification {
         resultException == null
     }
 
+    def 'should mask the environment values when dumping a request' () {
+        given:
+        def env = [KeyValuePair.builder().name('FOO').value('my-secret').build()]
+        def submit = SubmitJobRequest.builder().jobName('x').containerOverrides { it.environment(env) }.build()
+        def props = new nextflow.cloud.aws.batch.model.ContainerPropertiesModel().environment(env)
+        def register = new nextflow.cloud.aws.batch.model.RegisterJobDefinitionModel().containerProperties(props)
+
+        expect:
+        submit.toString().contains('my-secret')
+        AwsBatchTaskHandler.hideEnvValues(submit, submit.containerOverrides().environment()).contains('[FOO]')
+        !AwsBatchTaskHandler.hideEnvValues(submit, submit.containerOverrides().environment()).contains('my-secret')
+        and:
+        register.toString().contains('my-secret')
+        AwsBatchTaskHandler.hideEnvValues(register, props.environment).contains('[FOO]')
+        !AwsBatchTaskHandler.hideEnvValues(register, props.environment).contains('my-secret')
+        and:
+        AwsBatchTaskHandler.hideEnvValues(submit, null) == submit.toString()
+    }
 }
