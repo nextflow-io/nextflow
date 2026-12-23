@@ -170,8 +170,7 @@ class SeqeraTaskHandler extends TaskHandler implements FusionAwareTask {
         final secretRefs = buildSecretRefs()
         if( secretRefs )
             schedTask.secrets(secretRefs)
-        // fusion + user-configured environment variables, set after logging the task
-        // because their values can hold credentials e.g. the Fusion license token
+        // set after logging: values can hold credentials e.g. the Fusion license token
         final environment = getTaskEnvironment()
         log.debug "[SEQERA] Enqueueing task for batch submission: ${schedTask}; environment: ${StringUtils.redactValues(environment)}"
         schedTask.environment(environment)

@@ -56,8 +56,8 @@ class SraExplorerTest extends Specification {
 
         where:
         KEY     | ENV    | START | MAX   | API   | EXPECTED
-        '1'     | 'abc'  | 1     | 10    | null  | 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=sra&retmode=json&query_key=1&WebEnv=abc&retstart=1&retmax=10'
-        '2'     | 'xyz'  | 5     | 100   | '1234'| 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=sra&retmode=json&query_key=2&WebEnv=xyz&retstart=5&retmax=100&api_key=1234'
+        '1'     | 'abc'  | 1     | 10    | null  | 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=sra&retmode=json&WebEnv=abc&retstart=1&retmax=10&query_key=1'
+        '2'     | 'xyz'  | 5     | 100   | '1234'| 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=sra&retmode=json&WebEnv=xyz&retstart=5&retmax=100&query_key=2&api_key=1234'
 
     }
 
@@ -259,6 +259,23 @@ class SraExplorerTest extends Specification {
         !e.message.contains('my-secret-key')
         and:
         capture.toString().contains('&term=foo&api_key=****')
+        !capture.toString().contains('my-secret-key')
+    }
+
+    def 'should not expose the api key when the request fails' () {
+        given:
+        def explorer = Spy(new SraExplorer(apiKey: 'my-secret-key')) {
+            getTextFormUrl(_) >>> ['{"esearchresult":{"count":"1","retmax":"1","retstart":"0","querykey":"1","webenv":"abc"}}', '{"error":"Oops"}']
+        }
+
+        when:
+        explorer.query1('foo')
+        then:
+        def e = thrown(IllegalArgumentException)
+        e.message.startsWith('Invalid request:')
+        e.message.contains('&WebEnv=abc&retstart=0&retmax=500&query_key=********')
+        !e.message.contains('my-secret-key')
+        and:
         !capture.toString().contains('my-secret-key')
     }
 }

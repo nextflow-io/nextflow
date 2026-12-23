@@ -153,7 +153,8 @@ public class StringUtils {
         final String str = String.valueOf(value);
         final Matcher m = URL_PASSWORD.matcher(str);
         if( m.matches() ) {
-            return replaceGroup(m, str, 1, redact(m.group(1)));
+            // mask it all: a prefix can show the password after a short user name, and the user name can be a token
+            return replaceGroup(m, str, 1, "****");
         }
         return str;
     }
@@ -175,7 +176,7 @@ public class StringUtils {
      * Mask the user info of any url in a text e.g. {@code https://user:token@host/path}
      */
     public static String redactUserInfo(String text) {
-        return text != null ? URL_USER_INFO.matcher(text).replaceAll(m -> Matcher.quoteReplacement(redact(m.group()))) : null;
+        return text != null ? URL_USER_INFO.matcher(text).replaceAll("****") : null;
     }
 
     // Groovy truth of an arbitrary value; strings are checked without the Groovy runtime

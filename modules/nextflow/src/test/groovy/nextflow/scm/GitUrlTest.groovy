@@ -62,15 +62,18 @@ class GitUrlTest extends Specification {
         thrown(IllegalArgumentException)
     }
 
-    def 'should mask the user info of http urls' () {
+    def 'should mask the credentials of the user info' () {
         expect:
         new GitUrl(STR).toString() == "nextflow.scm.GitUrl($EXPECTED)"
 
         where:
         STR                                         | EXPECTED
         'https://github.com/foo/bar.git'            | 'https, null, github.com, foo/bar'
-        'https://me:my-secret@github.com/foo/bar'   | 'https, me:****, github.com, foo/bar'
-        'https://my-secret-token@github.com/foo/bar'| 'https, my-****, github.com, foo/bar'
+        'https://me:my-secret@github.com/foo/bar'   | 'https, ****, github.com, foo/bar'
+        'https://a:longsecret@github.com/foo/bar'   | 'https, ****, github.com, foo/bar'
+        'https://my-secret-token@github.com/foo/bar'| 'https, ****, github.com, foo/bar'
+        'ssh://me:pass@server/project'              | 'ssh, ****, server, project'
+        'ssh://me@server/project'                   | 'ssh, me, server, project'
         'yo@github.com:foo/bar.git'                 | 'ssh, yo, github.com, foo/bar'
     }
 }

@@ -363,7 +363,8 @@ class SraExplorer {
      * @return
      */
     protected String getFetchUrl(String key, String webenv, int retstart, int retmax) {
-        def url = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=sra&retmode=json&query_key=${key}&WebEnv=${webenv}&retstart=$retstart&retmax=$retmax"
+        // keep the keys last, because masking them in the logs hides also what follows
+        def url = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=sra&retmode=json&WebEnv=${webenv}&retstart=$retstart&retmax=$retmax&query_key=${key}"
         if( apiKey )
             url += "&api_key=$apiKey"
 
