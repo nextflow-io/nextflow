@@ -15,9 +15,7 @@
  */
 
 package nextflow.file
-import static org.iq80.leveldb.impl.Iq80DBFactory.factory
 
-import java.nio.ByteBuffer
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -26,11 +24,11 @@ import com.google.common.hash.Hasher
 import groovy.transform.CompileStatic
 import groovy.util.logging.Slf4j
 import nextflow.exception.AbortOperationException
-import nextflow.sort.LevelDbSort
+import nextflow.sort.MvStoreSort
 import nextflow.util.CacheHelper
 import nextflow.util.KryoHelper
-import org.iq80.leveldb.DB
-import org.iq80.leveldb.Options
+import nextflow.util.MvStoreHelper
+import org.h2.mvstore.MVMap
 
 /**
  *  Helper class used to aggregate values having the same key
@@ -75,25 +73,25 @@ class SortFileCollector extends FileCollector implements Closeable {
 
     static class IndexSort implements Comparator<IndexEntry> {
 
-        final DB store;
+        final MVMap<Long,byte[]> store;
 
         final Closure<Comparable> sort
 
         final Comparator comparator
 
-        IndexSort( DB store ) {
+        IndexSort( MVMap<Long,byte[]> store ) {
             this.store = store
             this.sort = null
             this.comparator = null
         }
 
-        IndexSort( DB store, Closure<Comparable> criteria ) {
+        IndexSort( MVMap<Long,byte[]> store, Closure<Comparable> criteria ) {
             this.store = store
             this.sort = criteria
             this.comparator = null
         }
 
-        IndexSort( DB store, Comparator criteria ) {
+        IndexSort( MVMap<Long,byte[]> store, Comparator criteria ) {
             this.store = store
             this.comparator = criteria
             this.sort = null
@@ -122,8 +120,7 @@ class SortFileCollector extends FileCollector implements Closeable {
         }
 
         Object getValue( long index ) {
-            def raw = (byte[])store.get(bytes(index));
-            KryoHelper.deserialize(raw)
+            KryoHelper.deserialize(store.get(index))
         }
 
     }
@@ -136,9 +133,9 @@ class SortFileCollector extends FileCollector implements Closeable {
 
     private long count
 
-    private DB store;
+    private MVMap<Long,byte[]> store
 
-    private LevelDbSort<IndexEntry> index
+    private MvStoreSort<IndexEntry> index
 
     private Path tempDir
 
@@ -158,12 +155,10 @@ class SortFileCollector extends FileCollector implements Closeable {
     private void createStoreAndIndex() {
         log.trace "Creating sort file collector -- temp dir: $tempDir"
 
-        def storeDir = getTempDir().resolve("data").toFile()
-        Options options = new Options().createIfMissing(true);
-        store = factory.open(storeDir, options);
+        store = MvStoreHelper.openTempMap(getTempDir().resolve('data.mv'))
 
         def indexDir = getTempDir().resolve('index')
-        def result = new LevelDbSort<IndexEntry>()
+        def result = new MvStoreSort<IndexEntry>()
         result.comparator(createSortComparator())
         result.tempDir(indexDir)
         result.deleteTempFilesOnClose(this.deleteTempFilesOnClose)
@@ -207,16 +202,12 @@ class SortFileCollector extends FileCollector implements Closeable {
         def payload = KryoHelper.serialize(value);
         def hash = hash(key, value)
 
-        store.put( bytes(count), payload )
+        store.put( count, payload )
         index.add( new IndexEntry(key, count, hash) )
 
         count++
 
         return this
-    }
-
-    private static byte[] bytes(long value) {
-        return ByteBuffer.allocate(8).putLong(value).array();
     }
 
     private byte[] hash(String key, value) {
@@ -311,8 +302,7 @@ class SortFileCollector extends FileCollector implements Closeable {
             /*
              * fetch the next value from the store (this also may retried the header)
              */
-            def bytes = (byte[])store.get(bytes(index))
-            def val = KryoHelper.deserialize(bytes)
+            def val = KryoHelper.deserialize(store.get(index))
             def data = normalizeToStream(val)
 
             /*
@@ -352,7 +342,7 @@ class SortFileCollector extends FileCollector implements Closeable {
     @Override
     void close() {
         log.trace "Closing sorting dbs"
-        store?.closeQuietly()
+        store?.getStore()?.closeImmediately()
         index?.closeQuietly()
         trail?.closeQuietly()
 

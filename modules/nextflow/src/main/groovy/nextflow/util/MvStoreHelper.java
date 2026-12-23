@@ -23,7 +23,10 @@ import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.file.Path;
 
+import org.h2.mvstore.MVMap;
 import org.h2.mvstore.MVStore;
+import org.h2.mvstore.type.ByteArrayDataType;
+import org.h2.mvstore.type.LongDataType;
 import org.h2.store.fs.FileBaseDefault;
 import org.h2.store.fs.FilePath;
 import org.h2.store.fs.FilePathWrapper;
@@ -41,6 +44,16 @@ public class MvStoreHelper {
 
     public static MVStore.Builder builder(Path file) {
         return new MVStore.Builder().fileName(SCHEME + ":" + file.toAbsolutePath());
+    }
+
+    /** Open a map for temporary data. Call {@code getStore().closeImmediately()} on the map to close it */
+    public static MVMap<Long, byte[]> openTempMap(Path file) {
+        final MVStore store = builder(file).open();
+        // old versions are never read
+        store.setVersionsToKeep(0);
+        return store.openMap("entries", new MVMap.Builder<Long, byte[]>()
+                .keyType(LongDataType.INSTANCE)
+                .valueType(ByteArrayDataType.INSTANCE));
     }
 
     /** An interrupt closes a {@link FileChannel} in use, but not a {@link RandomAccessFile}. Public because H2 creates it by reflection */
