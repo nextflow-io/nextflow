@@ -92,7 +92,123 @@ Local scripts can define any number of processes, workflows, functions, and type
 
 ### meta.yml
 
-The `meta.yml` file contains the module's metadata, including its name, version, description, authors, and input/output specifications. The registry uses this file to display module information and generate usage templates.
+The `meta.yml` file contains the module specification. It describes the module's metadata, dependencies, and input/output interfaces. The registry uses this file to display module information and generate usage templates.
+
+The specification is validated against the [module schema][module-schema], and differs slightly between process modules and workflow modules.
+
+#### Process module spec
+
+A process module has `kind: Process` (the default when `kind` is omitted). For example:
+
+```yaml
+name: myorg/fastqc
+version: 1.0.0
+kind: Process
+description: Run FastQC on sequencing reads
+keywords:
+  - quality control
+  - fastqc
+license: MIT
+authors:
+  - "@myname"
+maintainers:
+  - "@myname"
+requires:
+  nextflow: ">=24.04.0"
+tools:
+  - fastqc:
+      description: FastQC gives general quality metrics about sequencing reads
+      homepage: https://www.bioinformatics.babraham.ac.uk/projects/fastqc/
+      license: ["GPL-2.0-only"]
+input:
+  - - name: meta
+      type: map
+      description: Sample metadata
+    - name: reads
+      type: file
+      description: Input FastQ files
+      pattern: "*.fastq.gz"
+output:
+  - - name: meta
+      type: map
+      description: Sample metadata
+    - name: html
+      type: file
+      description: FastQC HTML report
+      pattern: "*.html"
+```
+
+#### Workflow module spec
+
+A workflow module has `kind: Workflow`. Its `input` and `output` entries correspond to the workflow's `take:` and `emit:` declarations, and its `requires.modules` list declares the registry modules included by the workflow script:
+
+```yaml
+name: myorg/align_reads
+version: 1.0.0
+kind: Workflow
+description: Align reads and compute alignment statistics
+keywords:
+  - alignment
+license: MIT
+authors:
+  - "@myname"
+requires:
+  nextflow: ">=24.04.0"
+  modules:
+    - nf-core/star/align@0.0.0-4e3e10e
+    - nf-core/bam_sort_stats_samtools@0.0.0-4e3e10e
+input:
+  - name: reads
+    type: channel
+    description: Input FastQ files
+  - name: index
+    type: directory
+    description: Reference genome index
+output:
+  - name: bam
+    type: channel
+    description: Aligned BAM file
+  - name: bai
+    type: channel
+    description: BAM index file
+```
+
+Workflow modules cannot declare `tools` or `topics`, which are specific to process modules. Each entry in `requires.modules` must pin a dependency to an exact version using the `<namespace>/<name>@<version>` format, and the list must match the registry modules included by the module script.
+
+Input and output types are derived from the module script but are intended for documentation purposes only. Each input or output can be a single parameter or a tuple, represented as a list of parameters.
+
+#### Specification fields
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `name` | string | Module name in `namespace/name` format |
+| `version` | string | Module version. Required for registry modules. |
+| `kind` | string | `Process` (default) or `Workflow` |
+| `description` | string | Brief description of what the module does |
+| `keywords` | list of strings | Keywords for discovery and categorization |
+| `license` | string | SPDX license identifier, e.g. `MIT` |
+| `authors` | list of strings | Original authors, preferably GitHub handles |
+| `maintainers` | list of strings | Current maintainers, preferably GitHub handles |
+| `requires.nextflow` | string | Nextflow version constraint, e.g. `>=24.04.0` |
+| `requires.modules` | list of strings | Direct dependencies of a workflow module, each pinned to an exact version as `namespace/name@version` |
+| `input` | list | Input parameters and channels |
+| `output` | list | Output parameters and channels |
+| `topics` | list | Process topics. Process modules only. |
+| `tools` | list | Software tools wrapped by the module. Process modules only. |
+
+Each input, output, or topic parameter supports the following fields:
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `name` | string | Parameter name |
+| `type` | string | Data type: `boolean`, `float`, `integer`, `string`, `list`, `map`, `file`, `directory`, `channel`, `value`, or `record` |
+| `description` | string | Human-readable description |
+| `pattern` | string | Glob pattern for file or directory parameters |
+| `optional` | boolean | Whether the parameter is optional (default: `false`) |
+| `enum` | list | Allowed values |
+| `ontologies` | list | Ontology annotations, e.g. EDAM URIs |
+
+A tool entry supports `description`, `homepage`, `documentation`, `tool_dev_url`, `doi`, `arxiv`, `license`, `identifier`, and `manual`.
 
 ### README.md
 
@@ -230,6 +346,7 @@ workflow {
 
 [cli-module-create]: ../reference/cli/module#module-create
 [cli-module-spec]: ../reference/cli/module#module-spec
+[module-schema]: https://github.com/nextflow-io/schemas/blob/main/module/v1/schema.json
 [cli-module-validate]: ../reference/cli/module#module-validate
 [process-template]: ../process#template
 [wave-page]: ../wave
