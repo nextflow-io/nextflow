@@ -39,6 +39,7 @@ import nextflow.file.FileHelper
 import nextflow.util.CacheHelper
 import nextflow.util.Duration
 import nextflow.util.ProxyConfig
+import nextflow.util.StringUtils
 /**
  * Query NCBI SRA database and returns the retrieved FASTQs to the specified
  * target channel. Inspired to SRA-Explorer by Phil Ewels -- https://ewels.github.io/sra-explorer/
@@ -173,7 +174,7 @@ class SraExplorer {
             url = getFetchUrl(result.querykey, result.webenv, index, entriesPerChunk)
             def data = makeDataRequest(url)
             if( data.error )
-                throw new IllegalArgumentException("Invalid request: $url -- Error: $data.error")
+                throw new IllegalArgumentException("Invalid request: ${StringUtils.stripSecrets(url)} -- Error: $data.error")
             parseDataResponse(data)
             index += entriesPerChunk
         }
@@ -181,14 +182,15 @@ class SraExplorer {
 
     protected String getSearchUrl(String term) {
         def url = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=sra&usehistory=y&retmode=json"
+        url += "&term=${URLEncoder.encode(term, "UTF-8")}"
+        // keep the key last, because masking it in the logs hides also what follows
         if( apiKey )
             url += "&api_key=$apiKey"
-        url += "&term=${URLEncoder.encode(term, "UTF-8")}"
         return url
     }
 
     protected Map makeDataRequest(String url) {
-        log.debug "SRA data request url=$url"
+        log.debug "SRA data request url=${StringUtils.stripSecrets(url)}"
         final text = getTextFormUrl(url)
 
         log.trace "SRA data result:\n${pretty(text)?.indent()}"
@@ -197,7 +199,7 @@ class SraExplorer {
         if( response instanceof Map )
             return response
 
-        throw new IllegalStateException("Invalid response object for URL $url")
+        throw new IllegalStateException("Invalid response object for URL ${StringUtils.stripSecrets(url)}")
     }
 
     private String pretty(String text) {
@@ -227,7 +229,7 @@ class SraExplorer {
     }
 
     protected SearchRecord makeSearch(String url) {
-        log.debug "SRA search url=$url"
+        log.debug "SRA search url=${StringUtils.stripSecrets(url)}"
         final text = getTextFormUrl(url)
 
         log.trace "SRA search result:\n${pretty(text)?.indent()}"
@@ -245,7 +247,7 @@ class SraExplorer {
             return result
         }
 
-        throw new IllegalStateException("Invalid response object for URL $url")
+        throw new IllegalStateException("Invalid response object for URL ${StringUtils.stripSecrets(url)}")
     }
 
     protected Path cachePath( String acc ) {

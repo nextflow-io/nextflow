@@ -16,6 +16,8 @@
 
 package nextflow.datasource
 
+import test.OutputCapture
+import org.junit.Rule
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -29,6 +31,9 @@ import spock.lang.Specification
  */
 class SraExplorerTest extends Specification {
 
+    @Rule
+    OutputCapture capture = new OutputCapture()
+
     def 'should return query url' () {
         when:
         def slurper = new SraExplorer(apiKey: API)
@@ -40,7 +45,7 @@ class SraExplorerTest extends Specification {
         TERM            | API   | EXPECTED
         'foo'           | null  | 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=sra&usehistory=y&retmode=json&term=foo'
         'foo and bar'   | null  | 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=sra&usehistory=y&retmode=json&term=foo+and+bar'
-        'xxx'           | '1234'| 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=sra&usehistory=y&retmode=json&api_key=1234&term=xxx'
+        'xxx'           | '1234'| 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=sra&usehistory=y&retmode=json&term=xxx&api_key=1234'
     }
 
     def 'should return data url' () {
@@ -242,4 +247,18 @@ class SraExplorerTest extends Specification {
         result == '1bc'
     }
 
+    def 'should not expose the api key' () {
+        given:
+        def explorer = Spy(new SraExplorer(apiKey: 'my-secret-key')) { getTextFormUrl(_) >> '[]' }
+
+        when:
+        explorer.query1('foo')
+        then:
+        def e = thrown(IllegalStateException)
+        e.message.contains('&term=foo&api_key=****')
+        !e.message.contains('my-secret-key')
+        and:
+        capture.toString().contains('&term=foo&api_key=****')
+        !capture.toString().contains('my-secret-key')
+    }
 }

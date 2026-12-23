@@ -17,7 +17,7 @@
 package nextflow.scm
 
 import groovy.transform.EqualsAndHashCode
-import groovy.transform.ToString
+import nextflow.util.StringUtils
 
 /**
  * Models Git URL
@@ -25,7 +25,6 @@ import groovy.transform.ToString
  * @author Paolo Di Tommaso <paolo.ditommaso@gmail.com>
  */
 
-@ToString(includeFields=true, includes='protocol,user,domain,path')
 @EqualsAndHashCode(includeFields=true, includes='protocol,user,domain,path')
 class GitUrl {
 
@@ -95,6 +94,15 @@ class GitUrl {
         }
 
         throw new IllegalArgumentException("Malformed repository URL: $url")
+    }
+
+    /**
+     * The user info of an http url can hold a password or an access token, therefore it is masked
+     */
+    @Override
+    String toString() {
+        final info = user && protocol?.startsWith('http') ? StringUtils.redact(user) : user
+        return "${getClass().getName()}($protocol, $info, $domain, $path)"
     }
 
     private parse0( String url, int p ) {

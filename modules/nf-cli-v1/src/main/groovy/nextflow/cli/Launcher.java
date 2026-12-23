@@ -51,6 +51,7 @@ import nextflow.util.LoggerHelper;
 import nextflow.util.LoggerOptions;
 import nextflow.util.ProxyConfig;
 import nextflow.util.ScriptFrames;
+import nextflow.util.StringUtils;
 import nextflow.util.SysHelper;
 import org.eclipse.jgit.api.errors.GitAPIException;
 import org.slf4j.Logger;
@@ -614,7 +615,7 @@ public class Launcher {
          * Real execution starts here
          */
         try {
-            log.debug("$> " + cliString);
+            log.debug("$> " + StringUtils.redactUserInfo(StringUtils.stripSecrets(cliString)));
 
             // -- print out the version number, then exit
             if ( options.getVersion() ) {
