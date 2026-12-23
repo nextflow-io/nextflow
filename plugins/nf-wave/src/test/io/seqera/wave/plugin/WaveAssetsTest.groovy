@@ -17,6 +17,8 @@
 package io.seqera.wave.plugin
 
 
+import io.seqera.wave.api.ContainerConfig
+import io.seqera.wave.api.ContainerLayer
 import nextflow.script.bundle.ResourcesBundle
 import nextflow.util.CacheHelper
 import spock.lang.Specification
@@ -36,7 +38,7 @@ class WaveAssetsTest extends Specification {
 
     }
 
-    // fixed values: a change here changes the task hash and breaks resume
+    // if these hashes change, task hashes change and resume breaks
     def 'should keep container config fingerprint stable' () {
         given:
         def layer = new ContainerLayer(location: 'https://foo.com/layer.tar.gz', gzipDigest: 'sha256:123', gzipSize: 100, tarDigest: 'sha256:456')

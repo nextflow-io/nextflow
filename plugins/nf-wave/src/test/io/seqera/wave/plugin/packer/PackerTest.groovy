@@ -20,6 +20,8 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.FileTime
 
+import io.seqera.wave.util.Packer
+
 import nextflow.extension.FilesEx
 import nextflow.file.FileHelper
 import spock.lang.Specification
@@ -33,7 +35,6 @@ class PackerTest extends Specification implements TarHelper {
         given:
         def folder = Files.createTempDirectory('test')
         and:
-        def result = folder.resolve('result')
         def result2 = folder.resolve('result2')
         and:
         def rootPath = folder.resolve('bundle'); rootPath.mkdir()
@@ -54,23 +55,6 @@ class PackerTest extends Specification implements TarHelper {
         def packer = new Packer()
 
         when:
-        def buffer = new ByteArrayOutputStream()
-        packer.makeTar(rootPath, files, buffer)
-        and:
-        untar( new ByteArrayInputStream(buffer.toByteArray()), result )
-        then:
-        result.resolve('main.nf').text == rootPath.resolve('main.nf').text
-        result.resolve('this/hola.txt').text == rootPath.resolve('this/hola.txt').text
-        result.resolve('this/hello.txt').text == rootPath.resolve('this/hello.txt').text
-        result.resolve('this/that/ciao.txt').text == rootPath.resolve('this/that/ciao.txt').text
-        and:
-        result.resolve('main.nf').getPermissionsMode() == 0600
-        result.resolve('this/hola.txt').getPermissionsMode() == 0600
-        result.resolve('this/that').getPermissionsMode() == 0700
-        and:
-        Files.getLastModifiedTime(result.resolve('main.nf')) == FileTime.fromMillis(0)
-
-        when:
         def layer = packer.layer(rootPath, files)
         then:
         layer.tarDigest == 'sha256:f556b94e9b6f5f72b86e44833614b465df9f65cb4210e3f4416292dca1618360'
@@ -86,6 +70,8 @@ class PackerTest extends Specification implements TarHelper {
         result2.resolve('this/hello.txt').text == rootPath.resolve('this/hello.txt').text
         result2.resolve('this/that/ciao.txt').text == rootPath.resolve('this/that/ciao.txt').text
         and:
+        result2.resolve('main.nf').getPermissionsMode() == 0600
+        result2.resolve('this/that').getPermissionsMode() == 0700
         Files.getLastModifiedTime(result2.resolve('main.nf')) == FileTime.fromMillis(0)
 
         cleanup:
@@ -98,7 +84,6 @@ class PackerTest extends Specification implements TarHelper {
         def LAST_MODIFIED = FileTime.fromMillis(1_000_000_000_000)
         def folder = Files.createTempDirectory('test')
         and:
-        def result = folder.resolve('result')
         def result2 = folder.resolve('result2')
         and:
         def rootPath = folder.resolve('bundle'); rootPath.mkdir()
@@ -117,24 +102,7 @@ class PackerTest extends Specification implements TarHelper {
             files.add(it)
         })
         and:
-        def packer = new Packer(preserveFileTimestamp: true)
-
-        when:
-        def buffer = new ByteArrayOutputStream()
-        packer.makeTar(rootPath, files, buffer)
-        and:
-        untar( new ByteArrayInputStream(buffer.toByteArray()), result )
-        then:
-        result.resolve('main.nf').text == rootPath.resolve('main.nf').text
-        result.resolve('this/hola.txt').text == rootPath.resolve('this/hola.txt').text
-        result.resolve('this/hello.txt').text == rootPath.resolve('this/hello.txt').text
-        result.resolve('this/that/ciao.txt').text == rootPath.resolve('this/that/ciao.txt').text
-        and:
-        result.resolve('main.nf').getPermissionsMode() == 0600
-        result.resolve('this/hola.txt').getPermissionsMode() == 0600
-        result.resolve('this/that').getPermissionsMode() == 0700
-        and:
-        Files.getLastModifiedTime(result.resolve('main.nf')) == LAST_MODIFIED
+        def packer = new Packer().withPreserveFileTimestamp(true)
 
         when:
         def layer = packer.layer(rootPath, files)
@@ -151,6 +119,7 @@ class PackerTest extends Specification implements TarHelper {
         result2.resolve('this/hola.txt').text == rootPath.resolve('this/hola.txt').text
         result2.resolve('this/hello.txt').text == rootPath.resolve('this/hello.txt').text
         result2.resolve('this/that/ciao.txt').text == rootPath.resolve('this/that/ciao.txt').text
+        Files.getLastModifiedTime(result2.resolve('main.nf')) == LAST_MODIFIED
 
         cleanup:
         folder?.deleteDir()

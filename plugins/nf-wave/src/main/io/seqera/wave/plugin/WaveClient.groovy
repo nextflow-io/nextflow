@@ -38,6 +38,7 @@ import com.google.common.cache.CacheBuilder
 import com.google.common.util.concurrent.RateLimiter
 import com.google.common.util.concurrent.UncheckedExecutionException
 import com.google.gson.Gson
+import com.google.gson.GsonBuilder
 import com.google.gson.reflect.TypeToken
 import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
@@ -48,14 +49,19 @@ import io.seqera.http.HxClient
 import io.seqera.http.HxConfig
 import io.seqera.util.trace.TraceUtils
 import io.seqera.wave.api.BuildStatusResponse
+import io.seqera.wave.api.ContainerConfig
+import io.seqera.wave.api.ContainerLayer
 import io.seqera.wave.api.ContainerStatus
 import io.seqera.wave.api.ContainerStatusResponse
 import io.seqera.wave.api.PackagesSpec
+import io.seqera.wave.api.SubmitContainerTokenRequest
+import io.seqera.wave.api.SubmitContainerTokenResponse
+import io.seqera.wave.plugin.adapter.InstantAdapter
 import io.seqera.wave.plugin.config.TowerConfig
 import io.seqera.wave.plugin.config.WaveConfig
 import io.seqera.wave.plugin.exception.BadResponseException
-import io.seqera.wave.plugin.packer.Packer
 import io.seqera.wave.util.DockerHelper
+import io.seqera.wave.util.Packer
 import nextflow.Session
 import nextflow.SysEnv
 import nextflow.container.inspect.ContainerInspectMode
@@ -104,6 +110,9 @@ class WaveClient {
 
     final private TowerConfig tower
 
+    // plain Gson cannot read the Instant 'expiration' field; the adapter must use the plugin's own Gson classes
+    private static final Gson RESPONSE_GSON = new GsonBuilder().registerTypeAdapter(Instant, new InstantAdapter()).create()
+
     final private Packer packer
 
     final private String endpoint
@@ -148,7 +157,7 @@ class WaveClient {
         this.endpoint = config.endpoint()
         this.condaChannels = session.getCondaConfig()?.getChannels() ?: DEFAULT_CONDA_CHANNELS
         log.debug "Wave config: $config"
-        this.packer = new Packer().withPreserveTimestamp(config.preserveFileTimestamp())
+        this.packer = new Packer().withPreserveFileTimestamp(config.preserveFileTimestamp())
         this.waveRegistry = new URI(endpoint).getAuthority()
         this.limiter = RateLimiter.create( config.httpOpts().maxRate().rate  )
         this.prefetchLimiter = RateLimiter.create( limiter.rate / 2 )
@@ -258,11 +267,11 @@ class WaveClient {
         ContainerConfig containerConfig = assets.containerConfig ?: new ContainerConfig()
         // prepend the bundle layer
         if( assets.moduleResources!=null && assets.moduleResources.hasEntries() ) {
-            containerConfig.prependLayer(makeLayer(assets.moduleResources))
+            ContainerConfigHelper.prependLayer(containerConfig, makeLayer(assets.moduleResources))
         }
         // prepend project resources bundle
         if( assets.projectResources!=null && assets.projectResources.hasEntries() ) {
-            containerConfig.prependLayer(makeLayer(assets.projectResources))
+            ContainerConfigHelper.prependLayer(containerConfig, makeLayer(assets.projectResources))
         }
 
         if( !assets.containerImage && !assets.containerFile && !assets.packagesSpec )
@@ -440,8 +449,7 @@ class WaveClient {
     }
 
     protected SubmitContainerTokenResponse jsonToSubmitResponse(String body) {
-        final type = new TypeToken<SubmitContainerTokenResponse>(){}.getType()
-        return new Gson().fromJson(body, type)
+        return RESPONSE_GSON.fromJson(body, SubmitContainerTokenResponse)
     }
 
     protected ContainerConfig jsonToContainerConfig(String json) {
@@ -521,7 +529,7 @@ class WaveClient {
         def result = new ContainerConfig()
         for( URI it : uris ) {
             // append each config to the other - the last has priority
-            result += fetchContainerConfig(it)
+            result = ContainerConfigHelper.merge(result, fetchContainerConfig(it))
         }
         return result
     }

@@ -20,6 +20,7 @@ package io.seqera.wave.plugin
 import groovy.transform.Canonical
 import groovy.transform.CompileStatic
 import groovy.transform.Memoized
+import io.seqera.wave.api.ContainerConfig
 import io.seqera.wave.api.PackagesSpec
 import nextflow.script.bundle.ResourcesBundle
 import nextflow.util.CacheHelper
@@ -60,7 +61,7 @@ class WaveAssets {
         final allMeta = new ArrayList(10)
         allMeta.add( this.containerImage )
         allMeta.add( this.moduleResources?.fingerprint() )
-        allMeta.add( this.containerConfig?.fingerprint() )
+        allMeta.add( this.containerConfig!=null ? ContainerConfigHelper.fingerprint(this.containerConfig) : null )
         allMeta.add( this.containerFile )
         allMeta.add( this.packagesSpec ? fingerprint(this.packagesSpec) : null )
         allMeta.add( this.projectResources?.fingerprint() )

@@ -16,6 +16,8 @@
 
 package io.seqera.wave.plugin
 
+import io.seqera.wave.api.ContainerConfig
+import io.seqera.wave.api.ContainerLayer
 import spock.lang.Specification
 import spock.lang.Unroll
 
@@ -23,15 +25,12 @@ import spock.lang.Unroll
  *
  * @author Paolo Di Tommaso <paolo.ditommaso@gmail.com>
  */
-class ContainerConfigTest extends Specification {
+class ContainerConfigHelperTest extends Specification {
 
     @Unroll
     def 'should merge env' () {
-        given:
-        def config = new ContainerConfig()
-
         expect:
-        config.mergeEnv(ENV1, ENV2) == EXPECTED
+        ContainerConfigHelper.mergeEnv(ENV1, ENV2) == EXPECTED
 
         where:
         ENV1                | ENV2              | EXPECTED
@@ -46,7 +45,7 @@ class ContainerConfigTest extends Specification {
 
     def 'should override entry' () {
         expect:
-        new ContainerConfig(entrypoint: LEFT) + new ContainerConfig(entrypoint: RIGHT)
+        ContainerConfigHelper.merge(new ContainerConfig(entrypoint: LEFT), new ContainerConfig(entrypoint: RIGHT))
                 == new ContainerConfig(entrypoint: EXPECTED)
 
         where:
@@ -59,7 +58,7 @@ class ContainerConfigTest extends Specification {
 
     def 'should override cmd' () {
         expect:
-        new ContainerConfig(cmd: LEFT) + new ContainerConfig(cmd: RIGHT)
+        ContainerConfigHelper.merge(new ContainerConfig(cmd: LEFT), new ContainerConfig(cmd: RIGHT))
                 == new ContainerConfig(cmd: EXPECTED)
         where:
         LEFT            | RIGHT         | EXPECTED
@@ -72,7 +71,7 @@ class ContainerConfigTest extends Specification {
 
     def 'should override workdir' () {
         expect:
-        new ContainerConfig(workingDir: LEFT) + new ContainerConfig(workingDir: RIGHT)
+        ContainerConfigHelper.merge(new ContainerConfig(workingDir: LEFT), new ContainerConfig(workingDir: RIGHT))
                 == new ContainerConfig(workingDir: EXPECTED)
 
         where:
@@ -86,7 +85,7 @@ class ContainerConfigTest extends Specification {
 
     def 'should merge env config' () {
         expect:
-        new ContainerConfig(env:LEFT) + new ContainerConfig(env: RIGHT) == new ContainerConfig(env: EXPECTED)
+        ContainerConfigHelper.merge(new ContainerConfig(env:LEFT), new ContainerConfig(env: RIGHT)) == new ContainerConfig(env: EXPECTED)
 
         where:
         LEFT                    | RIGHT         | EXPECTED
@@ -100,7 +99,7 @@ class ContainerConfigTest extends Specification {
     def 'should merge layers' () {
 
         expect:
-        new ContainerConfig(layers:LEFT) + new ContainerConfig(layers: RIGHT) == new ContainerConfig(layers: EXPECTED)
+        ContainerConfigHelper.merge(new ContainerConfig(layers:LEFT), new ContainerConfig(layers: RIGHT)) == new ContainerConfig(layers: EXPECTED)
 
         where:
         LEFT                                        | RIGHT     | EXPECTED
@@ -121,59 +120,43 @@ class ContainerConfigTest extends Specification {
         def layer2 = new ContainerLayer('http://this/that', 'abd', 100, 'efg')
         def layer3 = new ContainerLayer('http://xxx/yyy', 'abd', 200, 'efg')
         and:
-        def fusion1 = new ContainerLayer('abc', 'xyz', 300, 'efg', true)
-        def fusion2 = new ContainerLayer('efg', 'pqr', 400, 'efg', true)
+        def fusion1 = new ContainerLayer(location: 'abc', gzipDigest: 'xyz', gzipSize: 300, tarDigest: 'efg', skipHashing: true)
+        def fusion2 = new ContainerLayer(location: 'efg', gzipDigest: 'pqr', gzipSize: 400, tarDigest: 'efg', skipHashing: true)
 
         expect:
-        config1.fingerprint() == config2.fingerprint()
-        config1.fingerprint() != config3.fingerprint()
+        ContainerConfigHelper.fingerprint(config1) == ContainerConfigHelper.fingerprint(config2)
+        ContainerConfigHelper.fingerprint(config1) != ContainerConfigHelper.fingerprint(config3)
 
         when:
-        config1.appendLayer(layer1)
-        config2.appendLayer(layer2)
+        config1.layers.add(layer1)
+        config2.layers.add(layer2)
         then:
         // layers have the same fingerprint
-        layer1.fingerprint() == layer2.fingerprint()
+        ContainerConfigHelper.fingerprint(layer1) == ContainerConfigHelper.fingerprint(layer2)
         // configs have the same fingerprint
-        config1.fingerprint() == config2.fingerprint()
+        ContainerConfigHelper.fingerprint(config1) == ContainerConfigHelper.fingerprint(config2)
 
         when:
         config1.layers.clear()
         config2.layers.clear()
         and:
-        config1.appendLayer(layer1)
-        config2.appendLayer(layer3)
+        config1.layers.add(layer1)
+        config2.layers.add(layer3)
         then:
         // different layer fingerprint cause the config to have different fingerprints
-        layer1.fingerprint() != layer3.fingerprint()
-        config1.fingerprint() != config2.fingerprint()
+        ContainerConfigHelper.fingerprint(layer1) != ContainerConfigHelper.fingerprint(layer3)
+        ContainerConfigHelper.fingerprint(config1) != ContainerConfigHelper.fingerprint(config2)
 
         when:
         config1.layers.clear()
         config2.layers.clear()
         and:
-        config1.appendLayer(fusion1)
-        config2.appendLayer(fusion2)
+        config1.layers.add(fusion1)
+        config2.layers.add(fusion2)
         then:
         // the layer have different fingerprint BUT the `skipHashing`
         // makes the config to ignore it
-        fusion1.fingerprint() != fusion2.fingerprint()
-        config1.fingerprint() == config2.fingerprint()
-    }
-
-    def 'should validate empty' () {
-        expect:
-        new ContainerConfig().empty()
-        new ContainerConfig([], null, null, null, null).empty()
-        new ContainerConfig(null, [], null, null, null).empty()
-        new ContainerConfig(null, null, [], null, null).empty()
-        new ContainerConfig(null, null, null, '', null).empty()
-        new ContainerConfig(null, null, null, null, []).empty()
-        and:
-        !new ContainerConfig(['x'], null, null, null, null).empty()
-        !new ContainerConfig(null, ['x'], null, null, null).empty()
-        !new ContainerConfig(null, null, ['x'], null, null).empty()
-        !new ContainerConfig(null, null, null, 'x', null).empty()
-        !new ContainerConfig(null, null, null, null, [new ContainerLayer()]).empty()
+        ContainerConfigHelper.fingerprint(fusion1) != ContainerConfigHelper.fingerprint(fusion2)
+        ContainerConfigHelper.fingerprint(config1) == ContainerConfigHelper.fingerprint(config2)
     }
 }
