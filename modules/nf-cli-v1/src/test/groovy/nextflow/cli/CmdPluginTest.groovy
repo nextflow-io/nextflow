@@ -47,7 +47,7 @@ class CmdPluginTest extends Specification {
         out.contains('Usage: nextflow plugin <sub-command> [options]')
         out.contains('install <pluginId,...>')
         out.contains('create [<name> <provider> [dir]]')
-        out.contains('<plugin-name>:<command> [args]')
+        out.contains('<plugin-name>[:<command>] [args]')
     }
 
     def 'should print the install usage' () {
@@ -68,7 +68,7 @@ class CmdPluginTest extends Specification {
         when:
         def out = capture(['nf-hello:greet'])
         then:
-        out.contains('Usage: nextflow plugin <plugin-name>:<command> [args]')
+        out.contains('Usage: nextflow plugin <plugin-name>[:<command>] [args]')
         and: 'it does not abort claiming the command is unknown'
         !out.contains('Unknown plugin sub-command')
     }
@@ -77,7 +77,7 @@ class CmdPluginTest extends Specification {
         when:
         def out = capture(['myorg/nf-foo:hello'])
         then:
-        out.contains('Usage: nextflow plugin <plugin-name>:<command> [args]')
+        out.contains('Usage: nextflow plugin <plugin-name>[:<command>] [args]')
         !out.contains('Unknown plugin sub-command')
     }
 
