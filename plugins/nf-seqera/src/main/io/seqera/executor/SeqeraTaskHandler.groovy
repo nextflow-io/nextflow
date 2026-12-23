@@ -47,6 +47,7 @@ import nextflow.processor.TaskHandler
 import nextflow.processor.TaskRun
 import nextflow.processor.TaskStatus
 import nextflow.trace.TraceRecord
+import nextflow.util.StringUtils
 /**
  * Task handler for the Seqera scheduler executor.
  *
@@ -172,7 +173,7 @@ class SeqeraTaskHandler extends TaskHandler implements FusionAwareTask {
         // fusion + user-configured environment variables, set after logging the task
         // because their values can hold credentials e.g. the Fusion license token
         final environment = getTaskEnvironment()
-        log.debug "[SEQERA] Enqueueing task for batch submission: ${schedTask}; environment names: ${environment?.keySet()}"
+        log.debug "[SEQERA] Enqueueing task for batch submission: ${schedTask}; environment: ${StringUtils.redactValues(environment)}"
         schedTask.environment(environment)
         // Enqueue for batch submission - status will be set by setBatchTaskId callback
         executor.getBatchSubmitter().submit(this, schedTask)

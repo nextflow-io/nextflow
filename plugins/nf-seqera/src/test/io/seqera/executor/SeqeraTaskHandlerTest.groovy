@@ -2022,7 +2022,7 @@ class SeqeraTaskHandlerTest extends Specification {
         then:
         submitted.getEnvironment() == [MY_VAR: 'my-secret-value', FUSION_LICENSE_TOKEN: 'my-license-token']
         and:
-        capture.toString().contains('environment names: [MY_VAR, FUSION_LICENSE_TOKEN]')
+        capture.toString().contains('environment: [MY_VAR:my-****, FUSION_LICENSE_TOKEN:my-****]')
         !capture.toString().contains('my-secret-value')
         !capture.toString().contains('my-license-token')
     }

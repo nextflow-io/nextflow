@@ -260,6 +260,13 @@ class StringUtilsTest extends Specification {
         '2001:db8:42:1::1:443'  | '8000'    | '[2001:db8:42:1::1:443]:8000'
     }
 
+    def 'should redact all map values' () {
+        expect:
+        StringUtils.redactValues(null) == null
+        StringUtils.redactValues([:]) == [:]
+        StringUtils.redactValues([FOO: 'short', BAR: 'a-long-value', EMPTY: '', NONE: null]) == [FOO: '****', BAR: 'a-l****', EMPTY: '(empty)', NONE: '(null)']
+    }
+
     @Unroll
     def 'should redact url user info' () {
         expect:
@@ -271,6 +278,7 @@ class StringUtilsTest extends Specification {
         'nextflow run foo/bar -r dev'                           | 'nextflow run foo/bar -r dev'
         'nextflow run https://github.com/foo/bar'               | 'nextflow run https://github.com/foo/bar'
         'nextflow run https://me:secret@github.com/foo -r x@y'  | 'nextflow run https://****@github.com/foo -r x@y'
+        'run https://a-long-token$1@github.com/foo'             | 'run https://a-l****@github.com/foo'
         'nextflow run https://secret@github.com/foo'            | 'nextflow run https://****@github.com/foo'
         'a http://u:p@x.com/1 b https://u:p@y.com/2'            | 'a http://****@x.com/1 b https://****@y.com/2'
         '--in https://x.com/a@b'                                | '--in https://x.com/a@b'
