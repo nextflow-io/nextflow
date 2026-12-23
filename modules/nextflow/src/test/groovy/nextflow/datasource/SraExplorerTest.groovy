@@ -16,6 +16,8 @@
 
 package nextflow.datasource
 
+import test.OutputCapture
+import org.junit.Rule
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -28,6 +30,9 @@ import spock.lang.Specification
  * @author Paolo Di Tommaso <paolo.ditommaso@gmail.com>
  */
 class SraExplorerTest extends Specification {
+
+    @Rule
+    OutputCapture capture = new OutputCapture()
 
     def 'should return query url' () {
         when:
@@ -242,4 +247,18 @@ class SraExplorerTest extends Specification {
         result == '1bc'
     }
 
+    def 'should not expose the api key' () {
+        given:
+        def explorer = Spy(new SraExplorer(apiKey: 'my-secret-key')) { getTextFormUrl(_) >> '[]' }
+
+        when:
+        explorer.query1('foo')
+        then:
+        def e = thrown(IllegalStateException)
+        e.message.contains('api_key=****&term=foo')
+        !e.message.contains('my-secret-key')
+        and:
+        capture.toString().contains('api_key=****&term=foo')
+        !capture.toString().contains('my-secret-key')
+    }
 }

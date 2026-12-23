@@ -35,6 +35,7 @@ import org.codehaus.groovy.runtime.typehandling.DefaultTypeTransformation;
 public class StringUtils {
 
     public static final Pattern URL_PROTOCOL = Pattern.compile("^([a-zA-Z0-9]*):\\/\\/(.+)");
+    private static final Pattern URL_USER_INFO = Pattern.compile("(?<=[a-zA-Z0-9])(://)[^/\\s'\"]+@");
     private static final Pattern URL_PASSWORD = Pattern.compile("^[a-zA-Z][a-zA-Z0-9]*:\\/\\/(.+)@.+");
 
     /**
@@ -154,6 +155,13 @@ public class StringUtils {
             return replaceGroup(m, str, 1, redact(m.group(1)));
         }
         return str;
+    }
+
+    /**
+     * Mask the user info of any url in a text e.g. {@code https://user:token@host/path}
+     */
+    public static String redactUserInfo(String text) {
+        return text != null ? URL_USER_INFO.matcher(text).replaceAll("$1****@") : null;
     }
 
     // Groovy truth of an arbitrary value; strings are checked without the Groovy runtime

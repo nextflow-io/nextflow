@@ -173,10 +173,14 @@ class SraExplorer {
             url = getFetchUrl(result.querykey, result.webenv, index, entriesPerChunk)
             def data = makeDataRequest(url)
             if( data.error )
-                throw new IllegalArgumentException("Invalid request: $url -- Error: $data.error")
+                throw new IllegalArgumentException("Invalid request: ${hideApiKey(url)} -- Error: $data.error")
             parseDataResponse(data)
             index += entriesPerChunk
         }
+    }
+
+    static protected String hideApiKey(String url) {
+        return url.replaceAll(/([?&]api_key=)[^&]*/, '$1****')
     }
 
     protected String getSearchUrl(String term) {
@@ -188,7 +192,7 @@ class SraExplorer {
     }
 
     protected Map makeDataRequest(String url) {
-        log.debug "SRA data request url=$url"
+        log.debug "SRA data request url=${hideApiKey(url)}"
         final text = getTextFormUrl(url)
 
         log.trace "SRA data result:\n${pretty(text)?.indent()}"
@@ -197,7 +201,7 @@ class SraExplorer {
         if( response instanceof Map )
             return response
 
-        throw new IllegalStateException("Invalid response object for URL $url")
+        throw new IllegalStateException("Invalid response object for URL ${hideApiKey(url)}")
     }
 
     private String pretty(String text) {
@@ -227,7 +231,7 @@ class SraExplorer {
     }
 
     protected SearchRecord makeSearch(String url) {
-        log.debug "SRA search url=$url"
+        log.debug "SRA search url=${hideApiKey(url)}"
         final text = getTextFormUrl(url)
 
         log.trace "SRA search result:\n${pretty(text)?.indent()}"
@@ -245,7 +249,7 @@ class SraExplorer {
             return result
         }
 
-        throw new IllegalStateException("Invalid response object for URL $url")
+        throw new IllegalStateException("Invalid response object for URL ${hideApiKey(url)}")
     }
 
     protected Path cachePath( String acc ) {

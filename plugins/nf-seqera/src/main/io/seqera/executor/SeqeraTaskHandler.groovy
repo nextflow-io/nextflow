@@ -152,7 +152,6 @@ class SeqeraTaskHandler extends TaskHandler implements FusionAwareTask {
             .name(task.lazyName())       // process name for identification
             .image(container)             // container image to run
             .command(fusionSubmitCli())   // fusion-based command launcher
-            .environment(getTaskEnvironment())  // fusion + user-configured environment variables
             .resources(resources)               // cpus, memory, accelerators and limits
             .machine(machine)                   // machine type and disk requirements
             .scheduling(scheduling)             // provisioning, spot attempts and prediction model
@@ -170,7 +169,11 @@ class SeqeraTaskHandler extends TaskHandler implements FusionAwareTask {
         final secretRefs = buildSecretRefs()
         if( secretRefs )
             schedTask.secrets(secretRefs)
-        log.debug "[SEQERA] Enqueueing task for batch submission: ${schedTask}"
+        // fusion + user-configured environment variables, set after logging the task
+        // because their values can hold credentials e.g. the Fusion license token
+        final environment = getTaskEnvironment()
+        log.debug "[SEQERA] Enqueueing task for batch submission: ${schedTask}; environment names: ${environment?.keySet()}"
+        schedTask.environment(environment)
         // Enqueue for batch submission - status will be set by setBatchTaskId callback
         executor.getBatchSubmitter().submit(this, schedTask)
     }
