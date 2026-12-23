@@ -1844,7 +1844,7 @@ class ConfigCmdAdapterTest extends Specification {
         when:
         new ConfigCmdAdapter(new ConfigBuilder()).setCmdRun(new CmdRun(env: [FOO: 'my-secret'])).buildConfigObject()
         then:
-        capture.toString().contains('session environment: [FOO]')
+        capture.toString().contains('session environment: [FOO:****]')
         !capture.toString().contains('my-secret')
     }
 }

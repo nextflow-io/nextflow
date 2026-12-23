@@ -49,6 +49,7 @@ import nextflow.processor.TaskStatus
 import nextflow.trace.TraceRecord
 import nextflow.util.CacheHelper
 import nextflow.util.MemoryUnit
+import nextflow.util.StringUtils
 import nextflow.util.TestOnly
 import software.amazon.awssdk.services.batch.BatchClient
 import software.amazon.awssdk.services.batch.model.ArrayProperties
@@ -928,12 +929,15 @@ class AwsBatchTaskHandler extends TaskHandler implements BatchHandler<String,Job
     }
 
     /**
-     * Render a request replacing its environment with the variable names, because the values can hold credentials
+     * Render a request masking the environment values, because they can hold credentials
      */
     static protected String hideEnvValues(Object req, List<KeyValuePair> env) {
-        return env
-            ? req.toString().replace(env.toString(), env.collect { it.name() }.toString())
-            : String.valueOf(req)
+        if( !env )
+            return String.valueOf(req)
+        final vars = new LinkedHashMap<String,String>()
+        for( KeyValuePair it : env )
+            vars.put(it.name(), it.value())
+        return req.toString().replace(env.toString(), StringUtils.redactValues(vars).toString())
     }
 
     /**

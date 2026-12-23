@@ -1558,11 +1558,11 @@ class AwsBatchTaskHandlerTest extends Specification {
 
         expect:
         submit.toString().contains('my-secret')
-        AwsBatchTaskHandler.hideEnvValues(submit, submit.containerOverrides().environment()).contains('[FOO]')
+        AwsBatchTaskHandler.hideEnvValues(submit, submit.containerOverrides().environment()).contains('[FOO:****]')
         !AwsBatchTaskHandler.hideEnvValues(submit, submit.containerOverrides().environment()).contains('my-secret')
         and:
         register.toString().contains('my-secret')
-        AwsBatchTaskHandler.hideEnvValues(register, props.environment).contains('[FOO]')
+        AwsBatchTaskHandler.hideEnvValues(register, props.environment).contains('[FOO:****]')
         !AwsBatchTaskHandler.hideEnvValues(register, props.environment).contains('my-secret')
         and:
         AwsBatchTaskHandler.hideEnvValues(submit, null) == submit.toString()

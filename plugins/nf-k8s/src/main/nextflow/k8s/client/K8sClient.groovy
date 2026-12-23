@@ -44,6 +44,7 @@ import groovy.transform.CompileStatic
 import groovy.util.logging.Slf4j
 import nextflow.exception.NodeTerminationException
 import nextflow.exception.ProcessFailedException
+import nextflow.util.StringUtils
 import org.yaml.snakeyaml.Yaml
 
 import java.time.temporal.ChronoUnit
@@ -689,7 +690,7 @@ class K8sClient {
         final result = new LinkedHashMap<Object,Object>()
         for( Map.Entry entry : (node as Map).entrySet() ) {
             result.put(entry.key, entry.key == 'env' && entry.value instanceof List
-                ? (entry.value as List).collect { it instanceof Map && it.containsKey('value') ? it + [value: '****'] : it }
+                ? (entry.value as List).collect { it instanceof Map && it.containsKey('value') ? it + [value: StringUtils.redact(it.get('value'))] : it }
                 : hideEnvValues(entry.value))
         }
         return result

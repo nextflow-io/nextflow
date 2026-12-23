@@ -178,7 +178,7 @@ class AzHelper {
         if( sasToken.length()<100 )
             throw new IllegalArgumentException("Invalid Azure blob SAS token -- offending value: ${StringUtils.redact(sasToken)}")
 
-        log.debug "Creating Azure blob storage client -- accountName: $accountName; sasToken: ${sasToken?.substring(0,10)}.."
+        log.debug "Creating Azure blob storage client -- accountName: $accountName; sasToken: ${StringUtils.redact(sasToken)}"
 
         return new BlobServiceClientBuilder()
                 .endpoint(endpoint)

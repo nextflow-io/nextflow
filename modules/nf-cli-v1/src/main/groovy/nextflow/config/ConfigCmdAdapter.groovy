@@ -35,6 +35,7 @@ import nextflow.trace.TimelineObserver
 import nextflow.trace.TraceFileObserver
 import nextflow.util.HistoryFile
 import nextflow.util.SecretHelper
+import nextflow.util.StringUtils
 
 import static nextflow.util.ConfigHelper.parseValue
 import static nextflow.util.ConfigHelper.toCanonicalString
@@ -266,7 +267,7 @@ class ConfigCmdAdapter {
 
         final envVars = cmdRun?.env
         if( envVars ) {
-            log.debug "Adding the following variables to session environment: ${envVars.keySet()}"
+            log.debug "Adding the following variables to session environment: ${StringUtils.redactValues(envVars)}"
             env.putAll(envVars)
         }
 

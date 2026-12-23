@@ -59,6 +59,7 @@ import nextflow.processor.TaskProcessor
 import nextflow.processor.TaskRun
 import nextflow.processor.TaskStatus
 import nextflow.trace.TraceRecord
+import nextflow.util.StringUtils
 import nextflow.util.TestOnly
 /**
  * Implements a task handler for Google Batch executor
@@ -340,8 +341,7 @@ class GoogleBatchTaskHandler extends TaskHandler implements FusionAwareTask {
                 if( !runnable.hasEnvironment() )
                     continue
                 final env = runnable.getEnvironmentBuilder()
-                for( String name : new ArrayList<String>(env.getVariablesMap().keySet()) )
-                    env.putVariables(name, '****')
+                env.putAllVariables(StringUtils.redactValues(env.getVariablesMap()))
             }
         }
         return result.build().toString()
