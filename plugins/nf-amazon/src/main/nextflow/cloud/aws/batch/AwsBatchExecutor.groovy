@@ -17,6 +17,7 @@
 package nextflow.cloud.aws.batch
 
 import java.nio.file.Path
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 
@@ -84,7 +85,7 @@ class AwsBatchExecutor extends Executor implements ExtensionPoint, TaskArrayExec
 
     private AwsOptions awsOptions
 
-    private final Set<String> deletedJobs = new HashSet<>()
+    private final Set<String> deletedJobs = ConcurrentHashMap.<String>newKeySet()
 
     AwsOptions getAwsOptions() {  awsOptions  }
 

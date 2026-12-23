@@ -116,6 +116,8 @@ class TaskPollingMonitor implements TaskMonitor {
      */
     private Queue<TaskHandler> runningQueue
 
+    private volatile boolean closed
+
     /**
      * The capacity of the {@code pollingQueue} ie. the max number of tasks can be executed at
      * the same time.
@@ -283,6 +285,8 @@ class TaskPollingMonitor implements TaskMonitor {
             // so that every child releases its resources on completion
             final task = handler.task as TaskArrayRun
             runningQueue.addAll(task.children)
+            if( killIfClosed(task.children) )
+                return
             for( TaskHandler it : task.children )
                 session.notifyTaskSubmit(it)
         }
@@ -294,6 +298,8 @@ class TaskPollingMonitor implements TaskMonitor {
             // this guarantees that in the queue are only jobs successfully submitted
             resourceTracker?.acquire(handler)
             runningQueue.add(handler)
+            if( killIfClosed(List.of(handler)) )
+                return
             // notify task submission
             session.notifyTaskSubmit(handler)
         }
@@ -829,9 +835,34 @@ class TaskPollingMonitor implements TaskMonitor {
     }
 
     /**
+     * Kill tasks whose submission completed after {@link #cleanup()} drained the running queue
+     *
+     * @return {@code true} if the monitor is closed
+     */
+    private boolean killIfClosed(List<TaskHandler> handlers) {
+        if( !closed )
+            return false
+        for( TaskHandler handler : handlers ) {
+            // the cleanup may have drained it already
+            if( !runningQueue.remove(handler) || session.disableJobsCancellation )
+                continue
+            log.debug "Killing task submitted after shutdown > $handler"
+            try {
+                handler.kill()
+            }
+            catch( Throwable e ) {
+                log.debug "Failed to kill task: ${handler} -- cause: ${e.message}"
+            }
+            handler.task.aborted = true
+        }
+        return true
+    }
+
+    /**
      * Kill all pending jobs when current execution session is aborted
      */
     protected void cleanup() {
+        closed = true
         if( !runningQueue.size() )
             return
         if( session.disableJobsCancellation ) {
@@ -842,9 +873,8 @@ class TaskPollingMonitor implements TaskMonitor {
         log.warn "Killing running tasks (${runningQueue.size()})"
 
         def batch = new BatchCleanup()
-        while( runningQueue.size() ) {
-
-            TaskHandler handler = runningQueue.poll()
+        TaskHandler handler
+        while( (handler = runningQueue.poll()) != null ) {
             try {
                 if( handler instanceof GridTaskHandler ) {
                     ((GridTaskHandler)handler).batch = batch
