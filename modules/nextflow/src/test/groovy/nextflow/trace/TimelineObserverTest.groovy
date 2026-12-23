@@ -336,6 +336,39 @@ class TimelineObserverTest extends Specification {
         json.processes[1].times == []
     }
 
+    def 'should render the data when a task is submitted in the meantime' () {
+        given:
+        def observer = new TimelineObserver()
+        observer.@endMillis = 1000
+        and:
+        def late = new TraceRecord([task_id: TaskId.of(3), process: 'late', name: 'late'])
+        def submission = new Thread({ observer.onTaskSubmit(new TaskEvent(null, late)) })
+        and:
+        def first = new TraceRecord([task_id: TaskId.of(1), process: 'fastqc', name: 'fastqc-1']) {
+            @Override
+            Object get(String name) {
+                if( name == 'name' ) {
+                    submission.start()
+                    while( submission.state !in [Thread.State.BLOCKED, Thread.State.TERMINATED] )
+                        sleep(1)
+                }
+                return super.get(name)
+            }
+        }
+        def second = new TraceRecord([task_id: TaskId.of(2), process: 'fastqc', name: 'fastqc-2'])
+        and:
+        observer.onTaskSubmit(new TaskEvent(null, first))
+        observer.onTaskSubmit(new TaskEvent(null, second))
+
+        when:
+        def json = new JsonSlurper().parseText(observer.renderData()) as Map
+        submission.join()
+        then:
+        json.processes.label == ['fastqc-1', 'fastqc-2']
+        and:
+        observer.@records.size() == 3
+    }
+
     private static WorkflowMetadata newWorkflow(Map opts=[:]) {
         def start = OffsetDateTime.parse('2025-05-01T10:00:00Z')
         def params = [

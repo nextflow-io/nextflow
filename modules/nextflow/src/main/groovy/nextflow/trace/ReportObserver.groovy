@@ -202,7 +202,10 @@ class ReportObserver implements TraceObserverV2 {
     }
 
     protected String renderPayloadJson() {
-        "{ \"trace\":${renderTasksJson()}, \"summary\":${renderSummaryJson()} }"
+        // tasks can still be submitted or complete while the report is rendered
+        synchronized (records) {
+            return "{ \"trace\":${renderTasksJson()}, \"summary\":${renderSummaryJson()} }"
+        }
     }
 
     /**
