@@ -250,6 +250,15 @@ class WaveClientTest extends Specification {
         req.timestamp instanceof String
     }
 
+    // sendRequest0 writes the request to the debug log
+    def 'should not show tokens in request string' () {
+        when:
+        def str = new SubmitContainerTokenRequest(towerAccessToken: 'secret-access-token', towerRefreshToken: 'secret-refresh-token').toString()
+        then:
+        !str.contains('secret-access-token')
+        !str.contains('secret-refresh-token')
+    }
+
     def 'should create request object with mirror mode' () {
         given:
         def session = Mock(Session) { getConfig() >> [wave:[mirror:true, build: [repository: 'quay.io']]]}
