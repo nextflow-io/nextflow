@@ -35,11 +35,15 @@ import groovy.transform.CompileStatic
 import groovy.util.logging.Slf4j
 import io.seqera.wave.api.BuildCompression
 import io.seqera.wave.api.BuildStatusResponse
+import io.seqera.wave.api.ContainerConfig
+import io.seqera.wave.api.ContainerLayer
 import io.seqera.wave.api.ContainerStatus
 import io.seqera.wave.api.ContainerStatusResponse
 import io.seqera.wave.api.PackagesSpec
 import io.seqera.wave.api.ScanLevel
 import io.seqera.wave.api.ScanMode
+import io.seqera.wave.api.SubmitContainerTokenRequest
+import io.seqera.wave.api.SubmitContainerTokenResponse
 import io.seqera.wave.config.CondaOpts
 import nextflow.Session
 import nextflow.SysEnv
@@ -285,6 +289,25 @@ class WaveClientTest extends Specification {
         then:
         req.format == 'sif'
         !req.soci
+    }
+
+    def 'should parse submit response' () {
+        given:
+        def wave = new WaveClient(Mock(Session) { getConfig() >> [:] })
+
+        when:
+        def resp = wave.jsonToSubmitResponse('{"requestId":"r1","targetImage":"wave.io/foo","expiration":"2026-12-23T10:00:00Z","succeeded":true}')
+        then:
+        resp.requestId == 'r1'
+        resp.targetImage == 'wave.io/foo'
+        resp.expiration == Instant.parse('2026-12-23T10:00:00Z')
+        resp.succeeded
+
+        when:
+        resp = wave.jsonToSubmitResponse('{"requestId":"r2"}')
+        then:
+        resp.requestId == 'r2'
+        resp.expiration == null
     }
 
     def 'should create request object with visibility' () {
@@ -1471,7 +1494,7 @@ class WaveClientTest extends Specification {
         def sess = Mock(Session) {getConfig() >> [wave: [build:[maxDuration: '500ms']]] }
         def cache = Mock(Map)
         and:
-        def resp = Mock(SubmitContainerTokenResponse)
+        def resp = new SubmitContainerTokenResponse()
         def handle = new WaveClient.Handle(resp,Instant.now())
         def wave = Spy(new WaveClient(session:sess, responses: cache))
         boolean ready
@@ -1479,12 +1502,10 @@ class WaveClientTest extends Specification {
         // container succeeded
         when:
         handle.ready = false
+        resp.requestId = '12345'; resp.succeeded = true; resp.buildId = null; resp.cached = null
         ready = wave.isContainerReady('xyz')
         then:
         cache.get('xyz') >> handle
-        and:
-        resp.requestId >> '12345'
-        resp.succeeded >> true
         and:
         0 * wave.checkContainerCompletion(handle) >> null
         0 * wave.checkBuildCompletion(_) >> null
@@ -1494,12 +1515,10 @@ class WaveClientTest extends Specification {
         // container is pending
         when:
         handle.ready = false
+        resp.requestId = '12345'; resp.succeeded = null; resp.buildId = null; resp.cached = null
         ready = wave.isContainerReady('xyz')
         then:
         cache.get('xyz') >> handle
-        and:
-        resp.requestId >> '12345'
-        resp.succeeded >> null
         and:
         1 * wave.checkContainerCompletion(handle) >> true
         0 * wave.checkBuildCompletion(_) >> null
@@ -1509,12 +1528,10 @@ class WaveClientTest extends Specification {
         // container failed
         when:
         handle.ready = false
+        resp.requestId = '12345'; resp.succeeded = false; resp.buildId = null; resp.cached = null
         ready = wave.isContainerReady('xyz')
         then:
         cache.get('xyz') >> handle
-        and:
-        resp.requestId >> '12345'
-        resp.succeeded >> false
         and:
         1 * wave.checkContainerCompletion(handle) >> false
         0 * wave.checkBuildCompletion(_) >> null
@@ -1525,12 +1542,10 @@ class WaveClientTest extends Specification {
         // build is READY
         when:
         handle.ready = false
+        resp.requestId = null; resp.succeeded = null; resp.buildId = 'bd-5678'; resp.cached = false
         ready = wave.isContainerReady('xyz')
         then:
         cache.get('xyz') >> handle
-        and:
-        resp.buildId >> 'bd-5678'
-        resp.cached >> false
         and:
         0 * wave.checkContainerCompletion(_) >> null
         1 * wave.checkBuildCompletion(handle) >> true
@@ -1540,13 +1555,10 @@ class WaveClientTest extends Specification {
         // build is not ready
         when:
         handle.ready = false
+        resp.requestId = null; resp.succeeded = null; resp.buildId = 'bd-5678'; resp.cached = false
         ready = wave.isContainerReady('xyz')
         then:
         cache.get('xyz') >> handle
-        and:
-        resp.requestId >> null
-        resp.buildId >> 'bd-5678'
-        resp.cached >> false
         and:
         0 * wave.checkContainerCompletion(_) >> null
         1 * wave.checkBuildCompletion(handle) >> false
@@ -1556,13 +1568,10 @@ class WaveClientTest extends Specification {
         // build is cached
         when:
         handle.ready = false
+        resp.requestId = null; resp.succeeded = null; resp.buildId = 'bd-5678'; resp.cached = true
         ready = wave.isContainerReady('xyz')
         then:
         cache.get('xyz') >> handle
-        and:
-        resp.requestId >> null
-        resp.buildId >> 'bd-5678'
-        resp.cached >> true
         and:
         0 * wave.checkContainerCompletion(_) >> null
         0 * wave.checkBuildCompletion(handle) >> null
@@ -1770,9 +1779,9 @@ class WaveClientTest extends Specification {
         and: 'tokens are masked in the log'
         def output = capture.toString()
         output.contains('Wave request:')
-        output.contains('containerImage:foo:latest')
-        output.contains('towerAccessToken:my-****')
-        output.contains('towerRefreshToken:my-****')
+        output.contains("containerImage='foo:latest'")
+        output.contains("towerAccessToken='my-****'")
+        output.contains("towerRefreshToken='my-****'")
         !output.contains('my-access-secret')
         !output.contains('my-refresh-secret')
 

@@ -22,11 +22,12 @@ import java.nio.file.Path
 import groovy.json.JsonOutput
 import groovy.transform.CompileStatic
 import groovy.util.logging.Slf4j
-import io.seqera.wave.plugin.ContainerConfig
-import io.seqera.wave.plugin.packer.Packer
+import io.seqera.wave.api.ContainerConfig
+import io.seqera.wave.util.Packer
 import io.seqera.wave.plugin.util.BasicCliOpts
 import nextflow.cli.PluginAbstractExec
 import nextflow.exception.AbortOperationException
+import nextflow.file.FileHelper
 import nextflow.io.BucketParser
 /**
  * Implements Wave CLI tool
@@ -75,12 +76,14 @@ class WaveCmdEntry implements PluginAbstractExec {
         // determine target location form CLI option
         final location = cli.options.location
         // pack the layer
+        final files = new ArrayList<Path>(100)
+        FileHelper.visitFiles([type: 'any', hidden: true, relative: false], root, '**') { Path it -> files.add(it) }
+        final layer = packer.layer(root, files)
+        final gzipFile = root.resolveSibling((baseName(location) ?: root.getName()) + '.tar.gz')
+        Files.write(gzipFile, layer.location.substring('data:'.length()).decodeBase64())
+        layer.location = location ?: gzipFile.toUri().toString()
         final containerConfig = new ContainerConfig()
-        final layer = packer.createContainerPack(root, baseName(location))
-        containerConfig.appendLayer(layer)
-        // set the target location
-        if( location )
-            layer.location = location
+        containerConfig.layers.add(layer)
         // set entrypoint
         if( cli.options.entrypoint )
             containerConfig.entrypoint = [cli.options.entrypoint]
