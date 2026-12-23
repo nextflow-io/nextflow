@@ -42,9 +42,9 @@ class RegistryConfig implements ConfigScope {
     @Description("Registry URL or list of registry URLs in priority order (primary URL first)")
     private final Collection<String> url
 
-    @ConfigOption
-    @Description("API key for authenticating with the primary registry")
-    private final String apiKey
+    @ConfigOption(types=[String, Map])
+    @Description("API key for the primary registry, or a map of registry host (`host` or `host:port`) to API key")
+    private final Object apiKey
 
     /* required by extension point -- do not remove */
     RegistryConfig() {
@@ -58,7 +58,9 @@ class RegistryConfig implements ConfigScope {
             this.url = (urlObject as Collection<String>).collect { it.replaceAll(/\/+$/, '') }
         else
             this.url = [urlObject.toString().replaceAll(/\/+$/, '')]
-        this.apiKey = opts.apiKey as String
+        this.apiKey = opts.apiKey instanceof Map
+            ? (opts.apiKey as Map).collectEntries { k, v -> [k.toString().toLowerCase(), v instanceof CharSequence ? v.toString() : null] }
+            : opts.apiKey?.toString()
     }
 
     /**
@@ -80,17 +82,33 @@ class RegistryConfig implements ConfigScope {
     }
 
     /**
-     * Get the API key for the primary registry.
-     * Authentication is only supported for the primary registry.
-     *
-     * @return The API key, or 'NXF_REGISTRY_TOKEN' env value if not configured
+     * Get the API key for one registry: the map entry for its host, else the single key for the primary registry.
      */
-    String getApiKey() {
-        return apiKey ?: SysEnv.get('NXF_REGISTRY_TOKEN')
+    String getApiKey(String registryUrl) {
+        if( apiKey instanceof Map )
+            return hostKey(apiKey as Map, registryUrl)
+        return registryUrl == getUrl() ? singleKey() : null
     }
 
-    /** API key for {@code registryUrl}: only the primary registry gets it */
-    String getApiKey(String registryUrl) {
-        return registryUrl == getUrl() ? getApiKey() : null
+    /**
+     * Get the API key for a `module publish` target: the user names it, so it also gets the single key.
+     */
+    String getPublishKey(String registryUrl) {
+        return apiKey instanceof Map ? hostKey(apiKey as Map, registryUrl) : singleKey()
+    }
+
+    private String singleKey() {
+        return (apiKey ?: SysEnv.get('NXF_REGISTRY_TOKEN')) as String
+    }
+
+    private static String hostKey(Map keys, String registryUrl) {
+        try {
+            final u = URI.create(registryUrl).toURL()
+            final host = u.port == -1 || u.port == u.defaultPort ? u.host : "${u.host}:${u.port}".toString()
+            return keys[host.toLowerCase()] as String
+        }
+        catch( Exception e ) {
+            return null
+        }
     }
 }

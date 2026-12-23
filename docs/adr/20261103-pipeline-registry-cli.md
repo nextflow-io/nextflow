@@ -193,7 +193,7 @@ Modules that a pipeline commits without `.module-info` (nf-core `modules.json` s
 
 - **Registry URL**: a configured `registry.url` without `/api`, followed by `/pipelines/<scope>/<name>`. The default public registry is always recognized, because the user typed its address.
 - **`-hub` / `NXF_HUB`**: a Git provider name is checked first, so existing setups behave the same, then a registry host.
-- **One registry**: an address is resolved only against the registry it names, and the API key is sent only to the primary registry.
+- **One registry**: an address is resolved only against the registry it names. That registry gets its own API key. The default registry gets a key only when it is in `registry.url` or when `registry.url` is not set.
 - **Version**: an address carries no version; the version is given with `-r`. The release runs at its pinned commit, not at its tag, because a tag can be moved.
 - **No fallback**: with a registry address, every registry failure stops the run. The syntax is new, so no existing run depends on a fallback.
 - **Registry config**: read from the user config, the launch directory config and `-c` files, never from the pipeline config, which is not downloaded yet. It is read only for a possible registry address, because a launch config may be readable only once (Seqera Platform).
