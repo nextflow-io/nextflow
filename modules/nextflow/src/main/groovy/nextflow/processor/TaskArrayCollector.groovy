@@ -237,7 +237,7 @@ class TaskArrayCollector {
         taskArray.config.executor = taskArray.processor.executor.name
         // the array job is submitted as a task on its own, therefore it needs the auto-derived
         // resource labels as much as the tasks it wraps -- see TaskProcessor#createTaskRun
-        taskArray.config.setAutoResourceLabels(processor.session?.getAutoResourceLabels())
+        taskArray.config.setAutoResourceLabels(processor.session?.getAutoResourceLabels(), processor.session?.getAutoTaskLabelNames())
 
         return taskArray
     }

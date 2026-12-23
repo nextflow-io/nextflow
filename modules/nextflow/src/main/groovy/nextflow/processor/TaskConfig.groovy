@@ -30,6 +30,7 @@ import nextflow.exception.ProcessUnrecoverableException
 import nextflow.executor.BashWrapperBuilder
 import nextflow.executor.res.AcceleratorResource
 import nextflow.executor.res.DiskResource
+import nextflow.platform.AutoLabels
 import nextflow.platform.ResourceLabelPolicy
 import nextflow.script.TaskClosure
 import nextflow.util.CmdLineHelper
@@ -61,6 +62,9 @@ class TaskConfig extends LazyMap implements Cloneable {
      * declared by the process.
      */
     private transient Map<String,String> autoResourceLabels = Collections.<String,String>emptyMap()
+
+    /** The task-level auto label names e.g. {@code hash}, resolved on each access */
+    private transient Set<String> autoTaskLabelNames = Collections.<String>emptySet()
 
     private transient boolean trackingAccess
 
@@ -612,8 +616,20 @@ class TaskConfig extends LazyMap implements Cloneable {
      *
      * @param labels The auto-derived labels, or {@code null} when the feature is disabled
      */
-    void setAutoResourceLabels(Map<String,String> labels) {
+    void setAutoResourceLabels(Map<String,String> labels, Set<String> taskNames=null) {
         this.autoResourceLabels = labels ?: Collections.<String,String>emptyMap()
+        this.autoTaskLabelNames = taskNames ?: Collections.<String>emptySet()
+    }
+
+    /**
+     * Resolve the task-level auto labels. Note they are resolved on each access, rather than
+     * assigned upfront, because the hash and the tag are only known once the task is submitted
+     */
+    private Map<String,String> autoTaskLabels() {
+        if( !autoTaskLabelNames )
+            return Collections.<String,String>emptyMap()
+        final tag = autoTaskLabelNames.contains('tag') ? get('tag')?.toString()?.trim() : null
+        return AutoLabels.taskLabelsFor(get('process') as String, tag, get('hash') as String, autoTaskLabelNames)
     }
 
     /**
@@ -636,11 +652,14 @@ class TaskConfig extends LazyMap implements Cloneable {
      */
     Map<String, String> getResourceLabels(ResourceLabelPolicy policy) {
         final declared = get('resourceLabels') as Map<String, String> ?: Collections.<String,String>emptyMap()
-        if( !autoResourceLabels )
+        final taskLabels = autoTaskLabels()
+        if( !autoResourceLabels && !taskLabels )
             return declared
+        final allAuto = new LinkedHashMap<String,String>(autoResourceLabels)
+        allAuto.putAll(taskLabels)
         // the collision is decided *before* the normalisation, so that a label declared with the
         // canonical key overrides the auto one even when the policy mangles that key
-        final overridden = autoResourceLabels.findAll { k, v -> !declared.containsKey(k) } as Map<String,String>
+        final overridden = allAuto.findAll { k, v -> !declared.containsKey(k) } as Map<String,String>
         final auto = policy.sanitize(overridden)
         final result = new LinkedHashMap<String, String>(auto.size() + declared.size())
         result.putAll(auto)
