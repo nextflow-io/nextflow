@@ -19,6 +19,7 @@ package nextflow.executor
 import java.util.concurrent.CancellationException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -111,7 +112,8 @@ class ArrayLauncherPoolTest extends Specification {
         caller.join(10_000)
         then:
         !caller.isAlive()
-        error instanceof CancellationException || error instanceof InterruptedException
+        // the caller may not have submitted every child yet when the pool is shut down
+        error instanceof CancellationException || error instanceof InterruptedException || error instanceof RejectedExecutionException
     }
 
 }
