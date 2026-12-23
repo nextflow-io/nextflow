@@ -17,9 +17,15 @@
 package nextflow.cache
 
 import java.nio.file.Files
+import java.nio.file.Path
 
+import com.google.common.hash.HashCode
+import nextflow.SysEnv
+import nextflow.exception.AbortOperationException
 import nextflow.util.CacheHelper
 import spock.lang.Specification
+import spock.lang.TempDir
+import spock.lang.Unroll
 /**
  *
  * @author Paolo Di Tommaso <paolo.ditommaso@gmail.com>
@@ -56,30 +62,260 @@ class DefaultCacheStoreTest extends Specification {
         folder?.deleteDir()
     }
 
-    def 'should report the underlying cause when the cache DB cannot be opened' () {
+    private static final UUID SESSION = UUID.randomUUID()
+
+    @TempDir
+    Path folder
+
+    private Path getDataDir() { folder.resolve("cache/$SESSION") }
+
+    private DefaultCacheStore newStore(String runName='run_1') { new DefaultCacheStore(SESSION, runName, folder) }
+
+    private static HashCode key(int i) { CacheHelper.hasher(i).hash() }
+
+    /** Write a cache with entries 0..count-1, indexed by run_1 */
+    private void createCache(boolean legacy, int count=10) {
+        SysEnv.push(legacy ? [NXF_LEGACY_CACHE: 'true'] : [:])
+        try {
+            final store = newStore().open()
+            for( int i=0; i<count; i++ ) {
+                store.putEntry(key(i), "value-$i".toString().bytes)
+                store.writeIndex(key(i), false)
+            }
+            store.close()
+        }
+        finally {
+            SysEnv.pop()
+        }
+    }
+
+    private static boolean hasEntries(DefaultCacheStore store, int count=10) {
+        (0..<count).every { new String(store.getEntry(key(it))) == "value-$it" }
+    }
+
+    private boolean isMvStore() { Files.exists(dataDir.resolve('db.mv')) }
+
+    private boolean isLevelDb() { Files.exists(dataDir.resolve('db/CURRENT')) }
+
+    @Unroll
+    def 'should choose the store: leveldb=#OLD mvstore=#NEW optout=#OPT_OUT read=#READ' () {
         given:
-        def folder = Files.createTempDirectory('test')
-        def uuid = UUID.randomUUID()
-        and: 'a db path that cannot be opened by leveldb'
-        def dataDir = folder.resolve("cache/$uuid")
-        Files.createDirectories(dataDir)
-        Files.createFile(dataDir.resolve('db'))
-        and:
-        def store = new DefaultCacheStore(uuid, 'test_1', folder)
+        if( OLD ) createCache(true)
+        if( NEW ) createCache(false)
+        SysEnv.push(OPT_OUT ? [NXF_LEGACY_CACHE: 'true'] : [:])
 
         when:
-        store.open()
+        def store = READ ? newStore().openForRead() : newStore().open()
+        then:
+        mvStore == HAS_MV
+        levelDb == HAS_LEVEL
+        !(OLD || NEW) || hasEntries(store)
+
+        cleanup:
+        store?.close()
+        SysEnv.pop()
+
+        where:
+        OLD   | NEW   | OPT_OUT | READ  || HAS_MV | HAS_LEVEL
+        false | true  | false   | false || true   | false
+        false | true  | true    | false || true   | false
+        false | true  | true    | true  || true   | false
+        true  | true  | false   | false || true   | true
+        true  | true  | true    | false || true   | true
+        true  | true  | false   | true  || true   | true
+        true  | false | false   | false || true   | true
+        true  | false | false   | true  || false  | true
+        true  | false | true    | false || false  | true
+        true  | false | true    | true  || false  | true
+        false | false | false   | false || true   | false
+        false | false | true    | false || false  | true
+    }
+
+    def 'should migrate a leveldb cache' () {
+        given:
+        createCache(true, 1_000)
+        and: 'a file left by an interrupted migration'
+        dataDir.resolve('db.mv.migrating').text = 'garbage'
+
+        when:
+        def store = newStore('run_2').open()
+        then:
+        hasEntries(store, 1_000)
+        mvStore
+        levelDb
+        !Files.exists(dataDir.resolve('db.mv.migrating'))
+
+        cleanup:
+        store?.close()
+    }
+
+    def 'should fail when the migration fails' () {
+        given:
+        createCache(true)
+        and: 'the new file cannot be written'
+        def blocker = Files.createDirectories(dataDir.resolve('db.mv.migrating/x'))
+
+        when:
+        newStore('run_2').open()
         then:
         def e = thrown(IOException)
+        e.message.startsWith("Can't migrate cache DB:")
+        e.message.contains('NXF_LEGACY_CACHE')
+        !mvStore
+
+        when:
+        blocker.parent.deleteDir()
+        def store = newStore('run_2').open()
+        then:
+        hasEntries(store)
+
+        cleanup:
+        store?.close()
+    }
+
+    def 'should delete entries in a leveldb cache opened for read' () {
+        given:
+        createCache(true)
+
+        when:
+        def store = newStore().openForRead()
+        store.deleteEntry(key(1))
+        store.close()
         and:
+        store = newStore().openForRead()
+        then:
+        store.getEntry(key(1)) == null
+        store.getEntry(key(2)) != null
+        store.iterateIndex().size() == 10
+        !mvStore
+
+        cleanup:
+        store?.close()
+    }
+
+    def 'should not create anything when the session does not exist' () {
+        when:
+        newStore().openForRead()
+        then:
+        def e = thrown(AbortOperationException)
+        e.message.startsWith('Missing cache index file:')
+        !Files.exists(dataDir)
+    }
+
+    def 'should release the lock when the open fails' () {
+        given: 'an index without the entries'
+        createCache(false)
+        Files.delete(dataDir.resolve('db.mv'))
+
+        when:
+        newStore().openForRead()
+        then:
+        def e = thrown(AbortOperationException)
+        e.message.startsWith('Missing cache DB:')
+        !mvStore
+
+        when:
+        def store = newStore().open()
+        then:
+        mvStore
+
+        cleanup:
+        store?.close()
+    }
+
+    @Unroll
+    def 'should report a locked session: leveldb=#LEGACY first=#FIRST second=#SECOND' () {
+        given:
+        createCache(LEGACY)
+        SysEnv.push(LEGACY ? [NXF_LEGACY_CACHE: 'true'] : [:])
+        def holder = newStore()."$FIRST"()
+
+        when:
+        newStore()."$SECOND"()
+        then:
+        def e = thrown(IOException)
+        e.message.startsWith("Unable to acquire lock on session with ID $SESSION")
+
+        when:
+        holder.close()
+        def store = newStore()."$SECOND"()
+        then:
+        noExceptionThrown()
+
+        cleanup:
+        store?.close()
+        SysEnv.pop()
+
+        where:
+        [LEGACY, FIRST, SECOND] << [[true, false], ['open', 'openForRead'], ['open', 'openForRead']].combinations()
+    }
+
+    def 'should report a session locked by an earlier version' () {
+        given:
+        createCache(true)
+        def source = folder.resolve('Lock.java')
+        source.text = '''
+            public class Lock { public static void main(String[] args) throws Exception {
+                var lock = new java.io.RandomAccessFile(args[0], "rw").getChannel().lock();
+                System.out.println("locked");
+                System.in.read();
+            } }'''
+        def java = Path.of(System.getProperty('java.home'), 'bin/java')
+        def earlier = [java, source, dataDir.resolve('db/LOCK')].collect { it.toString() }.execute()
+        assert earlier.inputStream.newReader().readLine() == 'locked'
+
+        when:
+        newStore('run_2').open()
+        then:
+        def e = thrown(IOException)
+        e.message.startsWith("Unable to acquire lock on session with ID $SESSION")
+        !mvStore
+
+        cleanup:
+        earlier?.destroyForcibly()?.waitFor()
+    }
+
+    def 'should report a corrupt cache file' () {
+        given:
+        createCache(false)
+        def file = dataDir.resolve('db.mv')
+        file.text = 'garbage'
+
+        when:
+        newStore().open()
+        then:
+        def e = thrown(IOException)
         e.message.startsWith("Can't open cache DB:")
         e.message.contains('Cause: ')
         e.message.contains('NXF_CACHE_DIR')
-        and:
-        e.cause instanceof IllegalArgumentException
+        file.text == 'garbage'
+        and: 'the index of the previous run is kept'
+        Files.size(dataDir.resolve('index.run_1')) > 0
+
+        when:
+        Files.delete(file)
+        def store = newStore().open()
+        then:
+        noExceptionThrown()
 
         cleanup:
-        folder?.deleteDir()
+        store?.close()
+    }
+
+    @Unroll
+    def 'should drop the session: closed=#CLOSED' () {
+        given:
+        createCache(true)
+        def store = newStore().open()
+
+        when:
+        if( CLOSED ) store.close()
+        store.drop()
+        then:
+        !Files.exists(dataDir)
+
+        where:
+        CLOSED << [true, false]
     }
 
 }

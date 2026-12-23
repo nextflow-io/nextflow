@@ -65,8 +65,16 @@ class MvStoreEntryStore implements EntryStore {
         entries.remove(key)
     }
 
+    /** Save all the entries to the disk, or fail */
+    void flush() {
+        store.commit()
+        store.sync()
+    }
+
     @Override
     void close() {
+        if( store.isClosed() )
+            return
         try {
             // MVStore.close() never returns if its own commit fails
             store.commit()

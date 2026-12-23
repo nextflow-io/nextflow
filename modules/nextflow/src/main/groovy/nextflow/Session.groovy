@@ -512,7 +512,7 @@ class Session implements ISession {
             // Everything below createCache() can throw -- the work dir may be unwritable, an observer
             // factory may abort -- and ScriptRunner calls init() OUTSIDE the try that later closes the
             // session, so an abort here would leave the cache open. For the default cache that means a
-            // LevelDB index already truncated by open() and never closed; for a plugin cache it means
+            // cache index already truncated by open() and never closed; for a plugin cache it means
             // whatever that cache holds. Close it and let the original failure propagate.
             try { cache?.close() }
             catch( Exception e ) { log.debug "Unable to close the cache after a failed session init -- ${e.message}" }
