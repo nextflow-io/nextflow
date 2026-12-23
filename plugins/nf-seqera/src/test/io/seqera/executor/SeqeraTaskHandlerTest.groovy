@@ -16,6 +16,8 @@
 
 package io.seqera.executor
 
+import test.OutputCapture
+import org.junit.Rule
 import com.google.common.hash.HashCode
 import io.seqera.config.ExecutorOpts
 import io.seqera.config.SchedulingOpts
@@ -59,6 +61,9 @@ import java.time.ZoneOffset
  * @author Paolo Di Tommaso <paolo.ditommaso@gmail.com>
  */
 class SeqeraTaskHandlerTest extends Specification {
+
+    @Rule
+    OutputCapture capture = new OutputCapture()
 
     def 'should return null for getMachineInfo when cachedTask is null'() {
         given:
@@ -1986,5 +1991,39 @@ class SeqeraTaskHandlerTest extends Specification {
         then:
         0 * client.cancelTask(_)
         0 * executor.terminateRunOnAbort()
+    }
+
+    def 'should submit the task environment without logging its values' () {
+        given:
+        TaskSubmissionV1b1 submitted = null
+        def executor = Mock(SeqeraExecutor) {
+            getClient() >> Mock(SchedClient)
+            getBatchSubmitter() >> Mock(SeqeraBatchSubmitter) { submit(_, _) >> { handler, task -> submitted = task } }
+            getSeqeraConfig() >> Mock(ExecutorOpts) { getTaskEnvironment() >> [MY_VAR: 'my-secret-value'] }
+            getRunResourceLabels() >> [:]
+        }
+        def taskRun = Mock(TaskRun) {
+            getWorkDir() >> Paths.get('/work/ab/cd1234')
+            getWorkDirStr() >> '/work/ab/cd1234'
+            getConfig() >> Mock(TaskConfig) { getCpus() >> 1 }
+            getContainer() >> 'ubuntu:latest'
+            lazyName() >> 'test_task'
+            getId() >> TaskId.of(42)
+            getHash() >> HashCode.fromString('abcd1234')
+        }
+        def handler = Spy(new SeqeraTaskHandler(taskRun, executor)) {
+            fusionEnabled() >> true
+            fusionSubmitCli() >> ['true']
+            fusionLauncher() >> Mock(nextflow.fusion.FusionScriptLauncher) { fusionEnv() >> [FUSION_LICENSE_TOKEN: 'my-license-token'] }
+        }
+
+        when:
+        handler.submit()
+        then:
+        submitted.getEnvironment() == [MY_VAR: 'my-secret-value', FUSION_LICENSE_TOKEN: 'my-license-token']
+        and:
+        capture.toString().contains('environment: [MY_VAR:my-****, FUSION_LICENSE_TOKEN:my-****]')
+        !capture.toString().contains('my-secret-value')
+        !capture.toString().contains('my-license-token')
     }
 }

@@ -473,11 +473,11 @@ class AssetManager implements Closeable {
                     result = url.path.stripStart('/')
                 }
             }
-            log.debug "Repository URL: $repository; Project: $result; Hub provider: $hub"
+            log.debug "Repository URL: ${redactUrlPassword(repository)}; Project: $result; Hub provider: $hub"
             return result
         }
         catch( IllegalArgumentException e ) {
-            log.debug "Cannot parse Git URL: $repository -- cause: ${e.message}"
+            log.debug "Cannot parse Git URL: ${redactUrlPassword(repository)} -- cause: ${e.message}"
         }
         return null
     }
