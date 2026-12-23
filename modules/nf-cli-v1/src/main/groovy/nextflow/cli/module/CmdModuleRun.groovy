@@ -101,7 +101,7 @@ class CmdModuleRun extends CmdRun {
             .setBaseDir(baseDir)
             .build()
 
-        final registryConfig = new RegistryConfig(config.registry as Map ?: Collections.emptyMap())
+        final registryConfig = RegistryConfig.of(config)
         final client = this.client ?: RegistryClientFactory.forConfig(registryConfig)
         // decide the kind before fetching anything
         if( isPipeline(baseDir, client, reference) )

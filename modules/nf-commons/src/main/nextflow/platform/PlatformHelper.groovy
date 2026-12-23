@@ -18,8 +18,9 @@ package nextflow.platform
 
 import groovy.transform.CompileStatic
 import nextflow.Global
-import nextflow.Session
+import nextflow.ISession
 import nextflow.SysEnv
+import nextflow.extension.Bolts
 
 /**
  * Helper methods for Platform-related operations
@@ -41,7 +42,7 @@ class PlatformHelper {
         def result = opts.endpoint as String
         if( !result || result=='-' )
             result = env.get('TOWER_API_ENDPOINT') ?: 'https://api.cloud.seqera.io'
-        return result.stripEnd('/')
+        return Bolts.stripEnd(result, '/')
     }
 
     /**
@@ -174,10 +175,10 @@ class PlatformHelper {
     }
 
     static Map<String,Object> config() {
-        session().config.navigate('tower') as Map<String,Object> ?: Map.<String,Object>of()
+        Bolts.navigate(session().config, 'tower') as Map<String,Object> ?: Map.<String,Object>of()
     }
 
-    static private Session session() {
-        Global.session as Session
+    static private ISession session() {
+        Global.session
     }
 }

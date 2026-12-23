@@ -168,7 +168,7 @@ class ModuleToolResolver {
 
     /** Build a {@link io.seqera.npr.client.RegistryClient} from the session's {@code registry} config scope. */
     private static RegistryClient newRegistryClient(Session session) {
-        final registryConfig = new RegistryConfig((session?.config?.registry as Map) ?: Collections.emptyMap())
+        final registryConfig = RegistryConfig.of(session?.config)
         return RegistryClientFactory.forConfig(registryConfig)
     }
 
