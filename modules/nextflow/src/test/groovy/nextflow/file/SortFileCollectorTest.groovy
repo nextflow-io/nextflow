@@ -18,7 +18,8 @@ package nextflow.file
 import java.nio.file.Files
 
 import nextflow.exception.AbortOperationException
-import org.iq80.leveldb.DB
+import nextflow.util.MvStoreHelper
+import org.h2.mvstore.MVMap
 import spock.lang.Specification
 /**
  *
@@ -250,7 +251,7 @@ class SortFileCollectorTest extends Specification {
 
         when:
         collector = new SortFileCollector()
-        collector.store = Mock(DB)
+        collector.store = Mock(MVMap)
         criteria = collector.createSortComparator()
         then:
         criteria.sort == null
@@ -259,7 +260,7 @@ class SortFileCollectorTest extends Specification {
         when:
         def closure = { -> }
         collector = new SortFileCollector()
-        collector.store = Mock(DB)
+        collector.store = Mock(MVMap)
         collector.sort = closure
         criteria = collector.createSortComparator()
         then:
@@ -270,7 +271,7 @@ class SortFileCollectorTest extends Specification {
         when:
         def comp = { a, b -> a <=> b } as Comparator
         collector = new SortFileCollector()
-        collector.store = Mock(DB)
+        collector.store = Mock(MVMap)
         collector.sort = comp
         criteria = collector.createSortComparator()
         then:
@@ -279,11 +280,89 @@ class SortFileCollectorTest extends Specification {
 
         when:
         collector = new SortFileCollector()
-        collector.store = Mock(DB)
+        collector.store = Mock(MVMap)
         collector.sort = 'any'
         then:
         thrown(AbortOperationException)
 
+    }
+
+    def 'should collect files on an interrupted thread' () {
+        given:
+        def folder = Files.createTempDirectory('test')
+        def items = (0..<300).collect { String.valueOf((char)(97 + it % 26)).multiply(100_000) + it }
+        def collector = new SortFileCollector(sort: { it -> it })
+
+        when: 'the data does not fit in the memory cache of the store'
+        items.eachWithIndex { it, i ->
+            if( i==150 ) Thread.currentThread().interrupt()
+            collector.add('all', it)
+        }
+        Thread.currentThread().interrupt()
+        collector.saveTo(folder)
+        Thread.interrupted()
+        then:
+        folder.resolve('all').text == items.toSorted().join('')
+
+        cleanup:
+        Thread.interrupted()
+        collector?.close()
+        folder?.deleteDir()
+    }
+
+    def 'should keep complete temporary files' () {
+        given:
+        def folder = Files.createTempDirectory('test')
+        def collector = new SortFileCollector(deleteTempFilesOnClose: false)
+        collector.setTempDir(Files.createDirectory(folder.resolve('temp')))
+
+        when:
+        collector.add('alpha', 'AAA')
+        collector.close()
+        and:
+        def items = MvStoreHelper.openTempMap(folder.resolve('temp/data.mv'))
+        def index = MvStoreHelper.openTempMap(folder.resolve('temp/index/data.mv'))
+        then:
+        items.size() == 1
+        index.size() == 1
+
+        cleanup:
+        items?.getStore()?.closeImmediately()
+        index?.getStore()?.closeImmediately()
+        folder?.deleteDir()
+    }
+
+    def 'should close everything when a temporary file cannot be saved' () {
+        given:
+        def folder = Files.createTempDirectory('test')
+        def collector = new SortFileCollector(deleteTempFilesOnClose: false)
+        collector.setTempDir(folder)
+        collector.add('alpha', 'AAA')
+        collector.store.getStore().fileStore.fileChannel.close()
+
+        when:
+        collector.close()
+        then:
+        noExceptionThrown()
+        collector.index.db.getStore().isClosed()
+
+        cleanup:
+        folder?.deleteDir()
+    }
+
+    def 'should save nothing when no item was added' () {
+        given:
+        def folder = Files.createTempDirectory('test')
+        def collector = new SortFileCollector()
+
+        when:
+        def files = collector.saveTo(folder)
+        collector.close()
+        then:
+        files == []
+
+        cleanup:
+        folder?.deleteDir()
     }
 
     def 'should collect file and keep headers' () {

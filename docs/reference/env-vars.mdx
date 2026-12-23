@@ -254,6 +254,12 @@ Defines the path location of the Java VM installation used to run Nextflow. This
 
 Extra options for the Java VM that runs Nextflow, as a space-separated list. Equivalent to `NXF_OPTS`.
 
+##### `NXF_LEGACY_CACHE`
+
+<AddedInVersion version="27.04" />
+
+When `true`, the default cache store uses LevelDB for new sessions and for sessions created by an earlier version (default: `false`). It has no effect on sessions that already use the new format. This variable is temporary and will be removed in a future release. See [Cache stores][cache-stores] for more information.
+
 ##### `NXF_LOG_FILE`
 
 The filename of the Nextflow log (default: `.nextflow.log`).

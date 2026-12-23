@@ -51,6 +51,12 @@ If you set a garbage collector in `NXF_OPTS` or `NXF_JVM_ARGS`, Nextflow uses it
 export NXF_OPTS="-XX:TieredStopAtLevel=4 -XX:+UseG1GC"
 ```
 
+### New task cache format
+
+The default task cache uses H2 MVStore instead of LevelDB, which is no longer maintained. Resuming a run is faster, and the cache takes less disk space. When you resume a run created by an earlier version, Nextflow copies its cache to the new format and keeps the old files. Set `NXF_LEGACY_CACHE=true` to use LevelDB for new sessions and for sessions that have not been copied.
+
+See [Cache stores][cache-stores] for details.
+
 ### Remove old Nextflow versions
 
 Use `nextflow self-update -clean` to delete every installed Nextflow version except the current one. Plugins are not removed. See [`self-update`][cli-self-update-clean] for details.
@@ -108,6 +114,7 @@ A private registry in `registry.url` can now serve plugins. Nextflow sends the [
 - New config option: [`mail.smtp.timeout`][config-mail-smtp-timeout]
 - New config option: [`mail.smtp.writetimeout`][config-mail-smtp-writetimeout]
 
+[cache-stores]: ../cache-and-resume#cache-stores
 [cli-run-registry]: ../reference/cli/run#registry-pipelines
 [cli-self-update-clean]: ../reference/cli/self-update#-clean
 [config-seqera-deprecated]: ../reference/config/seqera#deprecated-options

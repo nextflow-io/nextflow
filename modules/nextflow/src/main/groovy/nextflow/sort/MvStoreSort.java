@@ -16,41 +16,30 @@
 
 package nextflow.sort;
 
-import static org.iq80.leveldb.impl.Iq80DBFactory.factory;
-
 import java.io.IOException;
-import java.nio.ByteBuffer;
 
-import nextflow.extension.FilesEx;
 import nextflow.util.KryoHelper;
-import org.iq80.leveldb.DB;
-import org.iq80.leveldb.Options;
+import nextflow.util.MvStoreHelper;
+import org.h2.mvstore.MVMap;
 
 /**
- * Level-DB based big sort
- *
- * https://github.com/dain/leveldb
+ * Big sort that keeps the entries in a temporary H2 MVStore file
  *
  * @author Paolo Di Tommaso <paolo.ditommaso@gmail.com>
  */
-public class LevelDbSort<V> extends BigSort<V> {
+public class MvStoreSort<V> extends BigSort<V> {
 
-    private DB db;
+    private MVMap<Long, byte[]> db;
 
     /**
      * Creates a DB instance
-     * @return The {code LevelDbSort} object itself
+     * @return The {@code MvStoreSort} object itself
      * @throws IOException
      */
-    public LevelDbSort<V> create() throws IOException {
+    public MvStoreSort<V> create() throws IOException {
         super.create();
-        Options options = new Options().createIfMissing(true);
-        db = factory.open(getTempDir().resolve("data").toFile(), options);
+        db = MvStoreHelper.openTempMap(getTempDir().resolve("data.mv"));
         return this;
-    }
-
-    private static byte[] bytes(long value) {
-        return ByteBuffer.allocate(8).putLong(value).array();
     }
 
     /**
@@ -62,9 +51,8 @@ public class LevelDbSort<V> extends BigSort<V> {
      */
     @Override
     protected int put(long key, V value) {
-        byte[] dbKey = bytes(key);
-        byte[] dbValue= KryoHelper.serialize(value);
-        db.put(dbKey, dbValue);
+        byte[] dbValue = KryoHelper.serialize(value);
+        db.put(key, dbValue);
         return 8 + dbValue.length;
     }
 
@@ -76,16 +64,14 @@ public class LevelDbSort<V> extends BigSort<V> {
     @Override
     @SuppressWarnings("unchecked")
     protected V get(long key) {
-        byte[] dbKey = bytes(key);
-        byte[] dbValue = db.get(dbKey);
-        return (V)KryoHelper.deserialize(dbValue);
+        return (V)KryoHelper.deserialize(db.get(key));
     }
 
     /**
      * Shutdown the DB and remove temporary files
      */
     public void close() {
-        FilesEx.closeQuietly(db);
+        MvStoreHelper.closeTempMap(db, !getDeleteTempFilesOnClose());
         super.close();
     }
 }

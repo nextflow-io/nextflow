@@ -24,6 +24,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
 import com.esotericsoftware.kryo.KryoException
 import com.google.common.hash.HashCode
+import nextflow.SysEnv
 import nextflow.cache.CacheDB
 import nextflow.cache.DefaultCacheStore
 import nextflow.executor.CachedTaskHandler
@@ -79,7 +80,7 @@ class CacheDBTest extends Specification {
         when:
         cache.open()
         then:
-        folder.resolve("cache/$uuid/db").exists()
+        folder.resolve("cache/$uuid/db.mv").exists()
         folder.resolve("cache/$uuid/index.$runName").exists()
 
         when:
@@ -108,6 +109,48 @@ class CacheDBTest extends Specification {
         folder?.deleteDir()
     }
 
+
+    def 'should resume from a leveldb cache' () {
+        given:
+        def folder = Files.createTempDirectory('test')
+        def uuid = UUID.randomUUID()
+        def hash = CacheHelper.hasher('x').hash()
+        def proc = Mock(TaskProcessor) {
+            getTaskBody() >> new BodyDef(null,'source')
+            getConfig() >> new ProcessConfig([:])
+            isCacheable() >> true
+        }
+        def ctx = new TaskContext()
+        ctx.setHolder( [X: 10, Y: 'Hello'] )
+        def task = Mock(TaskRun) {
+            getProcessor() >> proc
+            getHash() >> hash
+            getId() >> TaskId.of(2)
+            hasCacheableValues() >> true
+            getContext() >> ctx
+        }
+        and: 'a task saved in leveldb'
+        SysEnv.push(NXF_LEGACY_CACHE: 'true')
+        def trace = new TraceRecord([task_id: 1, process: 'foo', exit: 0])
+        def cache = new CacheDB(new DefaultCacheStore(uuid, 'run_1', folder)).open()
+        cache.writeTaskEntry0(new CachedTaskHandler(task, trace), trace)
+        cache.close()
+        SysEnv.pop()
+        assert folder.resolve("cache/$uuid/db/CURRENT").exists()
+
+        when:
+        cache = new CacheDB(new DefaultCacheStore(uuid, 'run_2', folder)).open()
+        def entry = cache.getTaskEntry(hash, proc)
+        then:
+        folder.resolve("cache/$uuid/db.mv").exists()
+        entry.trace.get('process') == 'foo'
+        entry.context.X == 10
+        entry.context.Y == 'Hello'
+
+        cleanup:
+        cache?.close()
+        folder?.deleteDir()
+    }
 
     def 'should fail to read an entry whose context holds a type that is no longer supported' () {
         given:

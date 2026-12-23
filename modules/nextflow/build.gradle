@@ -54,6 +54,7 @@ dependencies {
     api "commons-io:commons-io:2.15.1"
     api("com.esotericsoftware.kryo:kryo:${kryoVersion}") { exclude group: 'com.esotericsoftware.minlog', module: 'minlog' }
     api('org.iq80.leveldb:leveldb:0.12')
+    implementation 'com.h2database:h2-mvstore:2.4.240'
     api('org.eclipse.jgit:org.eclipse.jgit:7.1.1.202505221757-r')
     api ('javax.activation:activation:1.1.1')
     api ('com.sun.mail:javax.mail:1.6.2')

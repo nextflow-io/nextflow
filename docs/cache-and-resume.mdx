@@ -49,9 +49,17 @@ The task entry is a serialized blob of the task metadata required to resume a ta
 
 ### Cache stores
 
-The default cache store uses the `.nextflow/cache` directory, relative to the launch directory (i.e. `workflow.launchDir`), to store the task cache, with a separate subdirectory for each session ID backed by [LevelDB](https://github.com/dain/leveldb).
+The default cache store uses the `.nextflow/cache` directory, relative to the launch directory (i.e. `workflow.launchDir`), to store the task cache, with a separate subdirectory for each session ID backed by an [H2 MVStore](https://h2database.com/html/mvstore.html) file named `db.mv`.
 
-Due to the limitations of LevelDB, the database for a given session ID can only be accessed by one reader/writer at a time. This means, for example, that you cannot use `nextflow log` to query the task metadata for a pipeline run while it is still running.
+The database for a given session ID can only be accessed by one reader/writer at a time. This means, for example, that you cannot use `nextflow log` to query the task metadata for a pipeline run while it is still running.
+
+<ChangedInVersion version="27.04">
+The default cache store uses H2 MVStore instead of LevelDB. When you resume a run created by an earlier version, Nextflow copies its cache to the new format. The LevelDB files (`db/`) are kept, so the earlier version can still resume the run. Set `NXF_LEGACY_CACHE=true` to use LevelDB for new sessions and for sessions that have not been copied.
+</ChangedInVersion>
+
+:::warning
+After the copy, the two formats are independent. If you resume the same session with both an earlier version and a new version, do not use `nextflow clean` on it. The command can delete work directories that are still used by a run of the other version.
+:::
 
 The cloud cache is an alternative cache store that uses cloud storage instead of the local cache directory. It is particularly useful when running Nextflow in a cloud VM, where the default cache would be lost once the run completes and the VM is terminated. Because it is backed by cloud storage, it supports multiple readers and writers.
 
