@@ -17,7 +17,6 @@
 package nextflow.scm
 
 import groovy.transform.EqualsAndHashCode
-import nextflow.util.StringUtils
 
 /**
  * Models Git URL
@@ -97,11 +96,12 @@ class GitUrl {
     }
 
     /**
-     * The user info of an http url can hold a password or an access token, therefore it is masked
+     * Mask the user info when it can hold a credential: a password, or an access token
+     * which in an http url can also be the user name e.g. {@code https://token@host}
      */
     @Override
     String toString() {
-        final info = user && protocol?.startsWith('http') ? StringUtils.redact(user) : user
+        final info = user && (protocol?.startsWith('http') || user.contains(':')) ? '****' : user
         return "${getClass().getName()}($protocol, $info, $domain, $path)"
     }
 

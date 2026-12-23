@@ -139,7 +139,9 @@ class AwsConfigTest extends Specification {
     def 'should not log the client credentials' () {
         given:
         SysEnv.push([:])
-        def config = new AwsConfig(client: [proxyHost: 'my-proxy', proxyPassword: 'my-secret'])
+        def config = new AwsConfig(
+            accessKey: 'my-secret-access', secretKey: 'my-secret-key', sessionToken: 'my-secret-token',
+            client: [proxyHost: 'my-proxy', proxyPassword: 'my-secret'])
 
         when:
         def props = config.getS3LegacyProperties()
@@ -147,7 +149,7 @@ class AwsConfigTest extends Specification {
         props.proxy_password == 'my-secret'
         and:
         capture.toString().contains('proxy_host:my-proxy')
-        !capture.toString().contains('my-secret')
+        !capture.toString().contains('my-sec')
 
         cleanup:
         SysEnv.pop()
