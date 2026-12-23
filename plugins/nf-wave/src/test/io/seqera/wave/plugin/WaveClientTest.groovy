@@ -30,6 +30,7 @@ import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpHandler
 import com.sun.net.httpserver.HttpServer
 import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
 import groovy.transform.CompileStatic
 import groovy.util.logging.Slf4j
 import io.seqera.wave.api.BuildCompression
@@ -1509,6 +1510,45 @@ class WaveClientTest extends Specification {
 
         cleanup:
         server?.stop(0)
+    }
+
+    def 'should not log the platform tokens' () {
+        given:
+        SysEnv.push([:])
+        and:
+        def body = null
+        def server = HttpServer.create(new InetSocketAddress('localhost', 0), 0)
+        server.createContext('/', { HttpExchange exchange ->
+            body = new JsonSlurper().parseText(exchange.requestBody.text)
+            final resp = '{"requestId":"123"}'.bytes
+            exchange.sendResponseHeaders(200, resp.length)
+            exchange.responseBody.write(resp)
+            exchange.close()
+        } as HttpHandler)
+        server.start()
+        and:
+        def config = [
+            wave: [endpoint: "http://localhost:${server.address.port}".toString()],
+            tower: [accessToken: 'my-access-secret', refreshToken: 'my-refresh-secret', endpoint: 'http://foo.com'] ]
+        def wave = new WaveClient(Mock(Session) { getConfig() >> config })
+
+        when:
+        wave.sendRequest(new SubmitContainerTokenRequest(containerImage: 'foo:latest'))
+        then: 'tokens are sent to Wave'
+        body.towerAccessToken == 'my-access-secret'
+        body.towerRefreshToken == 'my-refresh-secret'
+        and: 'tokens are masked in the log'
+        def output = capture.toString()
+        output.contains('Wave request:')
+        output.contains('containerImage:foo:latest')
+        output.contains('towerAccessToken:my-****')
+        output.contains('towerRefreshToken:my-****')
+        !output.contains('my-access-secret')
+        !output.contains('my-refresh-secret')
+
+        cleanup:
+        server?.stop(0)
+        SysEnv.pop()
     }
 
 }
