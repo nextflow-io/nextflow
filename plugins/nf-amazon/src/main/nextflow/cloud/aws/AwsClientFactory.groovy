@@ -16,6 +16,7 @@
 
 package nextflow.cloud.aws
 
+import nextflow.cloud.aws.nio.util.PluginClassLoaderS3Client
 import nextflow.cloud.aws.nio.util.S3AsyncClientConfiguration
 import nextflow.cloud.aws.nio.util.S3SyncClientConfiguration
 import software.amazon.awssdk.auth.credentials.AnonymousCredentialsProvider
@@ -232,7 +233,7 @@ class AwsClientFactory {
         if( overrideConfiguration != null )
             builder.overrideConfiguration(overrideConfiguration)
 
-        return builder.build()
+        return new PluginClassLoaderS3Client(builder.build())
     }
 
     S3AsyncClient getS3AsyncClient(S3AsyncClientConfiguration s3ClientConfig, boolean global = false) {

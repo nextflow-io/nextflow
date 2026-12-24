@@ -15,7 +15,7 @@ nextflow.enable.types = true
  * which is cloned and cached into this same `skills/` directory.
  */
 agent reporter {
-    model 'openai/gpt-5-mini'
+    model 'openai/gpt-6-luna'
     instruction 'You summarize sequencing and genome-assembly results for bioinformaticians.'
     skills 'sequence-report'
 

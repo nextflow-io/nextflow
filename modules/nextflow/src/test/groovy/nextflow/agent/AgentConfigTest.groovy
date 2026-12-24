@@ -38,10 +38,10 @@ class AgentConfigTest extends Specification {
 
     def 'should build from a config map'() {
         when:
-        def config = new AgentConfig([runner: 'pi', model: 'openai/gpt-5-mini', maxIterations: 7, requestTimeout: '90s', maxToolOutputInlineSize: '64 KB', rpc: [port: 1234, remoteHost: 'driver.internal']])
+        def config = new AgentConfig([runner: 'pi', model: 'openai/gpt-6-luna', maxIterations: 7, requestTimeout: '90s', maxToolOutputInlineSize: '64 KB', rpc: [port: 1234, remoteHost: 'driver.internal']])
         then:
         config.runner == 'pi'
-        config.model == 'openai/gpt-5-mini'
+        config.model == 'openai/gpt-6-luna'
         config.maxIterations == 7
         config.requestTimeout == Duration.of('90s')
         config.maxToolOutputInlineBytes() == 64 * 1024
@@ -258,7 +258,7 @@ class AgentConfigTest extends Specification {
                 errorStrategy: 'retry',
                 maxRetries: 2,
                 cache: false,
-                model: 'openai/gpt-5-mini',
+                model: 'openai/gpt-6-luna',
                 apiProvider: 'openai',
                 apiKey: 'sk-xxx',
                 baseUrl: 'http://localhost:8000/v1',
@@ -343,7 +343,7 @@ class AgentConfigTest extends Specification {
 
         and: 'and an empty value reaches the provider tier through the whole ladder'
         new AgentConfig([apiKey: ''], [NXF_AGENT_API_KEY: '', OPENAI_API_KEY: 'sk-openai'])
-            .apiKeyFor('openai/gpt-5-mini') == 'sk-openai'
+            .apiKeyFor('openai/gpt-6-luna') == 'sk-openai'
     }
 
     def 'the constructor resolves the NEUTRAL tiers through SysEnv'() {
@@ -386,7 +386,7 @@ class AgentConfigTest extends Specification {
         def config = new AgentConfig([:], [OPENAI_API_KEY: 'sk-injected'])
 
         expect:
-        config.apiKeyFor('openai/gpt-5-mini') == 'sk-injected'
+        config.apiKeyFor('openai/gpt-6-luna') == 'sk-injected'
 
         cleanup:
         SysEnv.pop()
@@ -408,12 +408,12 @@ class AgentConfigTest extends Specification {
         with(new AgentConfig([apiKey: 'sk-config', baseUrl: 'http://config/v1'], env)) {
             apiKeyFor('anthropic/claude-sonnet-4') == 'sk-config'
             baseUrlFor('anthropic/claude-sonnet-4') == 'http://config/v1'
-            apiKeyFor('openai/gpt-5-mini') == 'sk-config'
+            apiKeyFor('openai/gpt-6-luna') == 'sk-config'
         }
 
         and: 'a neutral credential travels to ANOTHER provider\'s own host without a murmur'
         new AgentConfig([apiKey: 'sk-config', baseUrl: 'https://api.anthropic.com/v1'], [:])
-            .apiKeyFor('openai/gpt-5-mini') == 'sk-config'
+            .apiKeyFor('openai/gpt-6-luna') == 'sk-config'
     }
 
     // -----------------------------------------------------------------------
@@ -443,27 +443,27 @@ class AgentConfigTest extends Specification {
         new AgentConfig([:], [OPENAI_BASE_URL: 'https://openrouter.ai/api/v1']).apiProviderFor('openai/x') == 'openai'
 
         and: 'with no prefix and nothing to infer from there is no provider at all'
-        new AgentConfig([:], [:]).apiProviderFor('gpt-5-mini') == null
+        new AgentConfig([:], [:]).apiProviderFor('gpt-6-luna') == null
         new AgentConfig([:], [:]).apiProviderFor(null) == null
     }
 
     def 'providerPrefixOf reads the model-id prefix and isOpenAiProtocol is exactly that prefix'() {
         expect:
-        AgentConfig.providerPrefixOf('openai/gpt-5-mini') == 'openai'
+        AgentConfig.providerPrefixOf('openai/gpt-6-luna') == 'openai'
         AgentConfig.providerPrefixOf('Anthropic/Claude-Sonnet-4') == 'anthropic'
         AgentConfig.providerPrefixOf('openrouter/openai/gpt-4o') == 'openrouter'
         and: 'no prefix is not an error, just no answer'
-        AgentConfig.providerPrefixOf('gpt-5-mini') == null
-        AgentConfig.providerPrefixOf('/gpt-5-mini') == null
+        AgentConfig.providerPrefixOf('gpt-6-luna') == null
+        AgentConfig.providerPrefixOf('/gpt-6-luna') == null
         AgentConfig.providerPrefixOf('') == null
         AgentConfig.providerPrefixOf(null) == null
 
         and: 'the protocol predicate is the prefix and nothing else -- it no longer gates the ladder'
-        AgentConfig.isOpenAiProtocol('openai/gpt-5-mini')
+        AgentConfig.isOpenAiProtocol('openai/gpt-6-luna')
         AgentConfig.isOpenAiProtocol('openai/llama-3.3-70b')
         !AgentConfig.isOpenAiProtocol('anthropic/claude-sonnet-4')
         !AgentConfig.isOpenAiProtocol('openrouter/openai/gpt-4o')
-        !AgentConfig.isOpenAiProtocol('gpt-5-mini')
+        !AgentConfig.isOpenAiProtocol('gpt-6-luna')
         !AgentConfig.isOpenAiProtocol(null)
     }
 
@@ -588,10 +588,10 @@ class AgentConfigTest extends Specification {
         where:
         ENV                                                                       | OPTS                                                            | MODEL                          || KEY
         // -- the neutral tiers are never gated
-        [:]                                                                       | [apiKey: 'sk-cfg', baseUrl: 'https://api.anthropic.com/v1']     | 'openai/gpt-5-mini'            || 'sk-cfg'
-        [NXF_AGENT_API_KEY: 'sk-nxf']                                             | [baseUrl: 'https://api.anthropic.com/v1']                       | 'openai/gpt-5-mini'            || 'sk-nxf'
+        [:]                                                                       | [apiKey: 'sk-cfg', baseUrl: 'https://api.anthropic.com/v1']     | 'openai/gpt-6-luna'            || 'sk-cfg'
+        [NXF_AGENT_API_KEY: 'sk-nxf']                                             | [baseUrl: 'https://api.anthropic.com/v1']                       | 'openai/gpt-6-luna'            || 'sk-nxf'
         // -- tier 3, no endpoint at all: the request goes to the provider's own default
-        [OPENAI_API_KEY: 'sk-oai']                                                | [:]                                                             | 'openai/gpt-5-mini'            || 'sk-oai'
+        [OPENAI_API_KEY: 'sk-oai']                                                | [:]                                                             | 'openai/gpt-6-luna'            || 'sk-oai'
         [ANTHROPIC_API_KEY: 'sk-ant']                                             | [:]                                                             | 'anthropic/claude-sonnet-4'    || 'sk-ant'
         [MISTRAL_API_KEY: 'sk-mis']                                               | [:]                                                             | 'mistral/mistral-large'        || 'sk-mis'
         [OPENROUTER_API_KEY: 'sk-or']                                             | [:]                                                             | 'openrouter/openai/gpt-4o'     || 'sk-or'
@@ -603,24 +603,24 @@ class AgentConfigTest extends Specification {
         and: 'the headline D1 case: openai PROTOCOL, openrouter CREDENTIAL, inferred from the host'
         [OPENROUTER_API_KEY: 'sk-or', OPENAI_API_KEY: 'sk-oai']                   | [baseUrl: 'https://openrouter.ai/api/v1']                       | 'openai/gpt-4o'                || 'sk-or'
         and: 'tier 3 to the endpoint that same namespace supplied'
-        [OPENAI_API_KEY: 'sk-oai', OPENAI_BASE_URL: 'http://mirror:8000/v1']      | [:]                                                             | 'openai/gpt-5-mini'            || 'sk-oai'
+        [OPENAI_API_KEY: 'sk-oai', OPENAI_BASE_URL: 'http://mirror:8000/v1']      | [:]                                                             | 'openai/gpt-6-luna'            || 'sk-oai'
         and: 'tier 3 to an unrecognized gateway, VOUCHED FOR by an explicit apiProvider'
-        [OPENAI_API_KEY: 'sk-oai']                                                | [baseUrl: 'https://gw.corp/v1', apiProvider: 'openai']          | 'openai/gpt-5-mini'            || 'sk-oai'
+        [OPENAI_API_KEY: 'sk-oai']                                                | [baseUrl: 'https://gw.corp/v1', apiProvider: 'openai']          | 'openai/gpt-6-luna'            || 'sk-oai'
         and: '-- WITHHELD -- an unrecognized gateway nobody vouched for (the pre-existing misroute)'
-        [OPENAI_API_KEY: 'sk-oai']                                                | [baseUrl: 'https://gw.corp/v1']                                 | 'openai/gpt-5-mini'            || null
+        [OPENAI_API_KEY: 'sk-oai']                                                | [baseUrl: 'https://gw.corp/v1']                                 | 'openai/gpt-6-luna'            || null
         and: '-- WITHHELD -- another provider\'s own host, even with an explicit apiProvider'
-        [OPENAI_API_KEY: 'sk-oai']                                                | [baseUrl: 'https://api.anthropic.com/v1', apiProvider: 'openai'] | 'openai/gpt-5-mini'           || null
+        [OPENAI_API_KEY: 'sk-oai']                                                | [baseUrl: 'https://api.anthropic.com/v1', apiProvider: 'openai'] | 'openai/gpt-6-luna'           || null
         and: '-- WITHHELD -- OPENAI_BASE_URL pointed at somebody else closes the same hole'
-        [OPENAI_API_KEY: 'sk-oai', OPENAI_BASE_URL: 'https://openrouter.ai/api/v1'] | [:]                                                           | 'openai/gpt-5-mini'            || null
+        [OPENAI_API_KEY: 'sk-oai', OPENAI_BASE_URL: 'https://openrouter.ai/api/v1'] | [:]                                                           | 'openai/gpt-6-luna'            || null
         and: '-- NOTHING TO READ -- the wrong provider\'s variable is never consulted'
         [OPENAI_API_KEY: 'sk-oai']                                                | [:]                                                             | 'anthropic/claude-sonnet-4'    || null
-        [ANTHROPIC_API_KEY: 'sk-ant']                                             | [:]                                                             | 'openai/gpt-5-mini'            || null
+        [ANTHROPIC_API_KEY: 'sk-ant']                                             | [:]                                                             | 'openai/gpt-6-luna'            || null
         and: '-- NOTHING TO READ -- an unknown namespace names no variable at all'
         [STRIPE_API_KEY: 'sk-stripe']                                             | [:]                                                             | 'stripe/whatever'              || null
         and: '-- NOTHING TO READ -- no prefix means no provider'
-        [OPENAI_API_KEY: 'sk-oai']                                                | [:]                                                             | 'gpt-5-mini'                   || null
+        [OPENAI_API_KEY: 'sk-oai']                                                | [:]                                                             | 'gpt-6-luna'                   || null
         [OPENAI_API_KEY: 'sk-oai']                                                | [:]                                                             | null                           || null
-        [:]                                                                       | [:]                                                             | 'openai/gpt-5-mini'            || null
+        [:]                                                                       | [:]                                                             | 'openai/gpt-6-luna'            || null
     }
 
     def 'baseUrlFor resolves the provider tier ungated -- an endpoint is not a secret'() {
@@ -655,7 +655,7 @@ class AgentConfigTest extends Specification {
         def config = new AgentConfig([baseUrl: 'https://gw.corp/v1'], [OPENAI_API_KEY: 'sk-oai'])
 
         when:
-        def resolved = config.apiKeyFor('openai/gpt-5-mini')
+        def resolved = config.apiKeyFor('openai/gpt-6-luna')
 
         then:
         resolved == null
@@ -748,29 +748,29 @@ class AgentConfigTest extends Specification {
         where:
         ENV                                                                        | OPTS                                                             | MODEL               || WITHHELD
         // -- RESOLVED AND REFUSED: the key is right there, and the endpoint is not its owner's
-        [OPENAI_API_KEY: 'sk-oai']                                                 | [baseUrl: 'https://gw.corp/v1']                                  | 'openai/gpt-5-mini' || true
-        [OPENAI_API_KEY: 'sk-oai']                                                 | [baseUrl: 'https://api.anthropic.com/v1', apiProvider: 'openai'] | 'openai/gpt-5-mini' || true
-        [OPENAI_API_KEY: 'sk-oai', OPENAI_BASE_URL: 'https://openrouter.ai/api/v1']| [:]                                                              | 'openai/gpt-5-mini' || true
+        [OPENAI_API_KEY: 'sk-oai']                                                 | [baseUrl: 'https://gw.corp/v1']                                  | 'openai/gpt-6-luna' || true
+        [OPENAI_API_KEY: 'sk-oai']                                                 | [baseUrl: 'https://api.anthropic.com/v1', apiProvider: 'openai'] | 'openai/gpt-6-luna' || true
+        [OPENAI_API_KEY: 'sk-oai', OPENAI_BASE_URL: 'https://openrouter.ai/api/v1']| [:]                                                              | 'openai/gpt-6-luna' || true
         [OPENROUTER_API_KEY: 'sk-or']                                              | [apiProvider: 'openrouter']                                      | 'openai/gpt-4o'     || true
         and: 'a model id with no provider prefix names no default endpoint either, so nothing is sent'
-        [OPENAI_API_KEY: 'sk-oai']                                                 | [apiProvider: 'openai']                                          | 'gpt-5-mini'        || true
+        [OPENAI_API_KEY: 'sk-oai']                                                 | [apiProvider: 'openai']                                          | 'gpt-6-luna'        || true
         and: '-- NOTHING RESOLVED: no variable was set for the namespace at all'
-        [:]                                                                        | [baseUrl: 'https://gw.corp/v1']                                  | 'openai/gpt-5-mini' || false
-        [ANTHROPIC_API_KEY: 'sk-ant']                                              | [baseUrl: 'https://gw.corp/v1']                                  | 'openai/gpt-5-mini' || false
+        [:]                                                                        | [baseUrl: 'https://gw.corp/v1']                                  | 'openai/gpt-6-luna' || false
+        [ANTHROPIC_API_KEY: 'sk-ant']                                              | [baseUrl: 'https://gw.corp/v1']                                  | 'openai/gpt-6-luna' || false
         [STRIPE_API_KEY: 'sk-stripe']                                              | [:]                                                              | 'stripe/whatever'   || false
     }
 
     def 'a resolved or neutral credential is never reported as withheld'() {
         expect: 'tiers 1 and 2 are not gated at all, so there is nothing to withhold'
         !new AgentConfig([apiKey: 'sk-cfg', baseUrl: 'https://gw.corp/v1'], [OPENAI_API_KEY: 'sk-oai'])
-            .credentialWithheldFor('openai/gpt-5-mini')
+            .credentialWithheldFor('openai/gpt-6-luna')
         !new AgentConfig([baseUrl: 'https://gw.corp/v1'], [NXF_AGENT_API_KEY: 'sk-nxf', OPENAI_API_KEY: 'sk-oai'])
-            .credentialWithheldFor('openai/gpt-5-mini')
+            .credentialWithheldFor('openai/gpt-6-luna')
 
         and: 'nor is a provider tier the gate lets through'
-        !new AgentConfig([:], [OPENAI_API_KEY: 'sk-oai']).credentialWithheldFor('openai/gpt-5-mini')
+        !new AgentConfig([:], [OPENAI_API_KEY: 'sk-oai']).credentialWithheldFor('openai/gpt-6-luna')
         !new AgentConfig([baseUrl: 'https://api.openai.com/v1'], [OPENAI_API_KEY: 'sk-oai'])
-            .credentialWithheldFor('openai/gpt-5-mini')
+            .credentialWithheldFor('openai/gpt-6-luna')
     }
 
     def 'the D3 inference that outranks the model prefix is logged, naming both'() {
@@ -798,7 +798,7 @@ class AgentConfigTest extends Specification {
 
         when: 'the provider and the prefix agree, there is no surprise to report'
         def quiet = capture.toString().length()
-        new AgentConfig([:], [OPENAI_API_KEY: 'sk-oai']).apiKeyFor('openai/gpt-5-mini')
+        new AgentConfig([:], [OPENAI_API_KEY: 'sk-oai']).apiKeyFor('openai/gpt-6-luna')
 
         then:
         !capture.toString().substring(quiet).contains('Resolved API provider')

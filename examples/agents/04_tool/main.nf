@@ -33,7 +33,7 @@ process uppercase {
 }
 
 agent shouty {
-    model 'openai/gpt-5-mini'
+    model 'openai/gpt-6-luna'
     instruction 'Call the `uppercase` tool, then reply with only its result.'
     tools 'nf:module_run'
 

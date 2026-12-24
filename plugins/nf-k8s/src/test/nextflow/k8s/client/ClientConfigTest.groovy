@@ -173,4 +173,13 @@ class ClientConfigTest extends Specification {
         result.tokenPath == null
     }
 
+    def 'should mask the token' () {
+        expect:
+        new ClientConfig(token: TOKEN).toString().contains("token=$EXPECTED,")
+        where:
+        TOKEN               | EXPECTED
+        null                | '-'
+        'short'             | '****'
+        'my-secret-token'   | 'my-****'
+    }
 }

@@ -61,7 +61,7 @@ class CmdPluginTest extends Specification {
         when:
         def out = capture(['create'])
         then:
-        out.contains('Usage: nextflow plugin create [<plugin name> <provider name> [project path]]')
+        out.contains('Usage: nextflow plugin create [[<namespace>/]<plugin name> <provider name> [project path]]')
     }
 
     def 'should print the plugin-specific command usage for the colon form' () {

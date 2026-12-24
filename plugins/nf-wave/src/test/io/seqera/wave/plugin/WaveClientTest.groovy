@@ -30,6 +30,7 @@ import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpHandler
 import com.sun.net.httpserver.HttpServer
 import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
 import groovy.transform.CompileStatic
 import groovy.util.logging.Slf4j
 import io.seqera.wave.api.BuildCompression
@@ -47,6 +48,7 @@ import nextflow.container.resolver.ContainerMeta
 import nextflow.exception.ProcessUnrecoverableException
 import nextflow.extension.FilesEx
 import nextflow.file.FileHelper
+import nextflow.processor.TaskConfig
 import nextflow.processor.TaskRun
 import nextflow.script.bundle.ResourcesBundle
 import org.apache.commons.compress.archivers.ArchiveStreamFactory
@@ -652,7 +654,7 @@ class WaveClientTest extends Specification {
         when:
         def assets = client.resolveAssets(task, IMAGE, false)
         then:
-        client.resolveContainerConfig(ARCH) >> CONTAINER_CONFIG
+        client.resolveContainerConfig(ARCH, false) >> CONTAINER_CONFIG
         and:
         assets.containerImage == IMAGE
         assets.moduleResources == BUNDLE
@@ -864,7 +866,7 @@ class WaveClientTest extends Specification {
         then:
         1 * wave.projectResources(BIN_DIR) >> PROJECT_RES
         and:
-        1 * wave.resolveContainerConfig(ARCH) >> CONTAINER_CONFIG
+        1 * wave.resolveContainerConfig(ARCH, false) >> CONTAINER_CONFIG
         and:
         assets.moduleResources == MODULE_RES
         assets.projectResources ==  PROJECT_RES
@@ -1084,6 +1086,18 @@ class WaveClientTest extends Specification {
         [ wave:[containerConfigUrl: 'http://localhost:9901/foo.json'], \
           fusion: [enabled: true, containerConfigUrl: 'http://localhost:9901/bar.json']]\
                                                     | CONFIG_RESP.get('combined')
+        and:
+        // native Fusion mode: the compute hosts provide the Fusion client, Wave adds no Fusion layer
+        [ wave:[containerConfigUrl: 'http://localhost:9901/foo.json'], \
+          fusion: [enabled: true, containerConfigUrl: 'http://localhost:9901/bar.json'], \
+          process: [executor: 'seqera'], seqera: [executor: [fusion: [mode: 'native']]]] \
+                                                    | CONFIG_RESP.get('/foo.json')
+        and:
+        // same, with the deprecated `seqera.executor.fusionMode` name
+        [ wave:[containerConfigUrl: 'http://localhost:9901/foo.json'], \
+          fusion: [enabled: true, containerConfigUrl: 'http://localhost:9901/bar.json'], \
+          process: [executor: 'seqera'], seqera: [executor: [fusionMode: 'native']]] \
+                                                    | CONFIG_RESP.get('/foo.json')
     }
 
     def 'should resolve container config from local file' () {
@@ -1146,6 +1160,28 @@ class WaveClientTest extends Specification {
         and:
         'linux/amd64'       | true  | 'https://fusionfs.seqera.io/releases/v2.6-snap_amd64.json'
         'linux/arm64'       | true  | 'https://fusionfs.seqera.io/releases/v2.6-snap_arm64.json'
+    }
+
+    @Unroll
+    def 'should resolve snapshots from the Seqera executor hint' () {
+        given:
+        def sess = Mock(Session) {getConfig() >> [process:[executor:EXECUTOR], fusion:[enabled:true, snapshots:SNAP]] }
+        and:
+        def task = Mock(TaskRun) { getConfig() >> Mock(TaskConfig) { getHints() >> HINTS } }
+        and:
+        def wave = Spy(new WaveClient(sess))
+
+        expect:
+        wave.snapshotsEnabled(task) == EXPECTED
+
+        where:
+        EXECUTOR    | SNAP  | HINTS                                 | EXPECTED
+        'seqera'    | false | [:]                                   | false
+        'seqera'    | true  | [:]                                   | true
+        'seqera'    | false | ['seqera/fusion.snapshot': true]      | true
+        'seqera'    | true  | ['seqera/fusion.snapshot': 'false']   | false
+        'seqera'    | false | ['fusion.snapshot': true]             | true
+        'awsbatch'  | false | ['seqera/fusion.snapshot': true]      | false
     }
 
     @Unroll
@@ -1704,6 +1740,45 @@ class WaveClientTest extends Specification {
         def e = thrown(IllegalStateException)
         e.message.startsWith("Unable to connect Wave service: http://localhost:$port - cause: java.net.ConnectException")
         e.cause instanceof java.net.ConnectException
+    }
+
+    def 'should not log the platform tokens' () {
+        given:
+        SysEnv.push([:])
+        and:
+        def body = null
+        def server = HttpServer.create(new InetSocketAddress('localhost', 0), 0)
+        server.createContext('/', { HttpExchange exchange ->
+            body = new JsonSlurper().parseText(exchange.requestBody.text)
+            final resp = '{"requestId":"123"}'.bytes
+            exchange.sendResponseHeaders(200, resp.length)
+            exchange.responseBody.write(resp)
+            exchange.close()
+        } as HttpHandler)
+        server.start()
+        and:
+        def config = [
+            wave: [endpoint: "http://localhost:${server.address.port}".toString()],
+            tower: [accessToken: 'my-access-secret', refreshToken: 'my-refresh-secret', endpoint: 'http://foo.com'] ]
+        def wave = new WaveClient(Mock(Session) { getConfig() >> config })
+
+        when:
+        wave.sendRequest(new SubmitContainerTokenRequest(containerImage: 'foo:latest'))
+        then: 'tokens are sent to Wave'
+        body.towerAccessToken == 'my-access-secret'
+        body.towerRefreshToken == 'my-refresh-secret'
+        and: 'tokens are masked in the log'
+        def output = capture.toString()
+        output.contains('Wave request:')
+        output.contains('containerImage:foo:latest')
+        output.contains('towerAccessToken:my-****')
+        output.contains('towerRefreshToken:my-****')
+        !output.contains('my-access-secret')
+        !output.contains('my-refresh-secret')
+
+        cleanup:
+        server?.stop(0)
+        SysEnv.pop()
     }
 
     def 'should describe a failure with its type and cause chain' () {

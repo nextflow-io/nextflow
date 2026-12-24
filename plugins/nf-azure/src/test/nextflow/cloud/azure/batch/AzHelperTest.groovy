@@ -48,4 +48,11 @@ class AzHelperTest extends Specification {
         _ | new AzRetryConfig([delay: '10s', maxAttempts: 20, maxDelay: '200s'])
     }
 
+    def 'should not expose an invalid sas token' () {
+        when:
+        AzHelper.getOrCreateBlobServiceWithToken('foo', 'sv=1&sig=my-secret', 'https://foo.blob.core.windows.net')
+        then:
+        def e = thrown(IllegalArgumentException)
+        e.message == 'Invalid Azure blob SAS token -- offending value: sv=****'
+    }
 }

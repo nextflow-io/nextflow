@@ -18,7 +18,7 @@ record Review {
 
 // Stage 1: propose a hypothesis (String question -> Hypothesis record).
 agent hypothesizer {
-    model 'openai/gpt-5-mini'
+    model 'openai/gpt-6-luna'
     instruction 'You are a scientist. Given a question, propose ONE concrete, testable hypothesis.'
 
     input:
@@ -38,7 +38,7 @@ agent hypothesizer {
 
 // Stage 2: peer-review the hypothesis (Hypothesis -> Review record).
 agent critic {
-    model 'openai/gpt-5-mini'
+    model 'openai/gpt-6-luna'
     instruction 'You are a skeptical peer reviewer. Judge a hypothesis for plausibility and testability.'
 
     input:

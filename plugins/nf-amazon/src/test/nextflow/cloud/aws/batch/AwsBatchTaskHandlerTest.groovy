@@ -1549,4 +1549,27 @@ class AwsBatchTaskHandlerTest extends Specification {
         resultException == null
     }
 
+    def 'should mask the environment values when dumping a request' () {
+        given:
+        def env = [KeyValuePair.builder().name('FOO').value('my-secret').build()]
+        def submit = SubmitJobRequest.builder().jobName('x').containerOverrides { it.environment(env) }.build()
+        def props = new nextflow.cloud.aws.batch.model.ContainerPropertiesModel().environment(env)
+        def register = new nextflow.cloud.aws.batch.model.RegisterJobDefinitionModel().jobDefinitionName('x').containerProperties(props).toBatchRequest()
+
+        expect:
+        checkMasked(submit)
+        checkMasked(register)
+        and: 'the requests are not modified'
+        submit.containerOverrides().environment() == env
+        register.containerProperties().environment() == env
+        and: 'nothing to mask'
+        AwsBatchTaskHandler.dumpRequest(SubmitJobRequest.builder().jobName('x').build()) == 'SubmitJobRequest(JobName=x)'
+    }
+
+    private static boolean checkMasked(req) {
+        final str = AwsBatchTaskHandler.dumpRequest(req)
+        assert str.contains('KeyValuePair(Name=FOO, Value=****)')
+        assert !str.contains('my-secret')
+        return true
+    }
 }

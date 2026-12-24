@@ -18,8 +18,7 @@ package nextflow.util
 
 import groovy.transform.CompileStatic
 import nextflow.SysEnv
-import org.fusesource.jansi.Ansi
-import static org.fusesource.jansi.Ansi.*
+import static nextflow.util.Ansi.*
 
 /**
  * Utility class for ANSI color formatting
@@ -139,7 +138,7 @@ class ColorUtil {
     }
 
     /**
-     * Parse color name to Jansi Color enum
+     * Parse color name to ANSI Color enum
      */
     private static Color parseColor(String colorName) {
         switch (colorName) {

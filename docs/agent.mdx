@@ -29,7 +29,7 @@ export OPENAI_API_KEY="sk-..."
 ```nextflow
 // main.nf
 agent qa {
-    model 'openai/gpt-5-mini'
+    model 'openai/gpt-6-luna'
     instruction 'You are a concise scientific assistant.'
 
     input:
@@ -77,7 +77,7 @@ Maximum number of iterations in the tool-calling loop (default: `20`).
 
 ##### `model`
 
-The language model, specified as `<provider>/<model>`, e.g. `openai/gpt-5-mini`. The prefix selects the chat-model backend; for `openai/` it is the OpenAI wire protocol.
+The language model, specified as `<provider>/<model>`, e.g. `openai/gpt-6-luna`. The prefix selects the chat-model backend; for `openai/` it is the OpenAI wire protocol.
 
 ##### `skills`
 
@@ -197,7 +197,7 @@ record Answer {
 }
 
 agent qa {
-    model 'openai/gpt-5-mini'
+    model 'openai/gpt-6-luna'
 
     input:
     question: String
@@ -249,7 +249,7 @@ process uppercase {
 }
 
 agent shouty {
-    model 'openai/gpt-5-mini'
+    model 'openai/gpt-6-luna'
     instruction 'To uppercase text call the `uppercase` tool, then reply with only the result.'
     tools 'nf:module_run'
 
@@ -284,7 +284,7 @@ For example:
 
 ```nextflow
 agent reporter {
-    model 'openai/gpt-5-mini'
+    model 'openai/gpt-6-luna'
     skills 'sequence-report'
 
     input:
@@ -343,7 +343,7 @@ The `agent` scope supports both *agent options* (next section) and *task directi
 agent {
     // agent options
     runner = 'pi'
-    model = 'openai/gpt-5-mini'
+    model = 'openai/gpt-6-luna'
     apiKey = secrets.LLM_KEY
 
     // task directives
@@ -533,7 +533,7 @@ $ nextflow lineage view lid://c47bf9183c56715c9bca1a67a4acdc68
       "mode": "standard"
     },
     "runner": "pi",
-    "model": "openai/gpt-5-mini",
+    "model": "openai/gpt-6-luna",
     "resolvedModel": null,
     "instruction": "You are a precise scientific analyst. Be concise and honest about uncertainty.",
     "goal": null,

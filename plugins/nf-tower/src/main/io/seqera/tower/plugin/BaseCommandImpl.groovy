@@ -84,7 +84,6 @@ class BaseCommandImpl {
     private Map unifyComputeEnvDescription(Map computeEnv) {
         if (computeEnv && !computeEnv.workDir) {
             final config = computeEnv?.config as Map
-            log.debug("Config $config")
             computeEnv.workDir = config?.workDir as String
         }
         return computeEnv
