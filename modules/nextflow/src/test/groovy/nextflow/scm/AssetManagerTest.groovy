@@ -1141,5 +1141,13 @@ class AssetManagerTest extends Specification {
         manager.getLocalPath().toString().contains('1c3e9e7404127514d69369cd87f8036830f5cf64')
     }
 
-
+    def 'should not log the credentials of a git url' () {
+        when:
+        def result = new AssetManager().resolveNameFromGitUrl('https://me:my-secret-token@github.com/foo/bar.git')
+        then:
+        result == 'foo/bar'
+        and:
+        capture.toString().contains('Repository URL:')
+        !capture.toString().contains('my-secret-token')
+    }
 }

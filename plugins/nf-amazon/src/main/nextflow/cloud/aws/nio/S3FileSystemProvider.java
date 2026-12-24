@@ -69,7 +69,6 @@ import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Sets;
 import nextflow.cloud.aws.AwsClientFactory;
 import nextflow.cloud.aws.config.AwsConfig;
-import nextflow.cloud.aws.nio.util.IOUtils;
 import nextflow.cloud.aws.nio.util.S3MultipartOptions;
 import nextflow.cloud.aws.nio.util.S3ObjectId;
 import nextflow.cloud.aws.nio.util.S3ObjectSummaryLookup;
@@ -371,14 +370,20 @@ public class S3FileSystemProvider extends FileSystemProvider implements FileSyst
         // we resolve to a file inside the temp folder with the s3path name
         final Path tempFile = createTempDir().resolve(path.getFileName().toString());
 
-        try {
-            InputStream is = s3Path.getFileSystem().getClient()
-                    .getObject(s3Path.getBucket(), s3Path.getKey());
+        try (ResponseInputStream<GetObjectResponse> is = s3Path.getFileSystem().getClient()
+                .getObject(s3Path.getBucket(), s3Path.getKey())) {
 
             if (is == null)
                 throw new IOException(String.format("The specified path is a directory: %s", path));
 
-            Files.write(tempFile, IOUtils.toByteArray(is));
+            try {
+                Files.copy(is, tempFile);
+            }
+            catch (IOException | RuntimeException e) {
+                // abort instead of draining the rest of the object on close
+                is.abort();
+                throw e;
+            }
         }
         catch (NoSuchFileException e) {
             // When opening for CREATE/CREATE_NEW the remote object is allowed to not exist yet
@@ -394,6 +399,7 @@ public class S3FileSystemProvider extends FileSystemProvider implements FileSyst
         final SeekableByteChannel seekable = Files .newByteChannel(tempFile, options);
         final List<Tag> tags = ((S3Path) path).getTagsList();
         final String contentType = ((S3Path) path).getContentType();
+        final boolean writable = options.contains(StandardOpenOption.WRITE) || options.contains(StandardOpenOption.APPEND);
 
         return new SeekableByteChannel() {
             @Override
@@ -410,15 +416,10 @@ public class S3FileSystemProvider extends FileSystemProvider implements FileSyst
                 seekable.close();
                 // upload the content where the seekable ends (close)
                 if (Files.exists(tempFile)) {
-                    try (InputStream stream = Files.newInputStream(tempFile)) {
-                        /*
-                         FIXME: if the stream is {@link InputStream#markSupported()} i can reuse the same stream
-                         and evict the close and open methods of probeContentType. By this way:
-                         metadata.setContentType(new Tika().detect(stream, tempFile.getFileName().toString()));
-                        */
+                    if (writable) {
                         s3Path.getFileSystem()
                                 .getClient()
-                                .putObject(s3Path.getBucket(), s3Path.getKey(), stream, tags, contentType, Files.size(tempFile));
+                                .putObject(s3Path.getBucket(), s3Path.getKey(), tempFile, tags, contentType);
                     }
                 }
                 else {

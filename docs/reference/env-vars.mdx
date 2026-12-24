@@ -318,6 +318,12 @@ JSON plugin indexes, such as the [legacy plugin index](https://github.com/nextfl
 
 Defines the default behavior of `publishDir.failOnError` setting. See [publishDir][process-publishdir] directive for more information.
 
+##### `NXF_REGISTRY_TOKEN`
+
+<AddedInVersion version="26.04" />
+
+The API key for the primary (first) registry in [`registry.url`][config-registry], and for the [`module publish -registry`][module-publish] target. The other registries get no key. Used when `registry.apiKey` is not set.
+
 ##### `NXF_RETRY_POLICY_DELAY`
 
 <AddedInVersion version="25.10" />
@@ -551,6 +557,8 @@ Forces the terminal width of ANSI-formatted log output. Overrides automatic term
 [agent-provider]: ../agent#the-api-provider
 [cache-stores]: ../cache-and-resume#cache-stores
 [cli-run-registry]: ./cli/run#registry-pipelines
+[config-registry]: ./config/registry
+[module-publish]: ./cli/module#module-publish
 [process-conda]: ./process/directives/conda
 [process-publishdir]: ./process/directives/publish-dir
 [process-spack]: ./process/directives/spack

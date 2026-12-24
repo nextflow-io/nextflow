@@ -352,6 +352,21 @@ class SeqeraBatchSubmitterTest extends Specification {
         submissions.any { it.taskCount == 0 }
     }
 
+    def 'should not send keep-alive once the run is terminated'() {
+        given:
+        def client = Mock(SchedClient)
+        def submitter = new SeqeraBatchSubmitter(client, TEST_RUN, Duration.of('50ms'), Duration.of('100ms'))
+        submitter.runTerminated = true
+
+        when:
+        submitter.start()
+        sleep 500
+        submitter.shutdown()
+
+        then:
+        0 * client.createTasks(_, _)
+    }
+
     def 'should not send keep-alive when tasks are being submitted regularly'() {
         given:
         def submissions = [].asSynchronized()
