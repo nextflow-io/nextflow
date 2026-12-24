@@ -1667,4 +1667,20 @@ class GoogleBatchTaskHandlerTest extends Specification {
         'h?-standard-88'      | 'local-ssd'          // 'h?' does not match regex ^h3-.*$, so not classified as h3
     }
 
+    def 'should mask the environment values when dumping a request' () {
+        given:
+        def env = com.google.cloud.batch.v1.Environment.newBuilder().putVariables('FOO', 'my-secret')
+        def runnable = com.google.cloud.batch.v1.Runnable.newBuilder().setEnvironment(env)
+        def spec = com.google.cloud.batch.v1.TaskSpec.newBuilder().addRunnables(runnable)
+        def req = com.google.cloud.batch.v1.Job.newBuilder().addTaskGroups(com.google.cloud.batch.v1.TaskGroup.newBuilder().setTaskSpec(spec)).build()
+
+        when:
+        def str = GoogleBatchTaskHandler.dumpRequest(req)
+        then:
+        str.contains('FOO')
+        str.contains('****')
+        !str.contains('my-secret')
+        and: 'the request is not modified'
+        req.toString().contains('my-secret')
+    }
 }

@@ -14,24 +14,23 @@
  * limitations under the License.
  */
 
-package nextflow.util
+package nextflow.cli;
 
-import groovy.transform.Canonical
-import groovy.transform.CompileStatic
+import com.beust.jcommander.Parameters;
 
 /**
- * Model the logging-related CLI options used to configure the logger.
- *
- * @author Ben Sherman <bentshermann@gmail.com>
+ * Stub for the removed `console` command.
  */
-@Canonical
-@CompileStatic
-class LoggerOptions {
-    boolean ansiLog
-    boolean background
-    List<String> debug
-    String logFile
-    boolean quiet
-    String syslog
-    List<String> trace
+@Parameters
+public class CmdConsole extends CmdRemoved {
+
+    public static final String NAME = "console";
+
+    @Override
+    public String getName() { return NAME; }
+
+    @Override
+    public String getMessage() {
+        return "The `console` command has been removed";
+    }
 }

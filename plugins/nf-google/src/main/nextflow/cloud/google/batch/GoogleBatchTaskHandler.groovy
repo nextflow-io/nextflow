@@ -59,6 +59,7 @@ import nextflow.processor.TaskProcessor
 import nextflow.processor.TaskRun
 import nextflow.processor.TaskStatus
 import nextflow.trace.TraceRecord
+import nextflow.util.StringUtils
 import nextflow.util.TestOnly
 /**
  * Implements a task handler for Google Batch executor
@@ -213,7 +214,7 @@ class GoogleBatchTaskHandler extends TaskHandler implements FusionAwareTask {
          * create submit request
          */
         final req = newSubmitRequest(task, spec0(launcher))
-        log.trace "[GOOGLE BATCH] new job request > $req"
+        log.trace "[GOOGLE BATCH] new job request > ${dumpRequest(req)}"
         final resp = client.submitJob(jobId, req)
         final uid = resp.getUid()
         updateStatus(jobId, '0', uid)
@@ -328,6 +329,22 @@ class GoogleBatchTaskHandler extends TaskHandler implements FusionAwareTask {
         }
 
         return taskGroup.build()
+    }
+
+    /**
+     * Render a job request masking the environment values, because they can hold credentials
+     */
+    static protected String dumpRequest(Job req) {
+        final result = req.toBuilder()
+        for( TaskGroup.Builder group : result.getTaskGroupsBuilderList() ) {
+            for( Runnable.Builder runnable : group.getTaskSpecBuilder().getRunnablesBuilderList() ) {
+                if( !runnable.hasEnvironment() )
+                    continue
+                final env = runnable.getEnvironmentBuilder()
+                env.putAllVariables(StringUtils.redactValues(env.getVariablesMap()))
+            }
+        }
+        return result.build().toString()
     }
 
     /**

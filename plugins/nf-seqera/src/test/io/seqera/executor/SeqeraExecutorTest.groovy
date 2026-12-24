@@ -26,12 +26,14 @@ import io.seqera.sched.api.schema.v1b1.GetRunResponseV1b1
 import io.seqera.sched.api.schema.v1b1.PredictionModelV1b1
 import io.seqera.sched.api.schema.v1b1.RunV1b1
 import io.seqera.sched.api.schema.v1b1.SchedulingV1b1
+import io.seqera.sched.api.schema.v1b1.TaskSubmissionV1b1
 import io.seqera.sched.client.SchedClient
 import io.seqera.sched.client.SchedClientConfig
 import nextflow.Session
 import nextflow.SysEnv
 import nextflow.platform.PlatformHelper
 import nextflow.script.WorkflowMetadata
+import nextflow.util.Duration
 import spock.lang.Specification
 
 /**
@@ -821,6 +823,204 @@ class SeqeraExecutorTest extends Specification {
         executor.batchSubmitter?.shutdown()
     }
 
+
+    def 'createRun joins the run given by the launcher instead of creating one'() {
+        given:
+        SysEnv.push([(SeqeraExecutor.RUN_ID_ENV): 'run-given'])
+        def mockClient = Mock(SchedClient)
+        def platformMeta = Mock(nextflow.script.PlatformMetadata) {
+            getWorkflowId() >> 'wf-1'
+        }
+        def session = Mock(Session) {
+            getConfig() >> [tower: [:], process: [resourceLabels: [team: 'a']]]
+            getWorkflowMetadata() >> Mock(WorkflowMetadata) { getPlatform() >> platformMeta }
+            getAutoResourceLabels() >> ['nextflow.io/projectName': 'my-project']
+        }
+        def executor = new SeqeraExecutor()
+        executor.session = session
+        executor.@seqeraConfig = new ExecutorOpts(endpoint: 'https://sched.example.com', batchFlushInterval: '100ms')
+        executor.@client = mockClient
+
+        when:
+        executor.createRun()
+
+        then:
+        0 * mockClient.createRun(_)
+        1 * platformMeta.setSchedRunId('run-given')
+        and:
+        executor.runId == 'run-given'
+        executor.workflowId == 'wf-1'
+        executor.batchSubmitter != null
+        // the given run carries none of these labels, so every task must send its full set
+        executor.runResourceLabels.isEmpty()
+
+        cleanup:
+        executor.batchSubmitter?.shutdown()
+    }
+
+    def 'createRun keeps the prediction model the scheduler resolved for the given run'() {
+        given:
+        SysEnv.push([(SeqeraExecutor.RUN_ID_ENV): 'run-given'])
+        def mockClient = Mock(SchedClient) {
+            getRun('run-given') >> new GetRunResponseV1b1().run(new RunV1b1().scheduling(new SchedulingV1b1().predictionModel(PredictionModelV1b1.QR_V3)))
+        }
+        def session = Mock(Session) {
+            getConfig() >> [tower: [:]]
+            getWorkflowMetadata() >> Mock(WorkflowMetadata) { getPlatform() >> null }
+        }
+        def executor = new SeqeraExecutor()
+        executor.session = session
+        executor.@seqeraConfig = new ExecutorOpts(endpoint: 'https://sched.example.com', batchFlushInterval: '100ms')
+        executor.@client = mockClient
+
+        when:
+        executor.createRun()
+
+        then: 'the launcher set the model on the run, from the compute environment'
+        0 * mockClient.createRun(_)
+        executor.getRunPredictionModel() == 'qr/v3'
+
+        cleanup:
+        executor.batchSubmitter?.shutdown()
+    }
+
+    def 'terminateRun ends a run it created but not one the launcher gave it'() {
+        given:
+        SysEnv.push(env)
+        def mockClient = Mock(SchedClient) {
+            createRun(_) >> new CreateRunResponseV1b1().id('run-created')
+        }
+        def session = Mock(Session) {
+            getConfig() >> [tower: [:]]
+            getWorkflowMetadata() >> Mock(WorkflowMetadata) { getPlatform() >> null }
+            getWorkDir() >> java.nio.file.Paths.get('/work')
+            getRunName() >> 'test-run'
+        }
+        def executor = new SeqeraExecutor()
+        executor.session = session
+        executor.@seqeraConfig = new ExecutorOpts(endpoint: 'https://sched.example.com', batchFlushInterval: '100ms', backend: [type: 'aws', region: 'eu-west-1'])
+        executor.@client = mockClient
+        executor.createRun()
+
+        when:
+        executor.terminateRun()
+
+        then:
+        calls * mockClient.terminateRun(_, _)
+        executor.runId == runId
+
+        cleanup:
+        executor.batchSubmitter?.shutdown()
+
+        where:
+        env                                             | runId         | calls
+        [:]                                             | 'run-created' | 1
+        [(SeqeraExecutor.RUN_ID_ENV): 'run-given']      | 'run-given'   | 0
+    }
+
+    def 'should not terminate the run on kill when the session is not aborted'() {
+        given:
+        SysEnv.push([:])
+        def client = Mock(SchedClient)
+        def executor = new SeqeraExecutor()
+        executor.session = Mock(Session) { isAborted() >> false }
+        executor.@client = client
+        executor.@runId = 'run-1'
+
+        when:
+        def result = executor.terminateRunOnAbort()
+
+        then:
+        !result
+        and:
+        0 * client.terminateRun(_, _)
+    }
+
+    def 'should terminate the run once on abort'() {
+        given:
+        SysEnv.push([:])
+        def client = Mock(SchedClient)
+        def executor = new SeqeraExecutor()
+        executor.session = Mock(Session) { isAborted() >> true }
+        executor.@client = client
+        executor.@runId = 'run-1'
+
+        when:
+        def first = executor.terminateRunOnAbort()
+        def second = executor.terminateRunOnAbort()
+        and:
+        executor.terminateRun()
+
+        then:
+        first
+        second
+        and:
+        1 * client.terminateRun('run-1', _)
+    }
+
+    def 'should fall back to the task cancel when the run termination fails on abort'() {
+        given:
+        SysEnv.push([:])
+        def client = Mock(SchedClient)
+        def executor = new SeqeraExecutor()
+        executor.session = Mock(Session) { isAborted() >> true }
+        executor.@client = client
+        executor.@runId = 'run-1'
+
+        when:
+        def first = executor.terminateRunOnAbort()
+        def second = executor.terminateRunOnAbort()
+
+        then:
+        !first
+        !second
+        and:
+        1 * client.terminateRun('run-1', _) >> { throw new RuntimeException('boom') }
+    }
+
+    def 'should cancel the tasks one by one on abort in a joined run'() {
+        given:
+        SysEnv.push([:])
+        def client = Mock(SchedClient)
+        def executor = new SeqeraExecutor()
+        executor.session = Mock(Session) { isAborted() >> true }
+        executor.@client = client
+        executor.@runId = 'run-given'
+        executor.@givenRun = true
+        executor.@batchSubmitter = new SeqeraBatchSubmitter(client, 'run-given', Duration.of('10s'))
+
+        when:
+        def result = executor.terminateRunOnAbort()
+
+        then: 'the run is left to its launcher, so each task sends its own cancel'
+        !result
+        0 * client.terminateRun(_, _)
+        executor.batchSubmitter.discardPending
+    }
+
+    def 'should not send the queued tasks on abort in a joined run'() {
+        given:
+        SysEnv.push([:])
+        def client = Mock(SchedClient)
+        def handler = Mock(SeqeraTaskHandler)
+        def executor = new SeqeraExecutor()
+        executor.session = Mock(Session) { isAborted() >> true }
+        executor.@client = client
+        executor.@runId = 'run-given'
+        executor.@givenRun = true
+        def submitter = new SeqeraBatchSubmitter(client, 'run-given', Duration.of('10s'))
+        executor.@batchSubmitter = submitter
+        submitter.start()
+        submitter.submit(handler, new TaskSubmissionV1b1().image('img1'))
+
+        when:
+        executor.shutdown()
+
+        then: 'the queued task is failed, not started in the still active run'
+        0 * client.createTasks(_, _)
+        0 * client.terminateRun(_, _)
+        1 * handler.onBatchSubmitFailure(_)
+    }
 
     /**
      * Builds a SchedClientConfig through the same code {@link SeqeraExecutor#createClient()}

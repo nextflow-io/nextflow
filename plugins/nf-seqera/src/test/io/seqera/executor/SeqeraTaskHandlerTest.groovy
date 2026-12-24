@@ -16,6 +16,8 @@
 
 package io.seqera.executor
 
+import test.OutputCapture
+import org.junit.Rule
 import com.google.common.hash.HashCode
 import io.seqera.config.ExecutorOpts
 import io.seqera.config.SchedulingOpts
@@ -59,6 +61,9 @@ import java.time.ZoneOffset
  * @author Paolo Di Tommaso <paolo.ditommaso@gmail.com>
  */
 class SeqeraTaskHandlerTest extends Specification {
+
+    @Rule
+    OutputCapture capture = new OutputCapture()
 
     def 'should return null for getMachineInfo when cachedTask is null'() {
         given:
@@ -1294,6 +1299,58 @@ class SeqeraTaskHandlerTest extends Specification {
         captured.getLabels() == [region: 'us-east-1']
     }
 
+    def 'submit sends the snapshot setting even when snapshots are off'() {
+        given:
+        TaskSubmissionV1b1 captured = null
+        def batchSubmitter = Mock(SeqeraBatchSubmitter) {
+            submit(_, _) >> { args -> captured = args[1] as TaskSubmissionV1b1 }
+        }
+        def taskConfig = Mock(TaskConfig) {
+            getCpus() >> 2
+            getMemory() >> MemoryUnit.of('1 GB')
+            getAccelerator() >> null
+            getResourceLabels() >> [team: 'a', region: 'us-east-1']
+            getResourceLimit('memory') >> null
+            getResourceLimit('cpus') >> null
+            getDisk() >> null
+        }
+        def taskRun = Mock(TaskRun) {
+            getConfig() >> taskConfig
+            getWorkDir() >> Paths.get('/work/ab/cd1234')
+            getWorkDirStr() >> '/work/ab/cd1234'
+            getContainer() >> 'docker.io/library/alpine:3'
+            getContainerPlatform() >> 'linux/amd64'
+            getId() >> TaskId.of(1)
+            getHash() >> HashCode.fromInt(1)
+            lazyName() >> 'sample_task'
+        }
+        def executor = Mock(SeqeraExecutor) {
+            getClient() >> Mock(SchedClient)
+            getBatchSubmitter() >> batchSubmitter
+            getSeqeraConfig() >> Mock(ExecutorOpts) {
+                getMachine() >> null
+                getTaskEnvironment() >> [:]
+            }
+            getRunResourceLabels() >> [team: 'a']
+            ensureRunCreated() >> {}
+        }
+        def handler = Spy(new SeqeraTaskHandler(taskRun, executor)) {
+            fusionEnabled() >> true
+            fusionLauncher() >> Mock(nextflow.fusion.FusionScriptLauncher) {
+                fusionEnv() >> [:]
+            }
+            fusionSubmitCli() >> ['/bin/sh', '-c', 'true']
+        }
+
+        when:
+        handler.submit()
+
+        then:
+        captured != null
+        // a run created by the launcher may have snapshots on, so off must be sent explicitly
+        captured.getFusion().getSnapshot() == false
+    }
+
     def 'submit maps secret directive names to tower-<workflowId> references'() {
         given:
         TaskSubmissionV1b1 captured = null
@@ -1770,14 +1827,10 @@ class SeqeraTaskHandlerTest extends Specification {
     @Unroll
     def 'should map the task fusion settings' () {
         expect:
-        SeqeraTaskHandler.toFusion(HINT, ENABLED)?.getSnapshot() == EXPECTED
+        SeqeraTaskHandler.toFusion(ENABLED).getSnapshot() == ENABLED
 
         where:
-        HINT    | ENABLED | EXPECTED
-        null    | false   | null      // no hint, snapshots off: inherit the run setting (off)
-        null    | true    | true
-        false   | false   | false     // hinted off: sent explicitly, overriding a run with snapshots on
-        true    | true    | true
+        ENABLED << [false, true]
     }
 
     def 'should reject negative max spot attempts' () {
@@ -1847,5 +1900,130 @@ class SeqeraTaskHandlerTest extends Specification {
             containerMeta() >> null
         }
         return new SeqeraTaskHandler(taskRun, executor)
+    }
+
+    def 'should skip the task cancel when the run is terminated on abort'() {
+        given:
+        def client = Mock(SchedClient)
+        def executor = Mock(SeqeraExecutor) {
+            getClient() >> client
+        }
+        def handler = new SeqeraTaskHandler(Mock(TaskRun) { getWorkDir() >> Paths.get('/work/ab/cd') }, executor)
+        handler.taskId = 'tsk-1'
+
+        when:
+        handler.killTask()
+
+        then:
+        1 * executor.terminateRunOnAbort() >> true
+        0 * client.cancelTask(_)
+    }
+
+    def 'should cancel the task when the run is not terminated'() {
+        given:
+        def client = Mock(SchedClient)
+        def executor = Mock(SeqeraExecutor) {
+            getClient() >> client
+        }
+        def handler = new SeqeraTaskHandler(Mock(TaskRun) { getWorkDir() >> Paths.get('/work/ab/cd') }, executor)
+        handler.taskId = 'tsk-1'
+
+        when:
+        handler.killTask()
+
+        then:
+        1 * executor.terminateRunOnAbort() >> false
+        1 * client.cancelTask('tsk-1')
+    }
+
+    def 'should cancel the task one by one on abort in a joined run'() {
+        given:
+        def client = Mock(SchedClient)
+        def executor = new SeqeraExecutor()
+        executor.session = Mock(nextflow.Session) { isAborted() >> true }
+        executor.@client = client
+        executor.@runId = 'run-given'
+        executor.@givenRun = true
+        def handler = new SeqeraTaskHandler(Mock(TaskRun) { getWorkDir() >> Paths.get('/work/ab/cd') }, executor)
+        handler.taskId = 'tsk-1'
+
+        when:
+        handler.killTask()
+
+        then: 'the run is the launcher\'s, so the task is cancelled on its own'
+        0 * client.terminateRun(_, _)
+        1 * client.cancelTask('tsk-1')
+    }
+
+    def 'should cancel a task killed while its batch was being sent once it gets its id'() {
+        given:
+        def client = Mock(SchedClient)
+        def executor = Mock(SeqeraExecutor) {
+            getClient() >> client
+            terminateRunOnAbort() >> false
+        }
+        def handler = new SeqeraTaskHandler(Mock(TaskRun) { getWorkDir() >> Paths.get('/work/ab/cd'); lazyName() >> 'foo' }, executor)
+
+        when: 'killed before the scheduler returns the task id'
+        handler.killTask()
+
+        then:
+        0 * client.cancelTask(_)
+
+        when: 'the id is set'
+        handler.setBatchTaskId('tsk-2')
+
+        then:
+        1 * client.cancelTask('tsk-2')
+    }
+
+    def 'should not cancel a task that was not killed when it gets its id'() {
+        given:
+        def client = Mock(SchedClient)
+        def executor = Mock(SeqeraExecutor) {
+            getClient() >> client
+        }
+        def handler = new SeqeraTaskHandler(Mock(TaskRun) { getWorkDir() >> Paths.get('/work/ab/cd'); lazyName() >> 'foo' }, executor)
+
+        when:
+        handler.setBatchTaskId('tsk-3')
+
+        then:
+        0 * client.cancelTask(_)
+        0 * executor.terminateRunOnAbort()
+    }
+
+    def 'should submit the task environment without logging its values' () {
+        given:
+        TaskSubmissionV1b1 submitted = null
+        def executor = Mock(SeqeraExecutor) {
+            getClient() >> Mock(SchedClient)
+            getBatchSubmitter() >> Mock(SeqeraBatchSubmitter) { submit(_, _) >> { handler, task -> submitted = task } }
+            getSeqeraConfig() >> Mock(ExecutorOpts) { getTaskEnvironment() >> [MY_VAR: 'my-secret-value'] }
+            getRunResourceLabels() >> [:]
+        }
+        def taskRun = Mock(TaskRun) {
+            getWorkDir() >> Paths.get('/work/ab/cd1234')
+            getWorkDirStr() >> '/work/ab/cd1234'
+            getConfig() >> Mock(TaskConfig) { getCpus() >> 1 }
+            getContainer() >> 'ubuntu:latest'
+            lazyName() >> 'test_task'
+            getId() >> TaskId.of(42)
+            getHash() >> HashCode.fromString('abcd1234')
+        }
+        def handler = Spy(new SeqeraTaskHandler(taskRun, executor)) {
+            fusionEnabled() >> true
+            fusionSubmitCli() >> ['true']
+            fusionLauncher() >> Mock(nextflow.fusion.FusionScriptLauncher) { fusionEnv() >> [FUSION_LICENSE_TOKEN: 'my-license-token'] }
+        }
+
+        when:
+        handler.submit()
+        then:
+        submitted.getEnvironment() == [MY_VAR: 'my-secret-value', FUSION_LICENSE_TOKEN: 'my-license-token']
+        and:
+        capture.toString().contains('environment: [MY_VAR:my-****, FUSION_LICENSE_TOKEN:my-****]')
+        !capture.toString().contains('my-secret-value')
+        !capture.toString().contains('my-license-token')
     }
 }

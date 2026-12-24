@@ -1158,4 +1158,14 @@ class AssetManagerTest extends Specification {
         where:
         name << ['acme/hello', 'https://github.com/acme/hello']
     }
+
+    def 'should not log the credentials of a git url' () {
+        when:
+        def result = new AssetManager().resolveNameFromGitUrl('https://me:my-secret-token@github.com/foo/bar.git')
+        then:
+        result == 'foo/bar'
+        and:
+        capture.toString().contains('Repository URL:')
+        !capture.toString().contains('my-secret-token')
+    }
 }

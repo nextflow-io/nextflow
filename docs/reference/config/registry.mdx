@@ -13,7 +13,7 @@ By default, only the public Nextflow registry (`https://registry.nextflow.io/api
 
 ##### `registry.apiKey`
 
-The API key used to authenticate with the registry. When not set, the `NXF_REGISTRY_TOKEN` environment variable is used.
+The API key for the primary (first) registry in `registry.url`, and for the `module publish -registry` target. The other registries get no key. When not set, the `NXF_REGISTRY_TOKEN` environment variable is used.
 
 ##### `registry.url`
 

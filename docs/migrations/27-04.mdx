@@ -55,6 +55,10 @@ export NXF_OPTS="-XX:TieredStopAtLevel=4 -XX:+UseG1GC"
 
 Use `nextflow self-update -clean` to delete every installed Nextflow version except the current one. Plugins are not removed. See [`self-update`][cli-self-update-clean] for details.
 
+### Plugins from private registries
+
+A private registry in `registry.url` can now serve plugins. Nextflow sends the [`registry.apiKey`][config-registry] (or `NXF_REGISTRY_TOKEN`) to the primary (first) registry when it fetches plugin metadata and downloads plugins, as it does for modules and pipelines. A plugin download sends the key only to the host of the registry, so a redirect to storage, such as an S3 presigned URL, does not receive it.
+
 ## Breaking changes
 
 - The `console` command and the `nf-console` plugin were removed.
@@ -112,6 +116,7 @@ Use `nextflow self-update -clean` to delete every installed Nextflow version exc
 [config-mail-smtp-connectiontimeout]: ../reference/config/mail#mailsmtpconnectiontimeout
 [config-mail-smtp-timeout]: ../reference/config/mail#mailsmtptimeout
 [config-mail-smtp-writetimeout]: ../reference/config/mail#mailsmtpwritetimeout
+[config-registry]: ../reference/config/registry
 [executor-seqera]: ../reference/executor/seqera
 [env-vars-NXF_OPTS]: ../reference/env-vars#nxf_opts
 [env-vars-NXF_PLUGINS_REGISTRY_URL]: ../reference/env-vars#nxf_plugins_registry_url
