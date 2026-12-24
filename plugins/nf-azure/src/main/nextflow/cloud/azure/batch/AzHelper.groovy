@@ -40,6 +40,7 @@ import nextflow.cloud.azure.config.AzConfig
 import nextflow.cloud.azure.config.AzRetryConfig
 import nextflow.cloud.azure.nio.AzPath
 import nextflow.util.Duration
+import nextflow.util.StringUtils
 /**
  * Azure helper functions
  *
@@ -175,9 +176,9 @@ class AzHelper {
         if( !sasToken )
             throw new IllegalArgumentException("Missing Azure blob SAS token")
         if( sasToken.length()<100 )
-            throw new IllegalArgumentException("Invalid Azure blob SAS token -- offending value: $sasToken")
+            throw new IllegalArgumentException("Invalid Azure blob SAS token -- offending value: ${StringUtils.redact(sasToken)}")
 
-        log.debug "Creating Azure blob storage client -- accountName: $accountName; sasToken: ${sasToken?.substring(0,10)}.."
+        log.debug "Creating Azure blob storage client -- accountName: $accountName; sasToken: ${StringUtils.redact(sasToken)}"
 
         return new BlobServiceClientBuilder()
                 .endpoint(endpoint)

@@ -93,7 +93,7 @@ class StringUtilsTest extends Specification {
         [foo: [towerLicense:'hola']]            | [foo: [towerLicense:'****']]
         [url: 'redis://host:port']              | [url: 'redis://host:port']
         [url: 'redis://secret@host:port']       | [url: 'redis://****@host:port']
-        [url: 'ftp://secretlong@host:port/x/y'] | [url: 'ftp://sec****@host:port/x/y']
+        [url: 'ftp://secretlong@host:port/x/y'] | [url: 'ftp://****@host:port/x/y']
         [providers:[github:[auth:'12345']]]     | [providers:[github:[auth:'****']]]
         [AZURE_STORAGE_ACCOUNT_KEY:'1234567890'] | [AZURE_STORAGE_ACCOUNT_KEY:'****']
         [sortKey:'name', region:'eu']           | [sortKey:'name', region:'eu']
@@ -227,6 +227,7 @@ class StringUtilsTest extends Specification {
         'hi'                    | 'hi'
         'http://foo/bar'        | 'http://foo/bar'
         'http://secret@foo/bar' | 'http://****@foo/bar'
+        'http://a:longsecret@foo/bar' | 'http://****@foo/bar'
     }
 
     def 'should check ipv6' () {
@@ -258,5 +259,31 @@ class StringUtilsTest extends Specification {
         '127.0.0.0'             | '8000'    | '127.0.0.0:8000'
         '2001:db8:42:1::1:443'  | null      | '2001:db8:42:1::1:443'
         '2001:db8:42:1::1:443'  | '8000'    | '[2001:db8:42:1::1:443]:8000'
+    }
+
+    def 'should redact all map values' () {
+        expect:
+        StringUtils.redactValues(null) == null
+        StringUtils.redactValues([:]) == [:]
+        StringUtils.redactValues([FOO: 'short', BAR: 'a-long-value', EMPTY: '', NONE: null]) == [FOO: '****', BAR: 'a-l****', EMPTY: '(empty)', NONE: '(null)']
+    }
+
+    @Unroll
+    def 'should redact url user info' () {
+        expect:
+        StringUtils.redactUserInfo(TEXT) == EXPECTED
+
+        where:
+        TEXT                                                    | EXPECTED
+        null                                                    | null
+        'nextflow run foo/bar -r dev'                           | 'nextflow run foo/bar -r dev'
+        'nextflow run https://github.com/foo/bar'               | 'nextflow run https://github.com/foo/bar'
+        'nextflow run https://me:secret@github.com/foo -r x@y'  | 'nextflow run https://****@github.com/foo -r x@y'
+        'run https://a-long-token$1@github.com/foo'             | 'run https://****@github.com/foo'
+        'run https://a:longsecret@github.com/foo'               | 'run https://****@github.com/foo'
+        'run ssh://me:pass@server/project'                      | 'run ssh://****@server/project'
+        'nextflow run https://secret@github.com/foo'            | 'nextflow run https://****@github.com/foo'
+        'a http://u:p@x.com/1 b https://u:p@y.com/2'            | 'a http://****@x.com/1 b https://****@y.com/2'
+        '--in https://x.com/a@b'                                | '--in https://x.com/a@b'
     }
 }

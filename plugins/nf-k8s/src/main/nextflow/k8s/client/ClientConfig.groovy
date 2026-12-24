@@ -18,6 +18,7 @@ package nextflow.k8s.client
 
 import groovy.util.logging.Slf4j
 import nextflow.util.Duration
+import nextflow.util.StringUtils
 
 import javax.net.ssl.KeyManager
 import java.nio.file.Path
@@ -94,8 +95,7 @@ class ClientConfig {
     }
 
     private String cut(String str) {
-        if( !str ) return '-'
-        return str.size()<10 ? str : str[0..10].toString() + '..'
+        return str ? StringUtils.redact(str) : '-'
     }
 
     private String cut(byte[] bytes) {
