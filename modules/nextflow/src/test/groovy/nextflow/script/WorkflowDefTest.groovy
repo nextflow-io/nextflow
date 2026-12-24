@@ -192,6 +192,145 @@ class WorkflowDefTest extends Dsl2Spec {
         result.val == [1, 2]
     }
 
+    def 'should emit local variable declared with def' () {
+        given:
+        def SCRIPT = '''
+        workflow BARE {
+            take:
+            x
+
+            main:
+            def total = x + 1
+
+            emit:
+            total
+        }
+
+        workflow NAMED_SAME {
+            take:
+            x
+
+            main:
+            def total = x + 1
+
+            emit:
+            total = total
+        }
+
+        workflow SHADOWED {
+            take:
+            x
+
+            main:
+            def result = 0
+            def total = x + 1
+
+            emit:
+            result = total
+        }
+
+        workflow DESTRUCTURED {
+            take:
+            x
+
+            main:
+            def (a, b) = [x, x + 1]
+
+            emit:
+            a
+            b
+        }
+
+        workflow BINDING_FIELD {
+            take:
+            x
+
+            main:
+            def owner = x + 1
+
+            emit:
+            owner
+        }
+
+        workflow {
+            def r1 = BARE(1)
+            def r2 = NAMED_SAME(2)
+            def r3 = SHADOWED(3)
+            def r4 = DESTRUCTURED(4)
+            def r5 = BINDING_FIELD(5)
+            [r1.total.val, r2.total.val, r3.result.val, r4.a.val, r4.b.val, r5.owner.val]
+        }
+        '''
+
+        when:
+        def result = runScript(SCRIPT)
+
+        then:
+        result == [2, 3, 4, 4, 5, 6]
+    }
+
+    def 'should emit typed local variable declared with def' () {
+        given:
+        def SCRIPT = '''
+        nextflow.enable.types = true
+
+        workflow BARE {
+            take:
+            x: Integer
+
+            main:
+            def total: Integer = x + 1
+
+            emit:
+            total
+        }
+
+        workflow TYPED_EMIT {
+            take:
+            x: Integer
+
+            main:
+            def total: Integer = x + 1
+
+            emit:
+            total: Integer
+        }
+
+        workflow NAMED_SAME {
+            take:
+            x: Integer
+
+            main:
+            def total: Integer = x + 1
+
+            emit:
+            total = total
+        }
+
+        workflow NULLABLE {
+            main:
+            def total: Integer? = null
+
+            emit:
+            total: Integer?
+        }
+
+        workflow {
+            def r1 = BARE(1)
+            def r2 = TYPED_EMIT(2)
+            def r3 = NAMED_SAME(3)
+            def r4 = NULLABLE()
+            [r1, r2, r3, r4]
+        }
+        '''
+
+        when:
+        def result = runScript(SCRIPT)
+
+        then:
+        result.collect { it?.val } == [2, 3, 4, null]
+    }
+
     def 'should validate collect output'() {
         given:
         def ch1 = new DataflowQueue(); ch1.bind('blah blah')
