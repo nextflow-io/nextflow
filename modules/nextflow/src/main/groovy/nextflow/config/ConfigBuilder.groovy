@@ -27,6 +27,8 @@ import nextflow.exception.AbortOperationException
 import nextflow.exception.ConfigParseException
 import nextflow.secret.SecretsLoader
 import nextflow.secret.SecretsProvider
+import nextflow.util.SecretHelper
+import nextflow.util.StringUtils
 /**
  * Builds up the Nextflow configuration object
  *
@@ -304,7 +306,10 @@ class ConfigBuilder {
                         warnings.add(msg)
                     }
                     else {
-                        log.debug("In the following config snippet the attribute `$fqKey` is empty:\n${->config.prettyPrint().indent('  ')}")
+                        // mask by name, then any secret within a value e.g. `args = '--token=xyz'`
+                        // note: this modifies the config, which is discarded by the exception below
+                        SecretHelper.hideSecrets(config)
+                        log.debug("In the following config snippet the attribute `$fqKey` is empty:\n${->StringUtils.stripSecrets(config.prettyPrint()).indent('  ')}")
                         throw new ConfigParseException(msg)
                     }
                 }

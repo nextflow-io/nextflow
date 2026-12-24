@@ -19,10 +19,12 @@ package io.seqera.tower.plugin.auth
 import io.seqera.tower.plugin.TowerClient
 import nextflow.Const
 import nextflow.SysEnv
+import nextflow.exception.AbortOperationException
 import nextflow.util.ColorUtil
 import org.junit.Rule
 import spock.lang.Specification
 import spock.lang.TempDir
+import spock.lang.Timeout
 import test.OutputCapture
 
 import java.nio.file.Files
@@ -1172,6 +1174,43 @@ param2 = 'value2'"""
         then:
         def ex = thrown(RuntimeException)
         ex.message.contains('Failed to generate PAT')
+    }
+
+    @Timeout(5)
+    def 'should read sequential prompts from non-terminal stdin'() {
+        given:
+        def stdin = System.in
+        System.setIn(new ByteArrayInputStream('y\n2\n\n'.bytes))
+        def cmd = new AuthCommandImpl()
+
+        expect:
+        cmd.promptForYesNo('Confirm? ', false) == true
+        cmd.promptForNumber('Choose: ', 1, 3, false) == 2
+        cmd.promptForNumber('Optional: ', 1, 3, true) == null
+
+        cleanup:
+        System.setIn(stdin)
+    }
+
+    @Timeout(5)
+    def 'should fail on EOF in interactive prompts'() {
+        given:
+        def stdin = System.in
+        System.setIn(new ByteArrayInputStream(new byte[0]))
+        def cmd = new AuthCommandImpl()
+
+        when:
+        cmd.promptForYesNo('Confirm? ', true)
+        then:
+        thrown(AbortOperationException)
+
+        when:
+        cmd.promptForNumber('Choose: ', 1, 3, true)
+        then:
+        thrown(AbortOperationException)
+
+        cleanup:
+        System.setIn(stdin)
     }
 
 }

@@ -18,6 +18,7 @@ package nextflow.cloud.aws
 
 import nextflow.SysEnv
 import nextflow.cloud.aws.config.AwsConfig
+import nextflow.cloud.aws.nio.util.PluginClassLoaderS3Client
 import nextflow.cloud.aws.nio.util.S3AsyncClientConfiguration
 import nextflow.cloud.aws.nio.util.S3SyncClientConfiguration
 import software.amazon.awssdk.transfer.s3.S3TransferManager
@@ -76,6 +77,7 @@ class AwsClientFactoryTest extends Specification {
         def transferManager = S3TransferManager.builder().s3Client(asyncClient).build()
         then:
         clients.every { it != null }
+        clients[4] instanceof PluginClassLoaderS3Client
         asyncClient.getClass().simpleName.contains('Crt')
         transferManager != null
 

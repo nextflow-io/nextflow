@@ -76,8 +76,8 @@ class Plugins {
         return allExtensions
     }
 
-    static void pull(List<String> ids) {
-        INSTANCE.pullPlugins(ids)
+    static void pull(List<String> ids, Map config=[:]) {
+        INSTANCE.pullPlugins(ids, config)
     }
 
     static boolean startIfMissing(String pluginId) {

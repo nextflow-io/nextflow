@@ -458,7 +458,8 @@ class AzBatchServiceTest extends Specification {
         def formula = svc.scaleFormula( new AzPoolOpts(vmCount: 3, maxVmCount: 10, scaleInterval: Duration.of('5 min')) )
         then:
         formula.contains 'interval = TimeInterval_Minute * 5;'
-        formula.contains '$TargetDedicatedNodes = lifespan < interval ? 3 : targetPoolSize;'
+        formula.contains 'bootstrap = $PendingTasks.Count() == 0 && $CurrentDedicatedNodes == 0 && $CurrentLowPriorityNodes == 0 && lifespan < interval * 3;'
+        formula.contains '$TargetDedicatedNodes = lifespan < interval ? 3 : (bootstrap ? 1 : targetPoolSize);'
     }
 
     def 'should check scaling formula for low-priority' () {
@@ -470,7 +471,7 @@ class AzBatchServiceTest extends Specification {
         def formula = svc.scaleFormula( new AzPoolOpts(lowPriority: true, vmCount: 3, maxVmCount: 10, scaleInterval: Duration.of('5 min')) )
         then:
         formula.contains 'interval = TimeInterval_Minute * 5;'
-        formula.contains '$TargetLowPriorityNodes = lifespan < interval ? 3 : targetPoolSize;'
+        formula.contains '$TargetLowPriorityNodes = lifespan < interval ? 3 : (bootstrap ? 1 : targetPoolSize);'
     }
 
     def 'should  check formula vars' () {
@@ -1471,6 +1472,8 @@ class AzBatchServiceTest extends Specification {
                 enableAutoScale: opts.containsKey('enableAutoScale') ? opts.enableAutoScale : true,
                 currentDedicatedNodes: opts.containsKey('currentDedicatedNodes') ? opts.currentDedicatedNodes : 0,
                 currentLowPriorityNodes: opts.containsKey('currentLowPriorityNodes') ? opts.currentLowPriorityNodes : 0,
+                targetDedicatedNodes: opts.containsKey('targetDedicatedNodes') ? opts.targetDedicatedNodes : 0,
+                targetLowPriorityNodes: opts.containsKey('targetLowPriorityNodes') ? opts.targetLowPriorityNodes : 0,
                 taskSlotsPerNode: opts.containsKey('taskSlotsPerNode') ? opts.taskSlotsPerNode : 2,
                 resizeErrors: opts.containsKey('resizeErrors')
                         ? opts.resizeErrors
@@ -1629,7 +1632,89 @@ class AzBatchServiceTest extends Specification {
         ]
     }
 
-    def 'should keep tasks waiting on an autoscale pool with resize errors' () {
+    private AzBatchService serviceWithCreatedPool(String scaleFormula) {
+        def svc = serviceWithJob([batch:[location: 'northeurope']], 'job-1', 'pool-1')
+        def spec = new AzVmPoolSpec(poolId: 'pool-1', opts: new AzPoolOpts(autoScale: true, scaleFormula: scaleFormula))
+        svc.createPool(spec) >> { }
+        svc.safeCreatePool(spec)
+        return svc
+    }
+
+    def 'should fail queued tasks on a new default-formula autoscale pool that settled at zero' () {
+        given:
+        def svc = serviceWithCreatedPool(null)
+        def KEY = new AzTaskKey('job-1', 'task-1')
+
+        when:
+        def first = svc.poolAllocationError(KEY)
+        def retried = svc.poolAllocationError(new AzTaskKey('job-1', 'task-2'))
+
+        then:
+        1 * svc.getPool('pool-1') >> poolWithResizeError(resizeErrors: [ new ResizeError(code: 'AccountVMSeriesCoreQuotaReached') ])
+        first == "Azure Batch pool 'pool-1' has resize errors and no agents are available - AccountVMSeriesCoreQuotaReached"
+        retried == first
+    }
+
+    def 'should keep checking a new default-formula autoscale pool until it settles at zero' () {
+        given:
+        def svc = serviceWithCreatedPool(null)
+        svc.getPoolAllocationCheckInterval() >> JavaDuration.ZERO
+        def KEY = new AzTaskKey('job-1', 'task-1')
+        def QUOTA = [ new ResizeError(code: 'AccountVMSeriesCoreQuotaReached') ]
+
+        when:
+        def retrying = svc.poolAllocationError(KEY)
+        def resizing = svc.poolAllocationError(KEY)
+        def recoverable = svc.poolAllocationError(KEY)
+        def settled = svc.poolAllocationError(KEY)
+
+        then:
+        1 * svc.getPool('pool-1') >> poolWithResizeError(resizeErrors: QUOTA, targetDedicatedNodes: 1)
+        then:
+        1 * svc.getPool('pool-1') >> poolWithResizeError(resizeErrors: QUOTA, allocationState: AllocationState.RESIZING)
+        then:
+        1 * svc.getPool('pool-1') >> poolWithResizeError(resizeErrors: [ new ResizeError(code: 'AllocationFailed') ])
+        then:
+        1 * svc.getPool('pool-1') >> poolWithResizeError(resizeErrors: QUOTA)
+        retrying == null
+        resizing == null
+        recoverable == null
+        settled == "Azure Batch pool 'pool-1' has resize errors and no agents are available - AccountVMSeriesCoreQuotaReached"
+    }
+
+    def 'should stop checking a new default-formula autoscale pool once it has a node' () {
+        given:
+        def svc = serviceWithCreatedPool(null)
+        svc.getPoolAllocationCheckInterval() >> JavaDuration.ZERO
+        def KEY = new AzTaskKey('job-1', 'task-1')
+
+        when:
+        def first = svc.poolAllocationError(KEY)
+        def second = svc.poolAllocationError(KEY)
+
+        then:
+        1 * svc.getPool('pool-1') >> poolWithResizeError(currentDedicatedNodes: 1, resizeErrors: [ new ResizeError(code: 'AccountVMSeriesCoreQuotaReached') ])
+        first == null
+        second == null
+    }
+
+    def 'should keep tasks waiting on a new custom-formula autoscale pool with resize errors' () {
+        given:
+        def svc = serviceWithCreatedPool('$TargetDedicatedNodes = 0;')
+        svc.getPoolAllocationCheckInterval() >> JavaDuration.ZERO
+        def KEY = new AzTaskKey('job-1', 'task-1')
+
+        when:
+        def first = svc.poolAllocationError(KEY)
+        def second = svc.poolAllocationError(KEY)
+
+        then:
+        1 * svc.getPool('pool-1') >> poolWithResizeError(resizeErrors: [ new ResizeError(code: 'AccountVMSeriesCoreQuotaReached') ])
+        first == null
+        second == null
+    }
+
+    def 'should keep tasks waiting on an existing autoscale pool with resize errors' () {
         given:
         def svc = serviceWithJob([batch:[location: 'northeurope']], 'job-1', 'pool-1')
         svc.getPoolAllocationCheckInterval() >> JavaDuration.ZERO

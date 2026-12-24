@@ -87,7 +87,7 @@ class RegistrySupport {
         // a URL and a hub name a registry by its host, or host and port
         final api = registryOfHost(isUrl ? uri.authority : hub, registries)
         // an address names one registry, and the API key belongs to the primary one
-        final apiKey = api && api == config.url ? config.apiKey : null
+        final apiKey = config.getApiKey(api)
         if( isUrl ) {
             // a pipeline page on a host that is neither a Git provider nor a known registry
             if( !api )
