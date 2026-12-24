@@ -18,6 +18,7 @@ package nextflow.cli
 
 import nextflow.config.RegistryConfig
 import nextflow.exception.AbortOperationException
+import nextflow.scm.RegistryRepositoryProvider
 import spock.lang.Specification
 
 class RegistrySupportTest extends Specification {
@@ -132,5 +133,24 @@ class RegistrySupportTest extends Specification {
         RegistrySupport.pageUrl('https://registry.nextflow.io/api') == 'https://registry.nextflow.io'
         RegistrySupport.pageUrl('https://registry.nextflow.io/api/') == 'https://registry.nextflow.io'
         RegistrySupport.pageUrl('https://example.com/registry') == 'https://example.com/registry'
+    }
+
+    def 'should register the configured registries with their scheme and path, keeping registered hubs' () {
+        given:
+        RegistryRepositoryProvider.forget()
+        def config = new RegistryConfig(url: ['http://LocalHost:8080/api', 'https://registry-dev.nextflow.io/api'], apiKey: 'secret')
+        def registered = Mock(io.seqera.npr.client.RegistryClient)
+        RegistryRepositoryProvider.register('registry-dev.nextflow.io', registered, 'https://registry-dev.nextflow.io')
+
+        when:
+        RegistrySupport.registerConfiguredHubs(config)
+
+        then:
+        RegistryRepositoryProvider.client('localhost:8080').primaryUrl() == 'http://LocalHost:8080/api'
+        RegistryRepositoryProvider.config('localhost:8080').server == 'http://LocalHost:8080'
+        RegistryRepositoryProvider.client('registry-dev.nextflow.io').is(registered)
+
+        cleanup:
+        RegistryRepositoryProvider.forget()
     }
 }

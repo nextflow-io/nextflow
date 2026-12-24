@@ -28,7 +28,8 @@ import nextflow.config.RegistryConfig
 import nextflow.exception.AbortOperationException
 import nextflow.module.PipelineSource
 import nextflow.module.RegistryClientFactory
-import nextflow.scm.AssetManager
+import nextflow.scm.RegistryRepositoryProvider
+import nextflow.scm.HubOptions
 import nextflow.scm.ProviderConfig
 
 /**
@@ -123,28 +124,64 @@ class RegistrySupport {
      * @param revision The registry version, or {@code null} for the latest release
      */
     static PipelineSource resolveRelease(RegistryAddress address, String revision, RegistryClient client = null) {
-        final release = PipelineSource.resolve(client ?: RegistryClientFactory.forUrls([address.url], address.apiKey), address.name, revision)
-        // the run cache only fetches from Git
-        if( release.artifactChecksum && !(release.repositoryUrl && (release.revision || release.commitId)) )
-            throw new AbortOperationException("Pipeline ${address.name}@${release.version} is a registry bundle, and `run`, `pull` and `clone` don't support bundles yet -- install it with `nextflow module install ${address.name}`")
+        final release = PipelineSource.resolve(registerHub(address, client), address.name, revision)
         log.info "Using registry release ${address.name}@${release.version}" + (release.commitId ? " (commit ${release.commitId.take(10)})" : '')
         return release
     }
 
-    /**
-     * Error for a registry pipeline used without a revision: only release commits are downloaded,
-     * not the default branch, so a downloaded revision must be given with {@code -r}
-     */
-    static AbortOperationException missingRevision(String name, AssetManager manager) {
-        List<String> revisions = []
+    /** Register the registry of an address as a hub, so that `AssetManager` serves it with the registry provider */
+    static RegistryClient registerHub(RegistryAddress address, RegistryClient client = null) {
+        client ?= RegistryClientFactory.forUrls([address.url], address.apiKey)
+        RegistryRepositoryProvider.register(hubOf(address), client, pageUrl(address.url))
+        return client
+    }
+
+    /** {@link #registerConfiguredHubs(RegistryConfig)} with the launch config; a broken config only skips it */
+    static void registerConfiguredHubs(CmdBase cmd) {
         try {
-            revisions = manager.getBranchesAndTags(false).pulled as List<String>
+            registerConfiguredHubs(registryConfig(cmd))
         }
         catch( Exception e ) {
-            log.debug "Cannot list the downloaded revisions of ${name}: ${e.message}"
+            log.debug "Unable to register the configured registries -- ${e.message}"
         }
-        final hint = revisions ? ", e.g. ${revisions.join(', ')}" : ''
-        return new AbortOperationException("No default revision of `${name}` is downloaded -- use `-r` to give a downloaded revision${hint}")
+    }
+
+    /** Register every configured registry as a hub, for commands that reach cached pipelines without an address */
+    static void registerConfiguredHubs(RegistryConfig config) {
+        for( String url : config.allUrls ) {
+            final host = hubOf(url)
+            // a hub registered by an address keeps its client
+            if( host.toLowerCase() in RegistryRepositoryProvider.hosts() )
+                continue
+            // the API key belongs to the primary registry, as for an address
+            final apiKey = url == config.url ? config.apiKey : null
+            RegistryRepositoryProvider.register(host, RegistryClientFactory.forUrls([url], apiKey), pageUrl(url))
+        }
+    }
+
+    /** Pipeline name of a command argument; registers its registry so a sync uses the right client */
+    static String projectName(CmdBase cmd, String arg) {
+        final address = registryAddress(arg, null) { registryConfig(cmd) }
+        if( !address ) {
+            // a plain name may be a cached registry pipeline: use the configured registry for it
+            registerConfiguredHubs(cmd)
+            return arg
+        }
+        registerHub(address)
+        return address.name
+    }
+
+    /** Hub options that select the registry provider of an address, once registered */
+    static HubOptions hubOptions(RegistryAddress address) {
+        return new HubOptions(hubOf(address), null)
+    }
+
+    private static String hubOf(RegistryAddress address) {
+        return hubOf(address.url)
+    }
+
+    private static String hubOf(String url) {
+        return URI.create(url).authority
     }
 
     /** Base URL of the registry web pages: the API URL without {@code /api} */

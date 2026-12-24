@@ -54,11 +54,8 @@ class CmdView extends CmdBase {
     @Override
     void run() {
         Plugins.init()
-        // a registry pipeline is cached under its registry name; `-r` is a Git revision
-        final name = RegistrySupport.registryAddress(args[0], null) { RegistrySupport.registryConfig(this) }?.name
-        try (final manager = new AssetManager(name ?: args[0], revision, null, null, name)) {
-            if( !manager.isLocal() && name && !revision )
-                throw RegistrySupport.missingRevision(name, manager)
+        final name = RegistrySupport.projectName(this, args[0])
+        try (final manager = new AssetManager(name, revision)) {
             if( !manager.isLocal() )
                 throw new AbortOperationException("Unknown project `${manager.getProjectWithRevision()}`")
             if( all ) {

@@ -45,9 +45,8 @@ class CmdInfoProject {
 
     void print(String project, String format, int level) {
         Plugins.init()
-        // a registry pipeline is cached under its registry name
-        final name = RegistrySupport.registryAddress(project, null) { RegistrySupport.registryConfig(cmd) }?.name
-        try (final manager = new AssetManager(name ?: project, null, null, null, name)) {
+        final name = RegistrySupport.projectName(cmd, project)
+        try (final manager = new AssetManager(name)) {
             if( manager.isNotInitialized() ) {
                 throw new AbortOperationException("Unknown project `${project}`")
             }
