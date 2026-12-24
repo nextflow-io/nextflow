@@ -55,7 +55,8 @@
         "katex": "$katex",
         "@faker-js/faker": "10.6.0",
         "postman-collection": {
-            "uuid": "11.1.1"
+            "uuid": "11.1.1",
+            "semver": "7.8.6"
         },
         "sockjs": {
             "uuid": "11.1.1"
@@ -66,7 +67,14 @@
         "websocket-driver": "0.8.3",
         "postman-code-generators": {
             "shelljs": "0.10.0"
-        }
+        },
+        "renderkid": {
+            "css-select": "7.0.0",
+            "htmlparser2": "12.0.0"
+        },
+        "domutils": "4.1.0",
+        "css-what": "8.1.0",
+        "parse5": "8.1.1"
     },
     "browserslist": {
         "production": [

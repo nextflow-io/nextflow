@@ -93,6 +93,7 @@ export default async function createConfigAsync() {
         await getSeqeraPresetOptions({
           docs: false,
           openapi: false,
+          blog: false,
           gtag: {
             trackingID: "G-NR1CNM213G",
             anonymizeIP: true,
