@@ -19,6 +19,7 @@ package nextflow.cli
 import groovy.json.JsonOutput
 import groovy.transform.CompileStatic
 import nextflow.exception.AbortOperationException
+import nextflow.module.ModuleInfo
 import nextflow.plugin.Plugins
 import nextflow.scm.AssetManager
 import org.yaml.snakeyaml.Yaml
@@ -37,17 +38,23 @@ class CmdInfoProject {
 
     private boolean checkForUpdates
 
-    CmdInfoProject(CmdBase cmd, PrintStream out, boolean checkForUpdates) {
+    private String hubProvider
+
+    CmdInfoProject(CmdBase cmd, PrintStream out, boolean checkForUpdates, String hubProvider) {
         this.cmd = cmd
         this.out = out
         this.checkForUpdates = checkForUpdates
+        this.hubProvider = hubProvider
     }
 
     void print(String project, String format, int level) {
         Plugins.init()
-        // a registry pipeline is cached under its registry name
-        final name = RegistrySupport.registryAddress(project, null) { RegistrySupport.registryConfig(cmd) }?.name
-        try (final manager = new AssetManager(name ?: project, null, null, null, name)) {
+        final name = RegistrySupport.registryName(cmd, project, hubProvider)
+        if( name ) {
+            printRegistry(name, format)
+            return
+        }
+        try (final manager = new AssetManager(project)) {
             if( manager.isNotInitialized() ) {
                 throw new AbortOperationException("Unknown project `${project}`")
             }
@@ -115,6 +122,30 @@ class CmdInfoProject {
         result.manifest = manager.manifest.toMap()
         result.revisions = manager.getBranchesAndTags(checkForUpdates)
         return result
+    }
+
+    private void printRegistry(String name, String format) {
+        final cache = RegistrySupport.runCache()
+        final dir = RegistrySupport.cachedDir(name, null)
+        final info = ModuleInfo.load(dir)
+        final manifest = new AssetManager().setLocalPath(dir.toFile()).getManifest()
+        final versions = cache.versions(name)
+        if( format == 'json' || format == 'yaml' ) {
+            final map = [projectName: name, registry: info.registryUrl, repository: info.repositoryUrl, localPath: cache.root.resolve(name).toString(), manifest: manifest.toMap(), versions: versions]
+            format == 'json' ? printJson(map) : printYaml(map)
+            return
+        }
+        if( format && format != 'text' )
+            throw new AbortOperationException("Unknown output format: $format")
+        out.println " project name: ${name}"
+        out.println " registry    : ${info.registryUrl}"
+        if( info.repositoryUrl )
+            out.println " repository  : ${info.repositoryUrl}"
+        out.println " local path  : ${cache.root.resolve(name)}"
+        if( manifest.description )
+            out.println " description : ${manifest.description}"
+        out.println " versions    : ${versions.join(', ')}"
+        out.flush()
     }
 
     protected printJson(Map map) {

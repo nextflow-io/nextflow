@@ -71,6 +71,9 @@ public class CmdInfo extends CmdBase {
     @Parameter(names={"-u","-check-updates"}, description = "Check for remote updates")
     private boolean checkForUpdates;
 
+    @Parameter(names={"-hub"}, description = "Registry host of a registry pipeline")
+    private String hubProvider;
+
     @Override
     public final String getName() { return NAME; }
 
@@ -86,6 +89,8 @@ public class CmdInfo extends CmdBase {
     public void setFormat(String format) { this.format = format; }
     public boolean getCheckForUpdates() { return checkForUpdates; }
     public void setCheckForUpdates(boolean checkForUpdates) { this.checkForUpdates = checkForUpdates; }
+    public String getHubProvider() { return hubProvider; }
+    public void setHubProvider(String hubProvider) { this.hubProvider = hubProvider; }
 
     @Override
     public void run() {
@@ -95,7 +100,7 @@ public class CmdInfo extends CmdBase {
             return;
         }
 
-        new CmdInfoProject(this, out, checkForUpdates).print(args.get(0), format, level);
+        new CmdInfoProject(this, out, checkForUpdates, hubProvider).print(args.get(0), format, level);
     }
 
     private static final String BLANK = "  ";
