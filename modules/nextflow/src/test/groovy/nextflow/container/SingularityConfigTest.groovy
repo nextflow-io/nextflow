@@ -33,6 +33,7 @@ class SingularityConfigTest extends Specification {
         expect:
         config.envWhitelist == []
         config.pullTimeout.toMillis() == 20 * 60 * 1000 //20 min
+        config.newPidNamespace == null
         config.resourceLimits == false
     }
 
@@ -45,6 +46,7 @@ class SingularityConfigTest extends Specification {
             engineOptions: '-q -v',
             envWhitelist: 'ENV_1,ENV_2',
             libraryDir: 'libraryDir',
+            newPidNamespace: false,
             noHttps: false,
             ociAutoPull: false,
             pullTimeout: '50s',
@@ -61,6 +63,7 @@ class SingularityConfigTest extends Specification {
         config.engineOptions == '-q -v'
         config.envWhitelist == ['ENV_1','ENV_2']
         config.libraryDir == 'libraryDir'
+        config.newPidNamespace == false
         config.noHttps == false
         config.ociAutoPull == false
         config.registry == 'http://registry.com'

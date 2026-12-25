@@ -184,6 +184,27 @@ class SingularityBuilderTest extends Specification {
         OPTS << [false, true]
     }
 
+    def 'should set new pid namespace from config' () {
+        when:
+        SysEnv.push(NXF_SINGULARITY_NEW_PID_NAMESPACE: ENV)
+
+        then:
+        new SingularityBuilder('ubuntu', new SingularityConfig(CONFIG))
+                .build()
+                .runCommand
+                .contains('--pid ') == OPTS
+
+        cleanup:
+        SysEnv.pop()
+
+        where:
+        ENV     | CONFIG                     | OPTS
+        'true'  | [:]                        | true
+        'true'  | [newPidNamespace: false]   | false
+        'false' | [newPidNamespace: true]    | true
+        'false' | [:]                        | false
+    }
+
     def 'should return export variables' () {
 
         expect:

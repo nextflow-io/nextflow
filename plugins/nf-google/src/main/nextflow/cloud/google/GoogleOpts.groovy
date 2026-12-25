@@ -122,6 +122,9 @@ class GoogleOpts implements ConfigScope {
         return result
     }
 
+    /**
+     * @return the {@code project_id} of the credentials file, or {@code null} if it has none
+     */
     static protected String getProjectIdFromCreds(String credsFilePath) {
         if( !credsFilePath )
             throw new AbortOperationException('Missing Google credentials -- make sure your environment defines the GOOGLE_APPLICATION_CREDENTIALS environment variable')
@@ -129,10 +132,7 @@ class GoogleOpts implements ConfigScope {
         final file = new File(credsFilePath)
         try {
             final creds = (Map)new JsonSlurper().parse(file)
-            if( creds.project_id )
-                return creds.project_id
-            else
-                throw new AbortOperationException("Missing `project_id` in Google credentials file: $credsFilePath")
+            return creds.project_id
         }
         catch(FileNotFoundException e) {
             throw new AbortOperationException("Missing Google credentials file: $credsFilePath")
@@ -155,11 +155,21 @@ class GoogleOpts implements ConfigScope {
 
         final config = fromSession(session)
 
-        def projectId
         def credsPath = env.get('GOOGLE_APPLICATION_CREDENTIALS')
-        if( credsPath && (projectId = getProjectIdFromCreds(credsPath)) ) {
+        if( credsPath ) {
+            final projectId = getProjectIdFromCreds(credsPath)
             config.credsFile = new File(credsPath)
-            if( !config.project )
+            if( !projectId ) {
+                log.debug "Google credentials file does not declare a project Id: $credsPath"
+                // fail fast on a broken file, since there's no project ID to show it parsed
+                try {
+                    config.getCredentials()
+                }
+                catch (Exception e) {
+                    throw new AbortOperationException("Invalid or corrupted Google credentials file: $credsPath", e)
+                }
+            }
+            else if( !config.project )
                 config.project = projectId
             else if( config.project != projectId )
                 throw new AbortOperationException("Project Id `$config.project` declared in the nextflow config file does not match the one expected by credentials file: $credsPath")

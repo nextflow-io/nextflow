@@ -18,11 +18,11 @@ package nextflow.script.parser.v2
 
 import groovy.transform.CompileStatic
 import groovy.transform.Memoized
+import nextflow.util.Ansi
+import nextflow.util.AnsiConsole
 import org.codehaus.groovy.control.SourceUnit
 import org.codehaus.groovy.control.messages.WarningMessage
 import org.codehaus.groovy.syntax.SyntaxException
-import org.fusesource.jansi.Ansi
-import org.fusesource.jansi.AnsiConsole
 /**
  * Default implementation for reporting compilation errors to stdout.
  *

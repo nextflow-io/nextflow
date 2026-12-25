@@ -30,6 +30,7 @@ import nextflow.trace.config.ReportConfig
 import nextflow.trace.event.TaskEvent
 import nextflow.util.SysHelper
 import nextflow.util.TestOnly
+import org.apache.commons.lang3.StringEscapeUtils
 /**
  * Render pipeline report processes execution.
  * Based on original TimelineObserver code by Paolo Di Tommaso
@@ -215,6 +216,8 @@ class ReportObserver implements TraceObserverV2 {
             payload : renderPayloadJson(),
             // Add SysHelper to template binding so it can be used in templates
             SysHelper : SysHelper,
+            // used to HTML-escape free text such as the command line
+            StringEscapeUtils : StringEscapeUtils,
             assets_css : [
                 readTemplate('assets/bootstrap.min.css'),
                 readTemplate('assets/datatables.min.css')

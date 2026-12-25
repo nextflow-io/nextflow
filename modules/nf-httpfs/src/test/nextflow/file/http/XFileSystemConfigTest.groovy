@@ -34,6 +34,8 @@ class XFileSystemConfigTest extends Specification {
         config.backOffDelay() == XFileSystemConfig.DEFAULT_BACK_OFF_DELAY
         config.backOffBase() == XFileSystemConfig.DEFAULT_BACK_OFF_BASE
         config.maxAttempts() == XFileSystemConfig.DEFAULT_MAX_ATTEMPTS
+        config.connectTimeout() == 30_000
+        config.readTimeout() == 90_000
     }
 
     def 'should create with custom config settings' () {
@@ -41,7 +43,9 @@ class XFileSystemConfigTest extends Specification {
         SysEnv.push([NXF_HTTPFS_MAX_ATTEMPTS: '10',
                      NXF_HTTPFS_BACKOFF_BASE: '300',
                      NXF_HTTPFS_DELAY       : '400',
-                     NXF_HTTPFS_RETRY_CODES : '1,2,3'])
+                     NXF_HTTPFS_RETRY_CODES : '1,2,3',
+                     NXF_HTTPCLIENT_CONNECT_TIMEOUT: '1s',
+                     NXF_HTTPCLIENT_READ_TIMEOUT: '2s'])
 
         when:
         def config = new XFileSystemConfig()
@@ -50,9 +54,56 @@ class XFileSystemConfigTest extends Specification {
         config.backOffDelay() == 400
         config.backOffBase() == 300
         config.maxAttempts() == 10
+        config.connectTimeout() == 1000
+        config.readTimeout() == 2000
 
         cleanup:
         SysEnv.pop()
+    }
+
+    def 'should create with custom timeouts' () {
+        when:
+        def config = new XFileSystemConfig(ENV)
+        then:
+        config.connectTimeout() == CONNECT
+        config.readTimeout() == READ
+
+        where:
+        ENV                                                                         | CONNECT   | READ
+        [NXF_HTTPCLIENT_CONNECT_TIMEOUT: '5s', NXF_HTTPCLIENT_READ_TIMEOUT: '2m']   | 5_000     | 120_000
+        [NXF_HTTPCLIENT_READ_TIMEOUT: '0s']                                         | 30_000    | 0
+    }
+
+    def 'should reject a zero connect timeout' () {
+        when:
+        new XFileSystemConfig([NXF_HTTPCLIENT_CONNECT_TIMEOUT: '0s'])
+        then:
+        def e = thrown(IllegalArgumentException)
+        e.message.contains('NXF_HTTPCLIENT_CONNECT_TIMEOUT')
+    }
+
+    def 'should reject an invalid timeout' () {
+        when:
+        new XFileSystemConfig([NXF_HTTPCLIENT_READ_TIMEOUT: 'foo'])
+        then:
+        def e = thrown(IllegalArgumentException)
+        e.message.contains('NXF_HTTPCLIENT_READ_TIMEOUT')
+    }
+
+    def 'should report an invalid variable when the global config is first used' () {
+        given:
+        XFileSystemConfig.instance = null
+        SysEnv.push([NXF_HTTPCLIENT_READ_TIMEOUT: 'foo'])
+
+        when:
+        XFileSystemConfig.config()
+        then:
+        def e = thrown(IllegalArgumentException)
+        e.message.contains('NXF_HTTPCLIENT_READ_TIMEOUT')
+
+        cleanup:
+        SysEnv.pop()
+        XFileSystemConfig.reset()
     }
 
     def 'should create from an explicit environment' () {

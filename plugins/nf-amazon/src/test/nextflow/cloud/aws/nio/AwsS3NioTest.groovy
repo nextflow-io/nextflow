@@ -1567,4 +1567,26 @@ class AwsS3NioTest extends Specification implements AwsS3BaseSpec {
         deleteTestDir(bucketName)
     }
 
+    def 'should delete a directory tree with markers=#MARKERS' () {
+        given:
+        def bucket = createBucket()
+        if( MARKERS )
+            ['out', 'out/sub', 'out/sub/deep'].each { createDirectory("$bucket/$it") }
+        createObject("$bucket/out/top.txt", 'a')
+        createObject("$bucket/out/sub/deep/f.txt", 'b')
+        def dir = s3path("s3://$bucket/out")
+
+        when:
+        // overwriting a published directory deletes it first, see #4684
+        FileHelper.deletePath(dir)
+        then:
+        !Files.exists(dir)
+
+        cleanup:
+        deleteBucket(bucket)
+
+        where:
+        MARKERS << [false, true]
+    }
+
 }

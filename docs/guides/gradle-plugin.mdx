@@ -21,8 +21,10 @@ To create Nextflow plugins with the Gradle plugin:
 
 2. Follow the prompts to add your plugin name, plugin provider, and project path.
 
+    To create the plugin in a namespace, enter the name as `<namespace>/<name>`, for example `myorg/nf-foo`. The command adds the `namespace` setting to `build.gradle`. If you leave the provider prompt empty, the command uses the namespace as the provider.
+
     :::note
-    Your plugin provider is usually your organization. This must match the provider specified when claiming your plugin.
+    Your plugin provider is usually your organization. If the plugin has no namespace, the provider must match the provider you gave when you claimed the plugin.
     :::
 
 3. Develop your plugin extension points. See [Extension points][dev-plugins-extension-points] for more information.

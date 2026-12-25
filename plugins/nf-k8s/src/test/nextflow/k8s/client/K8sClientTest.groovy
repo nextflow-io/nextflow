@@ -1352,4 +1352,14 @@ class K8sClientTest extends Specification {
         and:
         thrown(K8sResponseException)
     }
+
+    def 'should mask the environment values when dumping a request' () {
+        when:
+        def str = K8sClient.prettyPrint('{"kind":"Pod","spec":{"containers":[{"name":"x","env":[{"name":"FOO","value":"my-secret"},{"name":"BAR","valueFrom":{"fieldRef":{"fieldPath":"a.b"}}}]}]}}')
+        then:
+        new groovy.json.JsonSlurper().parseText(str) == [kind: 'Pod', spec: [containers: [[name: 'x', env: [[name: 'FOO', value: '****'], [name: 'BAR', valueFrom: [fieldRef: [fieldPath: 'a.b']]]]]]]]
+
+        expect:
+        K8sClient.prettyPrint('not json') == 'not json'
+    }
 }

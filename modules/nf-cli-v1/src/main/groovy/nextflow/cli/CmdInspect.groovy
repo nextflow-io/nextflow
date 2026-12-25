@@ -25,7 +25,7 @@ import groovy.util.logging.Slf4j
 import nextflow.Session
 import nextflow.container.inspect.ContainerInspectMode
 import nextflow.container.inspect.ContainersInspector
-import nextflow.util.LoggerHelper
+
 /**
  * Implement `inspect` command
  *
@@ -72,7 +72,7 @@ class CmdInspect extends CmdBase {
     void run() {
         ContainerInspectMode.activate(!concretize)
         // configure quiet mode
-        LoggerHelper.setQuiet(true)
+        CliLogger.setQuiet(true)
         // setup the target run command
         final target = new CmdRun()
         target.launcher = this.launcher

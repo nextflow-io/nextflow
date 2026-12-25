@@ -29,6 +29,7 @@ import nextflow.trace.TraceRecord
 import nextflow.exception.IllegalArityException
 import nextflow.exception.NodeTerminationException
 import nextflow.exception.ProcessFailedException
+import nextflow.exception.ProcessEvalException
 import nextflow.exception.ProcessException
 import nextflow.exception.ProcessUnrecoverableException
 import nextflow.executor.Executor
@@ -440,6 +441,32 @@ class TaskProcessorTest extends Specification {
         task.failCount == 1
         task.failed
         task.errorAction == ErrorStrategy.RETRY
+    }
+
+    def 'should apply the error strategy to a failed eval output' () {
+        given:
+        def executor = Mock(ExecutorService)
+        def session = Mock(Session) { getExecService() >> executor }
+        def proc = [:] as TaskProcessor
+        proc.session = session
+        and:
+        def task = new TaskRun(name: 'foo', context: new TaskContext(holder: [:]))
+        task.config = new TaskConfig(errorStrategy: STRATEGY, maxErrors: -1, maxRetries: 1)
+        def error = new ProcessEvalException('Unable to evaluate output', 'cat flag.txt', 'cat: flag.txt: No such file or directory', 1)
+
+        when:
+        def result = proc.resumeOrDie(task, error)
+
+        then:
+        SUBMITS * executor.submit(_)
+        result == EXPECTED
+        task.failed
+        task.errorAction == EXPECTED
+
+        where:
+        STRATEGY    | SUBMITS | EXPECTED
+        'retry'     | 1       | ErrorStrategy.RETRY
+        'ignore'    | 0       | ErrorStrategy.IGNORE
     }
 
     def 'should export env vars' () {

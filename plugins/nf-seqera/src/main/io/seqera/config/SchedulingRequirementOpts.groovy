@@ -26,11 +26,15 @@ import nextflow.script.dsl.Description
  *
  * @author Jon Martí <jonathan.marti@seqera.io>
  */
+@Deprecated
 @CompileStatic
 class SchedulingRequirementOpts implements ConfigScope {
 
+    @Deprecated
     @ConfigOption
     @Description("""
+        DEPRECATED: use `seqera.executor.scheduling.maxCpusPerUser` instead.
+
         Maximum concurrent vCPUs a single user may consume across all of that user's runs on this
         compute environment (default: no limit). A task requesting more `cpus` than this cap fails
         instead of being queued.
@@ -39,14 +43,4 @@ class SchedulingRequirementOpts implements ConfigScope {
 
     /* required by config scope -- do not remove */
     SchedulingRequirementOpts() {}
-
-    SchedulingRequirementOpts(Map opts) {
-        this.maxCpusPerUser = opts.maxCpusPerUser as Integer
-        if( maxCpusPerUser != null && maxCpusPerUser <= 0 )
-            throw new IllegalArgumentException("Invalid 'seqera.executor.schedulingRequirement.maxCpusPerUser' value '${maxCpusPerUser}' - expected a positive integer")
-    }
-
-    Integer getMaxCpusPerUser() {
-        return maxCpusPerUser
-    }
 }

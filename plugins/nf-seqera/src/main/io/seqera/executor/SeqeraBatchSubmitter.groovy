@@ -27,8 +27,8 @@ import com.google.common.util.concurrent.ThreadFactoryBuilder
 import groovy.transform.CompileStatic
 import groovy.transform.TupleConstructor
 import groovy.util.logging.Slf4j
-import io.seqera.sched.api.schema.v1a1.InputFilesMetrics
-import io.seqera.sched.api.schema.v1a1.Task
+import io.seqera.sched.api.schema.v1b1.InputFilesV1b1
+import io.seqera.sched.api.schema.v1b1.TaskSubmissionV1b1
 import io.seqera.sched.client.SchedClient
 import nextflow.SysEnv
 import nextflow.processor.TaskRun
@@ -65,8 +65,8 @@ class SeqeraBatchSubmitter {
     @TupleConstructor
     static class PendingTask {
         SeqeraTaskHandler handler
-        Task task
-        CompletableFuture<InputFilesMetrics> metricsFuture
+        TaskSubmissionV1b1 task
+        CompletableFuture<InputFilesV1b1> metricsFuture
     }
 
     /** Queued by {@link #shutdown()} to wake the sender thread from its poll */
@@ -80,6 +80,17 @@ class SeqeraBatchSubmitter {
     private final LinkedBlockingQueue<PendingTask> pendingQueue = new LinkedBlockingQueue<>()
     private Thread sender
     private volatile boolean completed = false
+
+    /**
+     * Set when the run is terminated: the scheduler then rejects any new task,
+     * so a failed submission is expected and the run needs no keep-alive
+     */
+    volatile boolean runTerminated
+
+    /**
+     * Set on an abort when the run stays active: tasks still queued are failed instead of sent
+     */
+    volatile boolean discardPending
 
     /** Executor pool statting input files for the metrics computation */
     private final ExecutorService metricsExecutor
@@ -126,7 +137,7 @@ class SeqeraBatchSubmitter {
      * Enqueue a task for batch submission.
      * Starts async computation of input files metrics immediately.
      */
-    void submit(SeqeraTaskHandler handler, Task task) {
+    void submit(SeqeraTaskHandler handler, TaskSubmissionV1b1 task) {
         if (completed) {
             throw new IllegalStateException("Batch submitter has been shutdown")
         }
@@ -137,13 +148,13 @@ class SeqeraBatchSubmitter {
     /**
      * Start the async computation of the input files metrics of a task
      */
-    protected CompletableFuture<InputFilesMetrics> computeMetrics(TaskRun task) {
+    protected CompletableFuture<InputFilesV1b1> computeMetrics(TaskRun task) {
         try {
             return profiler.computeAsync(task?.inputFiles)
         }
         catch (Exception e) {
             // a failure must not prevent the task submission, resolveMetrics reports it
-            return CompletableFuture.<InputFilesMetrics>failedFuture(e)
+            return CompletableFuture.<InputFilesV1b1>failedFuture(e)
         }
     }
 
@@ -204,7 +215,7 @@ class SeqeraBatchSubmitter {
                         batch.clear()
                     }
                 }
-                else if (delta > keepAliveInterval.millis) {
+                else if (delta > keepAliveInterval.millis && !runTerminated) {
                     // Keep-alive: send empty submission to maintain run
                     try {
                         log.debug "[SEQERA] Sending keep-alive for run ${runId}"
@@ -268,10 +279,27 @@ class SeqeraBatchSubmitter {
         }
     }
 
+    private void discardBatch(List<PendingTask> batch) {
+        log.debug "[SEQERA] Discarding batch of ${batch.size()} tasks - run aborted"
+        final cause = new IllegalStateException("Task not submitted - the run was aborted")
+        for( PendingTask pending : batch ) {
+            try {
+                pending.handler.onBatchSubmitFailure(cause)
+            }
+            catch (Exception e) {
+                log.warn "[SEQERA] Error failing discarded task", e
+            }
+        }
+    }
+
     /**
      * Submit a batch of tasks to the scheduler API
      */
     protected void flushBatch(List<PendingTask> batch) {
+        if( discardPending ) {
+            discardBatch(batch)
+            return
+        }
         log.debug "[SEQERA] Submitting batch of ${batch.size()} tasks"
 
         try {
@@ -279,11 +307,11 @@ class SeqeraBatchSubmitter {
             resolveMetrics(batch)
 
             // Extract Task objects for API call
-            final List<Task> tasks = batch.collect { it.task }
+            final List<TaskSubmissionV1b1> tasks = batch.collect { it.task }
 
             // Submit batch to API
             final response = client.createTasks(runId, tasks)
-            final List<String> taskIds = response.getTaskIds()
+            final List<String> taskIds = response.getIds()
 
             // Validate response
             if (taskIds.size() != batch.size()) {
@@ -300,7 +328,10 @@ class SeqeraBatchSubmitter {
             log.debug "[SEQERA] Batch submission complete: ${taskIds.size()} tasks submitted"
 
         } catch (Exception e) {
-            log.error "[SEQERA] Batch submission failed for ${batch.size()} tasks", e
+            if( runTerminated )
+                log.debug "[SEQERA] Batch of ${batch.size()} tasks rejected - run terminated -- cause: ${e.message}"
+            else
+                log.error "[SEQERA] Batch submission failed for ${batch.size()} tasks", e
 
             // Propagate failure to all handlers in this batch
             for (PendingTask pending : batch) {
