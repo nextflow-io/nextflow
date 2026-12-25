@@ -377,6 +377,8 @@ For more information about the available output functions, see [Inputs and outpu
 
 You can use the `file()` and `files()` functions in the `output:` section to get a single file or collection of files from the task directory.
 
+File names and glob patterns are relative to the task directory and cannot refer to files outside of it, such as `../output.txt` or `/tmp/output.txt`. An invalid output file pattern causes the run to fail, regardless of the [errorStrategy][process-error-strategy].
+
 By default, the `file()` function fails if the specified file is not present in the task directory. You can specify `optional: true` to allow missing files. The `file()` function returns `null` for missing files. For example:
 
 ```nextflow
@@ -485,6 +487,7 @@ Directives behave the same way as [legacy processes][process-directives].
 [channel-topic]: ./reference/stdlib-namespaces/channel#topic
 [process-reference-typed]: ./reference/syntax#process-typed
 [process-directives]: ./process#directives
+[process-error-strategy]: ./reference/process/directives/error-strategy
 [process-script]: ./process#script
 [process-stub]: ./process#stub
 [static-typing-page]: ./static-typing
