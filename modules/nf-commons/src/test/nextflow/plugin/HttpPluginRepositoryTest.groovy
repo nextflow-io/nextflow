@@ -24,6 +24,7 @@ import com.github.tomakehurst.wiremock.junit.WireMockRule
 import nextflow.BuildInfo
 import nextflow.Global
 import org.junit.Rule
+import org.pf4j.PluginRuntimeException
 import spock.lang.Specification
 
 import static com.github.tomakehurst.wiremock.client.WireMock.*
@@ -74,6 +75,58 @@ class HttpPluginRepositoryTest extends Specification {
 
     // ------------------------------------------------------------------------
 
+    def 'prefetch the namespaced ID of a moved plugin'() {
+        given:
+        wiremock.stubFor(get(urlPathEqualTo("/v1/plugins/dependencies"))
+            .willReturn(aResponse()
+                .withStatus(200)
+                .withBody("""{
+                  "plugins": [
+                    { "id": "nf-bar", "releases": [ { "version": "1.0.0", "url": "http://example.com/bar.zip", "date": "2025-03-21T10:40:36Z" } ] },
+                    { "id": "nf-foo", "canonicalId": "myorg/nf-foo", "releases": [ { "version": "1.0.0", "url": "http://example.com/foo.zip", "date": "2025-03-21T10:40:36Z" } ] }
+                  ]
+                }
+                """)))
+
+        when:
+        unit.prefetch([new PluginRef("nf-bar")])
+
+        then:
+        unit.canonicalIds == ['nf-foo': 'myorg/nf-foo']
+        unit.getPlugins().keySet() == ['nf-bar', 'nf-foo', 'myorg/nf-foo'] as Set
+        unit.getPlugin('myorg/nf-foo').is(unit.getPlugin('nf-foo'))
+    }
+
+    // ------------------------------------------------------------------------
+
+    def 'ignore an invalid canonicalId'() {
+        given:
+        def release = '"releases": [ { "version": "1.0.0", "url": "http://example.com/a.zip", "date": "2025-03-21T10:40:36Z" } ]'
+        wiremock.stubFor(get(urlPathEqualTo("/v1/plugins/dependencies"))
+            .willReturn(aResponse()
+                .withStatus(200)
+                .withBody("""{
+                  "plugins": [
+                    { "id": "nf-a", "canonicalId": "myorg/nf-other", $release },
+                    { "id": "nf-b", "canonicalId": "a/b/nf-b", $release },
+                    { "id": "nf-c", "canonicalId": "my~org/nf-c", $release },
+                    { "id": "myorg/nf-d", "canonicalId": "other/nf-d", $release },
+                    { "id": "nf-e", "canonicalId": "myorg/nf-e@1.0.0", $release },
+                    { "id": "nf-f", "canonicalId": "myorg/nf-f", $release }
+                  ]
+                }
+                """)))
+
+        when:
+        unit.prefetch([new PluginRef("nf-a")])
+
+        then:
+        unit.canonicalIds == ['nf-f': 'myorg/nf-f']
+        unit.getPlugins().keySet() == ['nf-a', 'nf-b', 'nf-c', 'myorg/nf-d', 'nf-e', 'nf-f', 'myorg/nf-f'] as Set
+    }
+
+    // ------------------------------------------------------------------------
+
     def 'prefetch plugin metadata with release'() {
         given:
         wiremock.stubFor(get(urlEqualTo("/v1/plugins/dependencies?plugins=nf-fake&nextflowVersion=${BuildInfo.version}"))
@@ -112,6 +165,49 @@ class HttpPluginRepositoryTest extends Specification {
         r1.date == toDate(ZonedDateTime.of(2025, 3, 21, 10, 40, 36, 0, ZoneOffset.UTC))
         r1.sha512sum == "cbc4a7f0bc10c955ff10b85da85f4df8303e4174f1c44922c52a274a59afd786ee3bc685f332d1e0a7497d0b28b0cfc9939d052d6fa992607f43c870825f6caf"
         r1.requires == ">=24.10.0"
+    }
+
+    // ------------------------------------------------------------------------
+
+    def 'send the registry token when fetching metadata'() {
+        given:
+        unit = new HttpPluginRepository("test-repo", new URI(wiremock.baseUrl()), 'my-token')
+        wiremock.stubFor(get(urlPathEqualTo("/v1/plugins/dependencies"))
+            .withHeader('Authorization', equalTo('Bearer my-token'))
+            .willReturn(aResponse()
+                .withStatus(200)
+                .withBody('{ "plugins": [ { "id": "nf-fake", "releases": [ { "version": "1.0.0", "url": "http://example.com/fake.zip", "date": "2025-03-21T10:40:36Z" } ] } ] }')))
+
+        when:
+        unit.prefetch([new PluginRef("nf-fake")])
+
+        then:
+        unit.getPlugins().keySet() == ['nf-fake'] as Set
+    }
+
+    def 'send the registry token on download only to the registry host'() {
+        given:
+        unit = new HttpPluginRepository("test-repo", new URI(wiremock.baseUrl()), 'my-token')
+        // the registry is on localhost; 127.0.0.1 is another host
+        def other = "http://127.0.0.1:${wiremock.port()}"
+        wiremock.stubFor(get(urlEqualTo("/v1/plugins/nf-fake/1.0.0/download"))
+            .withHeader('Authorization', equalTo('Bearer my-token'))
+            .willReturn(aResponse().withStatus(302).withHeader('Location', "${other}/bucket/nf-fake-1.0.0.zip")))
+        wiremock.stubFor(get(urlEqualTo("/bucket/nf-fake-1.0.0.zip"))
+            .withHeader('Authorization', absent())
+            .willReturn(aResponse().withStatus(200).withBody('zip-content')))
+
+        when:
+        def file = unit.getFileDownloader().downloadFile(new URL("${wiremock.baseUrl()}/v1/plugins/nf-fake/1.0.0/download"))
+
+        then:
+        file.text == 'zip-content'
+
+        when:
+        file = unit.getFileDownloader().downloadFile(new URL("${other}/bucket/nf-fake-1.0.0.zip"))
+
+        then:
+        file.text == 'zip-content'
     }
 
     // ------------------------------------------------------------------------
@@ -200,6 +296,64 @@ class HttpPluginRepositoryTest extends Specification {
         then:
         noExceptionThrown()
         unit.getPlugins() == [:]
+    }
+
+    // ------------------------------------------------------------------------
+
+    def 'add a namespace hint when the registry refuses a namespaced plugin id'() {
+        given:
+        def body = '{"type":"INVALID_PLUGIN_ID","message":"Plugin id \'myorg/nf-foo\' is invalid"}'
+        wiremock.stubFor(get(urlEqualTo("/v1/plugins/dependencies?plugins=myorg%2Fnf-foo&nextflowVersion=${BuildInfo.version}"))
+            .willReturn(aResponse().withStatus(400).withBody(body)))
+
+        when:
+        unit.fetchPlugin('myorg/nf-foo')
+
+        then:
+        def e = thrown(PluginRuntimeException)
+        e.message.startsWith('Invalid response while fetching plugin metadata from:')
+        e.message.contains(body)
+        e.message.endsWith('\nThe registry may not support namespaced plugins')
+    }
+
+    def 'add no namespace hint when the registry fails for another reason'() {
+        given:
+        wiremock.stubFor(get(urlEqualTo("/v1/plugins/dependencies?plugins=myorg%2Fnf-foo&nextflowVersion=${BuildInfo.version}"))
+            .willReturn(aResponse().withStatus(STATUS).withBody('Error')))
+
+        when:
+        unit.fetchPlugin('myorg/nf-foo')
+
+        then:
+        def e = thrown(PluginRuntimeException)
+        e.message.contains("http status: $STATUS")
+        !e.message.contains('namespaced')
+
+        where:
+        STATUS << [404, 429, 503]
+    }
+
+    def 'report a plugin as not found when the registry refuses it'() {
+        given:
+        wiremock.stubFor(get(urlEqualTo("/v1/plugins/dependencies?plugins=myorg%2Fnf-foo&nextflowVersion=${BuildInfo.version}"))
+            .willReturn(aResponse().withStatus(400).withBody('Bad request')))
+
+        expect:
+        unit.getPlugin('myorg/nf-foo') == null
+    }
+
+    def 'add no namespace hint when the registry refuses an unscoped plugin id'() {
+        given:
+        wiremock.stubFor(get(urlEqualTo("/v1/plugins/dependencies?plugins=nf-fake&nextflowVersion=${BuildInfo.version}"))
+            .willReturn(aResponse().withStatus(400).withBody('Bad request')))
+
+        when:
+        unit.fetchPlugin('nf-fake')
+
+        then:
+        def e = thrown(PluginRuntimeException)
+        e.message.startsWith('Invalid response while fetching plugin metadata from:')
+        !e.message.contains('namespaced')
     }
 
     // ------------------------------------------------------------------------

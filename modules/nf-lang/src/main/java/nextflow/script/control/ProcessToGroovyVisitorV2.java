@@ -102,11 +102,16 @@ public class ProcessToGroovyVisitorV2 {
 
     private void visitProcessDirectives(Statement directives) {
         asDirectives(directives).forEach((call) -> {
+            // don't wrap directives with multiple arguments
             var arguments = asMethodCallArguments(call);
             if( arguments.size() != 1 )
                 return;
+            // don't wrap directives that already have a closure
             var firstArg = arguments.get(0);
             if( firstArg instanceof ClosureExpression )
+                return;
+            // don't wrap directives that can't be dynamic
+            if( !ScriptToGroovyHelper.canWrapDirective(call.getMethodAsString(), firstArg) )
                 return;
             arguments.set(0, sgh.transformToLazy(firstArg));
         });

@@ -120,6 +120,16 @@ class WaveClient {
 
     final private boolean awsFargate
 
+    /**
+     * Whether Wave adds the Fusion layer: not in the Seqera executor native Fusion mode, where the compute
+     * hosts provide the Fusion client. Decided once per session (see {@link WaveFactory#isFusionNative}),
+     * since native Fusion mode requires all processes to use the {@code seqera} executor
+     */
+    final private boolean fusionLayer
+
+    /** The Seqera executor process hint that turns Fusion snapshots on or off for one process */
+    static final private String SNAPSHOT_HINT = 'seqera/fusion.snapshot'
+
     final private URL s5cmdConfigUrl
 
     final private RateLimiter limiter
@@ -133,6 +143,7 @@ class WaveClient {
         this.fusion = new FusionConfig(session.config.fusion as Map ?: Collections.emptyMap(), SysEnv.get())
         this.tower = new TowerConfig(session.config.tower as Map ?: Collections.emptyMap(), SysEnv.get())
         this.awsFargate = WaveFactory.isAwsBatchFargateMode(session.config)
+        this.fusionLayer = fusion.enabled() && !WaveFactory.isFusionNative(session.config)
         this.s5cmdConfigUrl = session.config.navigate('wave.s5cmdConfigUrl') as URL
         this.endpoint = config.endpoint()
         this.condaChannels = session.getCondaConfig()?.getChannels() ?: DEFAULT_CONDA_CHANNELS
@@ -148,6 +159,21 @@ class WaveClient {
             .build()
         // create http client
         this.httpClient = newHttpClient()
+        checkVisibility()
+    }
+
+    /**
+     * Wave downgrades a private request it cannot honour to public without an error, and the
+     * response does not say which visibility the record got, so warn once for the two cases
+     * Nextflow can see for itself.
+     */
+    protected void checkVisibility() {
+        if( config.visibility() != WaveConfig.PRIVATE )
+            return
+        if( !tower.accessToken )
+            log.warn "Wave records will be public: 'wave.visibility' is 'private', but no Seqera Platform access token was given - set 'tower.accessToken'"
+        else if( config.freezeMode() && !config.buildRepository() )
+            log.warn "Wave records will be public: 'wave.visibility' is 'private', but a frozen build without 'wave.build.repository' is pushed to the community registry"
     }
 
     /* only for testing */
@@ -283,7 +309,8 @@ class WaveClient {
                 scanMode: config.scanMode(),
                 scanLevels: config.scanAllowedLevels(),
                 buildCompression: config.buildCompression(),
-                buildTemplate: config.buildTemplate()
+                buildTemplate: config.buildTemplate(),
+                visibility: config.visibility()
         )
     }
 
@@ -313,7 +340,8 @@ class WaveClient {
                 scanMode: config.scanMode(),
                 scanLevels: config.scanAllowedLevels(),
                 buildCompression: config.buildCompression(),
-                buildTemplate: config.buildTemplate()
+                buildTemplate: config.buildTemplate(),
+                visibility: config.visibility()
         )
         return sendRequest(request)
     }
@@ -421,11 +449,26 @@ class WaveClient {
         return new Gson().fromJson(json, type)
     }
 
-    protected URL defaultFusionUrl(String platform) {
+    protected URL defaultFusionUrl(String platform, boolean snapshots=fusion.snapshotsEnabled()) {
         final isArm = platform.tokenize('/')?.contains('arm64')
         return isArm
-                ? fusionArm64(fusion.snapshotsEnabled())
-                : fusionAmd64(fusion.snapshotsEnabled())
+                ? fusionArm64(snapshots)
+                : fusionAmd64(snapshots)
+    }
+
+    /**
+     * Whether the task gets the Fusion snapshot layer: the Seqera executor
+     * {@code seqera/fusion.snapshot} process hint when set, else {@code fusion.snapshots}
+     */
+    protected boolean snapshotsEnabled(TaskRun task) {
+        // the hint is checked against the session default executor, not the task's own: like the native
+        // Fusion mode, it is meant for runs where all processes use the Seqera executor, so a run mixing
+        // a non-Seqera default executor with per-process `executor 'seqera'` is not supported
+        if( !WaveFactory.isSeqeraExecutor(session.config) )
+            return fusion.snapshotsEnabled()
+        final hints = task.config.getHints()
+        final value = hints.containsKey(SNAPSHOT_HINT) ? hints.get(SNAPSHOT_HINT) : hints.get(SNAPSHOT_HINT.substring('seqera/'.length()))
+        return value != null ? Boolean.parseBoolean(value.toString().trim()) : fusion.snapshotsEnabled()
     }
 
     protected URL fusionAmd64(boolean snapshots) {
@@ -459,13 +502,13 @@ class WaveClient {
         return replaced != original ? new URI(replaced) : uri
     }
 
-    ContainerConfig resolveContainerConfig(String platform = DEFAULT_DOCKER_PLATFORM) {
+    ContainerConfig resolveContainerConfig(String platform = DEFAULT_DOCKER_PLATFORM, boolean snapshots=fusion.snapshotsEnabled()) {
         final uris = new ArrayList<URI>(config.containerConfigUrl().collect { it.toURI() })
         final platforms = platform ? platform.tokenize(',') : List.of(DEFAULT_DOCKER_PLATFORM)
-        if( fusion.enabled() ) {
+        if( fusionLayer ) {
             final customUri = fusion.containerConfigURI()
             for( String p : platforms ) {
-                final fusionUri = customUri ? replaceFusionArch(customUri, p.trim()) : defaultFusionUrl(p.trim()).toURI()
+                final fusionUri = customUri ? replaceFusionArch(customUri, p.trim()) : defaultFusionUrl(p.trim(), snapshots).toURI()
                 uris.add(fusionUri)
             }
         }
@@ -601,14 +644,14 @@ class WaveClient {
         // Wave cannot change a Singularity image URL, use it as is
         // (unless Fusion needs Wave to add its layer)
         final engine = task.getContainerConfig()?.getEngine()
-        if( engine in ['singularity','apptainer'] && FileHelper.getUrlProtocol(attrs.container) && !fusion.enabled() )
+        if( engine in ['singularity','apptainer'] && FileHelper.getUrlProtocol(attrs.container) && !fusionLayer )
             return null
 
         //  resolve the wave assets
-        return resolveAssets0(attrs, bundle, singularity, dockerArch)
+        return resolveAssets0(attrs, bundle, singularity, dockerArch, snapshotsEnabled(task))
     }
 
-    protected WaveAssets resolveAssets0(Map<String,String> attrs, ResourcesBundle bundle, boolean singularity, String platform) {
+    protected WaveAssets resolveAssets0(Map<String,String> attrs, ResourcesBundle bundle, boolean singularity, String platform, boolean snapshots) {
 
         final scriptType = singularity ? 'singularityfile' : 'dockerfile'
         String containerScript = attrs.get(scriptType)
@@ -672,7 +715,7 @@ class WaveClient {
         // check is a valid container image
         WaveAssets.validateContainerName(containerImage)
         // read the container config and go ahead
-        final containerConfig = this.resolveContainerConfig(platform)
+        final containerConfig = this.resolveContainerConfig(platform, snapshots)
         return new WaveAssets(
                     containerImage,
                     platform,

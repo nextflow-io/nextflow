@@ -16,6 +16,8 @@
 
 package nextflow.cloud.aws.config
 
+import test.OutputCapture
+import org.junit.Rule
 import software.amazon.awssdk.regions.Region
 
 import java.nio.file.Files
@@ -28,6 +30,9 @@ import spock.lang.Unroll
  * @author Paolo Di Tommaso <paolo.ditommaso@gmail.com>
  */
 class AwsConfigTest extends Specification {
+
+    @Rule
+    OutputCapture capture = new OutputCapture()
 
 
     def 'should get aws region'() {
@@ -129,5 +134,24 @@ class AwsConfigTest extends Specification {
         [region: "eu-south-1", client: [endpoint: "http://custom.endpoint.com"]]                | Region.EU_SOUTH_1.id()
         [region: "eu-south-1", client: [endpoint: "https://s3.eu-west-1.amazonaws.com"]]        | Region.EU_WEST_1.id()
         [region: "eu-south-1", client: [endpoint: "https://bucket.s3-global.amazonaws.com"]]    | Region.EU_SOUTH_1.id()
+    }
+
+    def 'should not log the client credentials' () {
+        given:
+        SysEnv.push([:])
+        def config = new AwsConfig(
+            accessKey: 'my-secret-access', secretKey: 'my-secret-key', sessionToken: 'my-secret-token',
+            client: [proxyHost: 'my-proxy', proxyPassword: 'my-secret'])
+
+        when:
+        def props = config.getS3LegacyProperties()
+        then:
+        props.proxy_password == 'my-secret'
+        and:
+        capture.toString().contains('proxy_host:my-proxy')
+        !capture.toString().contains('my-sec')
+
+        cleanup:
+        SysEnv.pop()
     }
 }

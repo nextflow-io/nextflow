@@ -273,18 +273,15 @@ final class AwsCodeCommitCredentialProvider extends CredentialsProvider {
         for ( i in items ) {
             if (i instanceof CredentialItem.Username) {
                 ((CredentialItem.Username) i).setValue(awsAccessKey);
-                log.trace("Returning username " + awsAccessKey);
                 continue;
             }
             if (i instanceof CredentialItem.Password) {
                 ((CredentialItem.Password) i).setValue(codeCommitPassword.toCharArray());
-                log.trace("Returning password " + codeCommitPassword);
                 continue;
             }
             if (i instanceof CredentialItem.StringType
                     && i.getPromptText().equals("Password: ")) {
                 ((CredentialItem.StringType) i).setValue(codeCommitPassword);
-                log.trace("Returning password string " + codeCommitPassword);
                 continue;
             }
             throw new UnsupportedCredentialItem(uri, i.getClass().getName() + ":" + i.getPromptText());

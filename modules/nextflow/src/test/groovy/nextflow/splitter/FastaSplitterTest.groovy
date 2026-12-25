@@ -20,6 +20,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
+import java.util.zip.GZIPOutputStream
 
 import nextflow.Channel
 import nextflow.Session
@@ -121,6 +122,33 @@ class FastaSplitterTest extends Specification {
             [id:'1pht', seqString: 'GYQYRALYDYKKEREEDIDLHLGDILTVNKGSLVALGFSDGQEARPEEIGWLNGYNETTGERGDFPGTYVEYIGRKKISP']
         ]
 
+    }
+
+    def 'should detect compression separately for each FASTA file' () {
+        given:
+        def folder = TestHelper.createInMemTempDir()
+        def compressed = folder.resolve('compressed.fa.gz')
+        new GZIPOutputStream(Files.newOutputStream(compressed)).withCloseable { out ->
+            out << '>compressed\nAA\n'
+        }
+        def plain = folder.resolve('plain.fa')
+        plain.text = '>plain\nCC\n'
+        def splitter = new FastaSplitter().options(record: [id:true])
+
+        expect:
+        splitter.target(compressed).list() == [[id:'compressed']]
+        splitter.target(plain).list() == [[id:'plain']]
+        splitter.target(compressed).list() == [[id:'compressed']]
+    }
+
+    def 'should honor decompress false for a FASTA file with a gzip suffix' () {
+        given:
+        def folder = TestHelper.createInMemTempDir()
+        def plain = folder.resolve('plain.fa.gz')
+        plain.text = '>plain\nCC\n'
+
+        expect:
+        new FastaSplitter().options(decompress: false, record: [id:true]).target(plain).list() == [[id:'plain']]
     }
 
     def testSplitFastaFile () {

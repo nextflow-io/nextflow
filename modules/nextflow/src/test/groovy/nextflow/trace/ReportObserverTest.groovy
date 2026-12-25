@@ -148,6 +148,41 @@ class ReportObserverTest extends Specification {
     }
 
 
+    def 'should escape the command line and error report in the html' () {
+
+        given:
+        def workflow = new WorkflowMetadata(
+                start: OffsetDateTime.now(),
+                complete: OffsetDateTime.now(),
+                workDir: TestHelper.createInMemTempDir(),
+                stats: new WorkflowStats(),
+                nextflow: new NextflowMeta('0.27.9', 3232, '2017-12-12'),
+                wave: new WaveMetadata(false),
+                fusion: new FusionMetadata(false, null),
+                manifest: new Manifest(),
+                success: false,
+                exitStatus: 1,
+                commandLine: "nextflow run main.nf --filter 'a<b && c>d'",
+                errorReport: "Command error:\n  <script>alert(1)</script> & more"
+        )
+
+        def file = TestHelper.createInMemTempFile('report.html')
+        def observer = Spy(new ReportObserver(reportFile: file))
+
+        when:
+        observer.renderHtml()
+        def html = file.text
+        then:
+        1 * observer.getWorkflowMetadata() >> workflow
+        1 * observer.renderSummaryJson() >> '{ }'
+        1 * observer.renderTasksJson() >> '{ }'
+        and:
+        html.contains("<code>nextflow run main.nf --filter 'a&lt;b &amp;&amp; c&gt;d'</code>")
+        html.contains('<pre>Command error:\n  &lt;script&gt;alert(1)&lt;/script&gt; &amp; more</pre>')
+        !html.contains('<script>alert(1)</script>')
+    }
+
+
     def 'should increment workflow stats' () {
         given:
         def workflow = new WorkflowMetadata(

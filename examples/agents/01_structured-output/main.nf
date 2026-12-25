@@ -15,7 +15,7 @@ record Analysis {
 }
 
 agent analyst {
-    model 'openai/gpt-5-mini'
+    model 'openai/gpt-6-luna'
     instruction 'You are a precise scientific analyst. Be concise and honest about uncertainty.'
 
     input:

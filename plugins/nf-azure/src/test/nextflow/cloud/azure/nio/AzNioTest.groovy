@@ -36,6 +36,7 @@ import com.azure.storage.common.StorageSharedKeyCredential
 import nextflow.Global
 import nextflow.Session
 import nextflow.exception.AbortOperationException
+import nextflow.file.FileHelper
 import nextflow.trace.TraceHelper
 import spock.lang.IgnoreIf
 import spock.lang.Requires
@@ -967,6 +968,28 @@ class AzNioTest extends Specification implements AzBaseSpec {
 
         cleanup:
         deleteBucket(bucketName)
+    }
+
+    def 'should delete a directory tree with markers=#MARKERS' () {
+        given:
+        def bucket = createBucket()
+        def dir = Paths.get(new URI("az://$bucket/out"))
+        if( MARKERS )
+            ['out', 'out/sub', 'out/sub/deep'].each { Files.createDirectory(Paths.get(new URI("az://$bucket/$it"))) }
+        createObject("$bucket/out/top.txt", 'a')
+        createObject("$bucket/out/sub/deep/f.txt", 'b')
+
+        when:
+        // overwriting a published directory deletes it first, see #4684
+        FileHelper.deletePath(dir)
+        then:
+        !Files.exists(dir)
+
+        cleanup:
+        deleteBucket(bucket)
+
+        where:
+        MARKERS << [false, true]
     }
 
 }

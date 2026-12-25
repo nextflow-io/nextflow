@@ -61,7 +61,7 @@ class CmdPluginTest extends Specification {
         when:
         def out = capture(['create'])
         then:
-        out.contains('Usage: nextflow plugin create [<plugin name> <provider name> [project path]]')
+        out.contains('Usage: nextflow plugin create [[<namespace>/]<plugin name> <provider name> [project path]]')
     }
 
     def 'should print the plugin-specific command usage for the colon form' () {
@@ -70,6 +70,14 @@ class CmdPluginTest extends Specification {
         then:
         out.contains('Usage: nextflow plugin <plugin-name>:<command> [args]')
         and: 'it does not abort claiming the command is unknown'
+        !out.contains('Unknown plugin sub-command')
+    }
+
+    def 'should print the plugin-specific command usage for a namespaced plugin' () {
+        when:
+        def out = capture(['myorg/nf-foo:hello'])
+        then:
+        out.contains('Usage: nextflow plugin <plugin-name>:<command> [args]')
         !out.contains('Unknown plugin sub-command')
     }
 

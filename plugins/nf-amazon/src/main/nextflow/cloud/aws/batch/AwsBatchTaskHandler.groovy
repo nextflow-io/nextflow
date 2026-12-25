@@ -49,6 +49,7 @@ import nextflow.processor.TaskStatus
 import nextflow.trace.TraceRecord
 import nextflow.util.CacheHelper
 import nextflow.util.MemoryUnit
+import nextflow.util.StringUtils
 import nextflow.util.TestOnly
 import software.amazon.awssdk.services.batch.BatchClient
 import software.amazon.awssdk.services.batch.model.ArrayProperties
@@ -387,7 +388,7 @@ class AwsBatchTaskHandler extends TaskHandler implements BatchHandler<String,Job
          * create submit request
          */
         final req = newSubmitRequest(task)
-        log.trace "[AWS BATCH] new job request > $req"
+        log.trace "[AWS BATCH] new job request > ${dumpRequest(req)}"
 
         /*
          * submit the task execution
@@ -515,7 +516,7 @@ class AwsBatchTaskHandler extends TaskHandler implements BatchHandler<String,Job
             }
             // log the request
             if( log.isTraceEnabled() )
-                log.debug "[AWS BATCH] $msg; request=${req.toString().indent()}"
+                log.debug "[AWS BATCH] $msg; request=${dumpRequest(req.toBatchRequest()).indent()}"
             else
                 log.debug "[AWS BATCH] $msg"
 
@@ -925,6 +926,29 @@ class AwsBatchTaskHandler extends TaskHandler implements BatchHandler<String,Job
         }
 
         return builder.build()
+    }
+
+    /**
+     * Render a request masking the environment values, because they can hold credentials
+     */
+    static protected String dumpRequest(SubmitJobRequest req) {
+        final container = req.containerOverrides()
+        if( !container?.hasEnvironment() )
+            return req.toString()
+        final masked = container.toBuilder().environment(redactEnv(container.environment())).build()
+        return req.toBuilder().containerOverrides(masked).build().toString()
+    }
+
+    static protected String dumpRequest(RegisterJobDefinitionRequest req) {
+        final container = req.containerProperties()
+        if( !container?.hasEnvironment() )
+            return req.toString()
+        final masked = container.toBuilder().environment(redactEnv(container.environment())).build()
+        return req.toBuilder().containerProperties(masked).build().toString()
+    }
+
+    static private List<KeyValuePair> redactEnv(List<KeyValuePair> env) {
+        return env.collect { KeyValuePair it -> it.toBuilder().value(StringUtils.redact(it.value())).build() }
     }
 
     /**

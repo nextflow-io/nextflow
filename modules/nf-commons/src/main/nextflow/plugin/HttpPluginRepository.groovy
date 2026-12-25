@@ -19,6 +19,9 @@ package nextflow.plugin
 
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.concurrent.ConcurrentHashMap
 
 import nextflow.serde.gson.GsonEncoder
 import groovy.transform.CompileStatic
@@ -52,13 +55,18 @@ class HttpPluginRepository implements PrefetchUpdateRepository {
     private final String id
     private final URI url
     private final HxClient httpClient
+    private final String apiKey
 
     // Initialised eagerly so that getPlugin()/refresh() are safe to call even when prefetch()
     // was skipped (e.g. PluginUpdater skip-if-installed) or failed (non-fatal degradation).
     private Map<String, PluginInfo> plugins = new HashMap<>()
 
-    HttpPluginRepository(String id, URI url) {
+    // plain name of a moved plugin to its `canonicalId`
+    private final Map<String,String> canonicalIds = new ConcurrentHashMap<>()
+
+    HttpPluginRepository(String id, URI url, String apiKey=null) {
         this.id = id
+        this.apiKey = apiKey
         // ensure url ends with a slash
         this.url = !url.toString().endsWith("/")
             ? URI.create(url.toString() + "/")
@@ -66,6 +74,7 @@ class HttpPluginRepository implements PrefetchUpdateRepository {
         this.httpClient = HxClient.newBuilder()
                 .withProxyConfig(ProxyConfig.proxyConfig())
                 .retryConfig(RetryConfig.config())
+                .bearerToken(apiKey)
                 .build()
     }
 
@@ -117,7 +126,29 @@ class HttpPluginRepository implements PrefetchUpdateRepository {
 
     @Override
     PluginInfo getPlugin(String id) {
-        return plugins.computeIfAbsent(id) { key -> fetchMetadataByIds([key]).get(key) }
+        try {
+            return fetchPlugin(id)
+        }
+        catch( PluginRuntimeException e ) {
+            // pf4j asks each repository in turn: report "not found" so the next repository is still asked
+            log.debug "Failed to fetch metadata for plugin ${id} from ${url} - cause: ${e.message}"
+            return null
+        }
+    }
+
+    /**
+     * Like {@link #getPlugin(String)}, but throws the registry error instead of returning null.
+     */
+    PluginInfo fetchPlugin(String id) {
+        if( plugins.containsKey(id) )
+            return plugins.get(id)
+        final fetched = fetchMetadataByIds([id])
+        plugins.putAll(fetched)
+        return fetched.get(id)
+    }
+
+    Map<String,String> getCanonicalIds() {
+        return canonicalIds
     }
 
     @Override
@@ -131,7 +162,39 @@ class HttpPluginRepository implements PrefetchUpdateRepository {
 
     @Override
     FileDownloader getFileDownloader() {
-        return new SimpleFileDownloader()
+        return apiKey ? new AuthFileDownloader() : new SimpleFileDownloader()
+    }
+
+    /** Whether the given URL has the scheme, host and port of this registry */
+    boolean serves(URL target) {
+        final own = url.toURL()
+        return own.protocol == target.protocol && own.host == target.host
+            && (own.port == -1 ? own.defaultPort : own.port) == (target.port == -1 ? target.defaultPort : target.port)
+    }
+
+    /** Sends the registry token only to this registry */
+    private class AuthFileDownloader extends SimpleFileDownloader {
+        @Override
+        protected Path downloadFileHttp(URL fileUrl) {
+            if( !serves(fileUrl) )
+                return super.downloadFileHttp(fileUrl)
+            // HttpURLConnection drops the token on a redirect to another host, e.g. S3
+            final conn = (HttpURLConnection) fileUrl.openConnection()
+            try {
+                conn.setRequestProperty('Authorization', "Bearer ${apiKey}")
+                // a ConnectException is retried by PluginUpdater
+                if( conn.responseCode != 200 )
+                    throw new ConnectException("Unable to download plugin from: ${fileUrl} - http status: ${conn.responseCode}")
+                final dir = Files.createTempDirectory('pf4j-update-downloader')
+                dir.toFile().deleteOnExit()
+                final file = dir.resolve(fileUrl.path.substring(fileUrl.path.lastIndexOf('/') + 1))
+                conn.inputStream.withCloseable { Files.copy(it, file) }
+                return file
+            }
+            finally {
+                conn.disconnect()
+            }
+        }
     }
 
     @Override
@@ -160,7 +223,7 @@ class HttpPluginRepository implements PrefetchUpdateRepository {
             .GET()
             .build()
         try {
-            return sendAndParse(req)
+            return sendAndParse(req, specs)
         }
         catch (PluginRuntimeException e) {
             throw e
@@ -170,13 +233,16 @@ class HttpPluginRepository implements PrefetchUpdateRepository {
         }
     }
 
-    private Map<String, PluginInfo> sendAndParse(HttpRequest req) {
+    private Map<String, PluginInfo> sendAndParse(HttpRequest req, List<PluginRef> specs) {
         final encoder = new GsonEncoder<ListDependenciesResponse>() {}
         final resp = httpClient.send(req, HttpResponse.BodyHandlers.ofString())
         final body = resp.body()
         log.debug "Registry request: ${resp.uri()}\n- code: ${resp.statusCode()}\n- body: ${body}"
         if( resp.statusCode() != 200 ) {
-            final msg = "Invalid response while fetching plugin metadata from: ${req.uri()}\n- http status: ${resp.statusCode()}\n- response   : ${body}"
+            def msg = "Invalid response while fetching plugin metadata from: ${req.uri()}\n- http status: ${resp.statusCode()}\n- response   : ${body}"
+            // only a 400 means the registry may not support namespaces
+            if( resp.statusCode() == 400 && specs.any { it.id.contains('/') } )
+                msg += "\nThe registry may not support namespaced plugins"
             throw new PluginRuntimeException(msg)
         }
         try {
@@ -189,6 +255,14 @@ class HttpPluginRepository implements PrefetchUpdateRepository {
                 if( plugin.releases ) {
                     final pluginInfo = mapToPluginInfo(plugin)
                     result.put(plugin.id, pluginInfo)
+                    final canonicalId = plugin.canonicalId
+                    if( canonicalId && isCanonicalId(plugin.id, canonicalId) ) {
+                        result.put(canonicalId, pluginInfo)
+                        // a move keeps the name
+                        canonicalIds.put(PluginRef.name(canonicalId), canonicalId)
+                    }
+                    else if( canonicalId )
+                        log.debug "Ignoring invalid canonicalId '${canonicalId}' for plugin ${plugin.id}"
                 }
                 else
                     log.debug "Registry ${resp.uri().host} has no releases for plugin: ${plugin}"
@@ -198,6 +272,18 @@ class HttpPluginRepository implements PrefetchUpdateRepository {
         catch( Exception e ) {
             final msg = "Unexpected error while fetching plugin metadata from: ${req.uri()}\n- message : ${e.message}\n- response: ${body}"
             throw new PluginRuntimeException(msg)
+        }
+    }
+
+    // a move keeps the name: `nf-foo` or `myorg/nf-foo` can only have `myorg/nf-foo`
+    private static boolean isCanonicalId(String id, String canonicalId) {
+        try {
+            return canonicalId.contains('/')
+                && PluginRef.parse(canonicalId).id == canonicalId
+                && (id.contains('/') ? canonicalId == id : PluginRef.name(canonicalId) == id)
+        }
+        catch( IllegalArgumentException e ) {
+            return false
         }
     }
 

@@ -7,7 +7,7 @@ description: Use the Nextflow plugin registry to discover, publish, and manage N
 
 The [Nextflow plugin registry](https://registry.nextflow.io/) is a central repository for Nextflow plugins. It hosts an index of plugin metadata that supports plugin discovery, accessibility, and version tracking.
 
-Nextflow 25.10 and later can use the plugin registry as a drop-in replacement for the [legacy plugin index](https://github.com/nextflow-io/plugins) hosted on GitHub. See [Migrating to the Nextflow plugin registry][migrate-plugin-page] for more information about migrating to the Nextflow plugin registry.
+Since version 25.10, Nextflow uses the plugin registry instead of the [legacy plugin index](https://github.com/nextflow-io/plugins) hosted on GitHub. See [Migrating to the Nextflow plugin registry][migrate-plugin-page] for more information about migrating to the Nextflow plugin registry.
 
 See [Publishing a plugin][gradle-plugin-publish] for instructions on how to publish plugins to the registry, including the [README.md requirement][gradle-plugin-readme].
 
@@ -79,6 +79,8 @@ registry {
 The registries defined in `registry.url` are authoritative: when one or more are configured, Nextflow resolves plugins from exactly those, in the order they are listed, and the public registry is *not* added implicitly. To keep resolving plugins from the public registry as well, include its URL (`https://registry.nextflow.io/api`) in the list explicitly.
 
 When the same plugin is published in more than one configured registry, Nextflow combines the available versions across all of them. If a given version is served by multiple registries, the registry listed first takes precedence.
+
+If a registry reports that a plugin moved into a namespace, for example from `nf-foo` to `myorg/nf-foo`, the `nf-foo` releases of the other registries are added to `myorg/nf-foo`. If two registries moved `nf-foo` into different namespaces, `nf-foo` refers to the plugin of the registry listed first. Use the full ID, such as `otherorg/nf-foo`, for the other one.
 
 See the [registry config scope][config-registry] for the full reference.
 
