@@ -14,12 +14,13 @@
  * limitations under the License.
  */
 
-package nextflow.dataflow.ops
-
+package nextflow.script
 
 import nextflow.Global
+import nextflow.Nextflow
 import nextflow.Session
 import nextflow.dag.DAG
+import nextflow.exception.ScriptRuntimeException
 import spock.lang.Timeout
 import test.Dsl2Spec
 
@@ -29,7 +30,7 @@ import static test.ScriptHelper.runScript
  * @author Ben Sherman <bentshermann@gmail.com>
  */
 @Timeout(30)
-class IterateOpTest extends Dsl2Spec {
+class IterateFunctionTest extends Dsl2Spec {
 
     static final String PROCESSES = '''
         nextflow.enable.types = true
@@ -82,51 +83,66 @@ class IterateOpTest extends Dsl2Spec {
         return runScript(PROCESSES + "workflow { $body }", config: [process: directives])
     }
 
+    def 'should repeat a step until a condition is met' () {
+        expect:
+        Nextflow.iterate(1, until: { v -> v >= 10 }) { v -> v * 2 } == 16
+        Nextflow.iterate(42, until: { v -> v >= 10 }) { v -> v * 2 } == 42
+        Nextflow.iterate(1, maxIterations: 3) { v -> v * 2 } == 8
+        Nextflow.iterate(1, maxIterations: 0) { v -> v * 2 } == 1
+        Nextflow.iterate(1, until: { v -> v >= 10 }, maxIterations: 3) { v -> v * 2 } == 8
+    }
+
     def 'should iterate on each value independently' () {
         expect:
         values(run(SOURCE)) == RESULT
 
         where:
-        SOURCE                                                                                          | RESULT
+        SOURCE                                                                                                      | RESULT
         // the number of iterations depends on the value, and can be zero
-        'channel.of(1, 8, 9, 42).iterate(until: { v -> v >= 10 }) { v -> ADD(v, 4) }'                   | [12, 13, 13, 42]
+        'channel.of(1, 8, 9, 42).map { n -> iterate(n, until: { v -> v >= 10 }) { v -> ADD(v, 4) } }'               | [12, 13, 13, 42]
         // both closures call processes
-        'channel.of(1, 8, 42).iterate(until: { v -> CHECK(v) }) { v -> ADD(v, 4) }'                     | [12, 13, 42]
+        'channel.of(1, 8, 42).map { n -> iterate(n, until: { v -> CHECK(v) }) { v -> ADD(v, 4) } }'                 | [12, 13, 42]
         // only the condition calls a process
-        'channel.of(1, 8).iterate(until: { v -> CHECK(v) }) { v -> v + 1 }'                             | [10, 10]
+        'channel.of(1, 8).map { n -> iterate(n, until: { v -> CHECK(v) }) { v -> v + 1 } }'                         | [10, 10]
         // no process calls
-        'channel.of(1, 8).iterate(until: { v -> v >= 10 }) { v -> v + 1 }'                              | [10, 10]
+        'channel.of(1, 8).map { n -> iterate(n, until: { v -> v >= 10 }) { v -> v + 1 } }'                          | [10, 10]
         // fixed number of iterations
-        'channel.of(1, 8).iterate(maxIterations: 3) { v -> ADD(v, 1) }'                                 | [4, 11]
-        'channel.of(1, 8).iterate(maxIterations: 0) { v -> ADD(v, 1) }'                                 | [1, 8]
-        // the last state is emitted when the limit is reached
-        'channel.of(1, 8).iterate(until: { v -> v >= 10 }, maxIterations: 3) { v -> ADD(v, 1) }'        | [4, 10]
-        'channel.empty().iterate(maxIterations: 3) { v -> ADD(v, 1) }'                                  | []
-        // chained with an operator that calls processes
-        'channel.of(1, 2).map { v -> CHECK(v) ? 0 : v }.iterate(maxIterations: 2) { v -> ADD(v, 1) }'   | [3, 4]
+        'channel.of(1, 8).map { n -> iterate(n, maxIterations: 3) { v -> ADD(v, 1) } }'                             | [4, 11]
+        // the last state is returned when the limit is reached
+        'channel.of(1, 8).map { n -> iterate(n, until: { v -> v >= 10 }, maxIterations: 3) { v -> ADD(v, 1) } }'    | [4, 10]
+        // the step can use variables from the enclosing closure
+        'channel.of(1, 2).map { n -> iterate(0, maxIterations: 3) { v -> ADD(v, n) } }'                             | [3, 6]
+        // process calls before and after the loop
+        'channel.of(1, 8).map { n -> CHECK(iterate(ADD(n, 1), maxIterations: 2) { v -> v + 1 }) }'                  | [false, true]
+        // nested loops
+        'channel.of(1, 2).map { n -> iterate(n, maxIterations: 2) { v -> iterate(v, maxIterations: 3) { w -> ADD(w, 1) } } }' | [7, 8]
+        // conditional loop
+        'channel.of(1, 8).map { n -> n > 5 ? iterate(n, maxIterations: 2) { v -> ADD(v, 1) } : n }'                 | [1, 10]
     }
 
     def 'should iterate on a dataflow value' () {
         expect:
-        run('channel.value(1).iterate(until: { v -> v >= 10 }) { v -> ADD(v, 4) }').val == 13
+        run('channel.value(1).map { n -> iterate(n, until: { v -> v >= 10 }) { v -> ADD(v, 4) } }').val == 13
     }
 
     def 'should destructure tuples in both closures' () {
         when:
-        def result = run('channel.of(tuple(1, 5)).iterate(until: { a, b -> a >= b }) { a, b -> tuple(ADD(a, 1), b) }')
+        def result = run('channel.value(tuple(1, 5)).map { t -> iterate(t, until: { a, b -> a >= b }) { a, b -> tuple(ADD(a, 1), b) } }')
         then:
-        values(result) == [[5, 5]]
+        result.val == [5, 5]
     }
 
     def 'should drop a value when a task failure is ignored' () {
         when: '1 and 3 fail in the loop, 2 and 4 do not'
         def result = run('''
-            channel.of(1, 2, 3, 4).iterate(until: { v -> v >= 10 }) { v ->
-                try {
-                    FAIL_AT_3(v)
-                }
-                catch( Throwable e ) {
-                    v
+            channel.of(1, 2, 3, 4).map { n ->
+                iterate(n, until: { v -> v >= 10 }) { v ->
+                    try {
+                        FAIL_AT_3(v)
+                    }
+                    catch( Throwable e ) {
+                        v
+                    }
                 }
             }
             ''', errorStrategy: 'ignore')
@@ -139,7 +155,7 @@ class IterateOpTest extends Dsl2Spec {
         def before = loopThreads()
         when:
         run('''
-            channel.of(1, 3).iterate { v -> v == 3 ? FAIL_AT_3(v) : v }
+            channel.of(1, 3).map { n -> iterate(n) { v -> v == 3 ? FAIL_AT_3(v) : v } }
             ''')
         then:
         def e = thrown(Exception)
@@ -151,32 +167,32 @@ class IterateOpTest extends Dsl2Spec {
     }
 
     private static int loopThreads() {
-        Thread.getAllStackTraces().values().count { trace -> trace.any { it.className == IterateOp.name && it.methodName == 'evaluate' } }
+        Thread.getAllStackTraces().values().count { trace -> trace.any { it.className == IterateFunction.name && it.methodName == 'apply' } }
     }
 
     def 'should reject invalid options' () {
         when:
-        run("channel.of(1).iterate($OPTS) { v -> v }")
+        Nextflow.iterate(OPTS, 1) { v -> v }
         then:
-        def e = thrown(Exception)
+        def e = thrown(ScriptRuntimeException)
         e.message.contains(ERROR)
 
         where:
-        OPTS                | ERROR
-        'limit: 3'          | 'does not support the option `limit`'
-        'until: 3'          | 'expected a closure for the `until` option'
-        "maxIterations: 'a'"| 'expected an integer for the `maxIterations` option'
+        OPTS                    | ERROR
+        [limit: 3]              | 'does not support the option `limit`'
+        [until: 3]              | 'expected a closure for the `until` option'
+        [maxIterations: 'a']    | 'expected an integer for the `maxIterations` option'
     }
 
     def 'should add each process to the DAG once' () {
         when:
-        def result = run('channel.of(1).iterate(until: { v -> CHECK(v) }) { v -> ADD(v, 4) }')
+        def result = run('channel.of(1).map { n -> iterate(n, until: { v -> CHECK(v) }) { v -> ADD(v, 4) } }')
         def dag = (Global.session as Session).dag
         def processes = dag.vertices.findAll { v -> v.type == DAG.Type.PROCESS }
         then:
         values(result) == [13]
         processes*.label.toSorted() == ['ADD', 'CHECK']
-        dag.edges.findAll { e -> e.from in processes }*.to*.label.unique() == ['iterate']
+        dag.edges.findAll { e -> e.from in processes }*.to*.label.unique() == ['map']
     }
 
 }

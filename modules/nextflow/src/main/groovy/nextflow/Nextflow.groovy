@@ -32,6 +32,7 @@ import nextflow.extension.OperatorImpl
 import nextflow.file.FileHelper
 import nextflow.file.FilePatternSplitter
 import nextflow.mail.Mailer
+import nextflow.script.IterateFunction
 import nextflow.script.TokenBranchDef
 import nextflow.script.TokenMultiMapDef
 import nextflow.splitter.FastaSplitter
@@ -395,6 +396,22 @@ class Nextflow {
      */
     static GroupKey groupKey(key, int size) {
         new GroupKey(key,size)
+    }
+
+    /**
+     * Repeat a step on a value until a condition is met.
+     *
+     * @param opts The `until` condition and `maxIterations` limit, both optional
+     * @param initial The initial value
+     * @param step Closure that takes the current value and returns the next one
+     * @return The final value
+     */
+    static Object iterate(Map opts, Object initial, Closure step) {
+        new IterateFunction(opts, step).apply(initial)
+    }
+
+    static Object iterate(Object initial, Closure step) {
+        iterate(Collections.emptyMap(), initial, step)
     }
 
     /**

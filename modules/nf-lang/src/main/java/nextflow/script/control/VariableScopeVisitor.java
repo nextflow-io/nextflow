@@ -21,6 +21,7 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import groovy.lang.groovydoc.GroovydocHolder;
 import nextflow.script.ast.AgentNode;
@@ -768,53 +769,90 @@ class VariableScopeVisitor extends ScriptVisitorSupport {
             processClosures = operatorClosures;
             processCalls = new LinkedHashSet<>();
         }
+        // processes can also be called in a loop within an operator closure
+        var icl = iterateClosures;
+        var loopClosures = asIterateClosures(node);
+        if( !loopClosures.isEmpty() ) {
+            iterateClosures = loopClosures;
+            if( currentClosure != null && processClosures.contains(currentClosure) )
+                processClosures = Stream.concat(processClosures.stream(), loopClosures.stream()).toList();
+        }
         super.visitMethodCallExpression(node);
         if( !operatorClosures.isEmpty() ) {
             if( !processCalls.isEmpty() )
                 node.putNodeMetaData(ASTNodeMarker.PROCESS_CALLS, List.copyOf(processCalls));
-            processClosures = pcl;
             processCalls = pca;
         }
+        processClosures = pcl;
+        iterateClosures = icl;
         inOperatorCall = ioc;
     }
 
     /**
-     * The operator closures in which processes can be called,
-     * and the names of the processes called in them.
+     * The closures in which processes can be called, and the names of
+     * the processes called in the closure of the enclosing operator.
      */
     private List<ClosureExpression> processClosures = List.of();
 
     private Set<String> processCalls;
 
     /**
-     * Get the closures of an operator call in a typed workflow in which
-     * processes can be called:
-     *
-     * - `ch.map { v -> ... }`
-     * - `ch.iterate(until: { v -> ... }) { v -> ... }`
+     * The closures of the enclosing `iterate` call.
+     */
+    private List<ClosureExpression> iterateClosures = List.of();
+
+    /**
+     * Get the closure of a `map` operator in a typed workflow, in which
+     * processes can be called.
      *
      * @param node
      */
     private List<ClosureExpression> asProcessClosures(MethodCallExpression node) {
         if( !typingEnabled || !(currentDefinition instanceof WorkflowNode) || currentClosure != null )
             return List.of();
-        if( node.isImplicitThis() || node.isSpreadSafe() )
+        if( node.isImplicitThis() || node.isSpreadSafe() || !"map".equals(node.getMethodAsString()) )
             return List.of();
-        var name = node.getMethodAsString();
+        var arguments = asMethodCallArguments(node);
+        return arguments.size() == 1 && arguments.get(0) instanceof ClosureExpression ce
+            ? List.of(ce)
+            : List.of();
+    }
+
+    /**
+     * Get the closures of a call to the built-in `iterate` function:
+     *
+     *   iterate(initial, until: { v -> ... }) { v -> ... }
+     *
+     * @param node
+     */
+    private static List<ClosureExpression> asIterateClosures(MethodCallExpression node) {
+        if( !isIterateCall(node) )
+            return List.of();
         var arguments = asMethodCallArguments(node);
         var result = new ArrayList<ClosureExpression>();
-        if( "iterate".equals(name) && arguments.size() == 2 && arguments.get(0) instanceof MapExpression opts ) {
+        if( !arguments.isEmpty() && arguments.get(0) instanceof MapExpression opts ) {
             for( var entry : opts.getMapEntryExpressions() ) {
                 if( "until".equals(entry.getKeyExpression().getText()) && entry.getValueExpression() instanceof ClosureExpression ce )
                     result.add(ce);
             }
         }
-        else if( !("map".equals(name) || "iterate".equals(name)) || arguments.size() != 1 ) {
-            return List.of();
-        }
-        if( arguments.get(arguments.size() - 1) instanceof ClosureExpression ce )
+        if( !arguments.isEmpty() && arguments.get(arguments.size() - 1) instanceof ClosureExpression ce )
             result.add(ce);
         return result;
+    }
+
+    /**
+     * Determine whether a method call targets the built-in `iterate`
+     * function, as opposed to a user-defined function.
+     *
+     * @param node
+     */
+    static boolean isIterateCall(MethodCallExpression node) {
+        return node.isImplicitThis()
+            && "iterate".equals(node.getMethodAsString())
+            && node.getNodeMetaData(ASTNodeMarker.METHOD_OVERLOADS) instanceof List<?> methods
+            && methods.get(0) instanceof MethodNode mn
+            && mn.getDeclaringClass().getTypeClass() == ScriptDsl.class;
     }
 
     private void checkClassNamespaces(VariableExpression node) {
@@ -877,6 +915,10 @@ class VariableScopeVisitor extends ScriptVisitorSupport {
                 return;
             }
             node.putNodeMetaData(ASTNodeMarker.PROCESS_CALL, Boolean.TRUE);
+            return;
+        }
+        if( currentClosure != null && iterateClosures.contains(currentClosure) && mn instanceof ProcessNode ) {
+            vsc.addError("Processes can only be called with `iterate` in the closure of a `map` operator in a typed workflow", node);
             return;
         }
         if( currentClosure != null ) {

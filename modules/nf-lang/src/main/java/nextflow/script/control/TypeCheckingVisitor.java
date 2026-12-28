@@ -585,23 +585,25 @@ public class TypeCheckingVisitor extends ScriptVisitorSupport {
         // resolve argument types (except for closures)
         var arguments = asMethodCallArguments(node);
         boolean hasClosureArgs = false;
+        boolean isIterate = VariableScopeVisitor.isIterateCall(node) && arguments.size() == 3;
         for( var argument : arguments ) {
             if( argument instanceof ClosureExpression ) {
                 hasClosureArgs = true;
                 continue;
             }
-            // the options of `iterate` are resolved from the receiver type
-            if( isIterateOptions(node, argument) )
+            // the options of `iterate` are resolved from the initial value
+            if( isIterate && argument instanceof MapExpression && argument == arguments.get(0) )
                 continue;
             argument.visit(this);
         }
+
+        if( isIterate && arguments.get(0) instanceof MapExpression options )
+            visitIterateOptions(getType(arguments.get(1)), options);
 
         // resolve receiver type
         var receiver = node.getObjectExpression();
         if( !node.isImplicitThis() ) {
             receiver.visit(this);
-            if( !arguments.isEmpty() && isIterateOptions(node, arguments.get(0)) )
-                visitIterateOptions(getType(receiver), (MapExpression) arguments.get(0));
             if( node.isSpreadSafe() ) {
                 checkSpreadMethodCall(node);
                 return;
@@ -677,24 +679,18 @@ public class TypeCheckingVisitor extends ScriptVisitorSupport {
         }
     }
 
-    private static boolean isIterateOptions(MethodCallExpression node, Expression argument) {
-        return !node.isImplicitThis() && "iterate".equals(node.getMethodAsString()) && argument instanceof MapExpression;
-    }
-
     /**
-     * Visit the options of an `iterate` operation. The `until` closure takes
-     * the same type as the source, which cannot be declared by a named param.
+     * Visit the options of an `iterate` call. The `until` closure takes the
+     * same type as the initial value, which cannot be declared by a named param.
      *
-     * @param receiverType
+     * @param stateType
      * @param options
      */
-    private void visitIterateOptions(ClassNode receiverType, MapExpression options) {
-        if( CHANNEL_TYPE.equals(receiverType) || VALUE_TYPE.equals(receiverType) ) {
-            var target = new Parameter(makeType(PREDICATE_TYPE, elementType(receiverType)), "until");
-            for( var entry : options.getMapEntryExpressions() ) {
-                if( "until".equals(entry.getKeyExpression().getText()) && entry.getValueExpression() instanceof ClosureExpression ce )
-                    resolveClosureParameterTypes(ce, target, new HashMap<>());
-            }
+    private void visitIterateOptions(ClassNode stateType, MapExpression options) {
+        var target = new Parameter(makeType(PREDICATE_TYPE, stateType), "until");
+        for( var entry : options.getMapEntryExpressions() ) {
+            if( "until".equals(entry.getKeyExpression().getText()) && entry.getValueExpression() instanceof ClosureExpression ce )
+                resolveClosureParameterTypes(ce, target, new HashMap<>());
         }
         options.visit(this);
     }

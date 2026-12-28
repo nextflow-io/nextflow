@@ -52,13 +52,13 @@ import nextflow.script.ProcessFunction
 @CompileStatic
 class ProcessMapOp {
 
-    protected final Session session = Global.session as Session
+    private final Session session = Global.session as Session
 
     private final DataflowReadChannel source
 
     private final DataflowWriteChannel target
 
-    protected final Closure transform
+    private final Closure transform
 
     private final Map<String,ProcessFunction> processes = new LinkedHashMap<>()
 
@@ -92,7 +92,7 @@ class ProcessMapOp {
         inputs.add(source)
         for( final process : processes.values() )
             inputs.addAll(process.getOutputChannels())
-        NodeMarker.addOperatorNode(getName(), inputs, [target])
+        NodeMarker.addOperatorNode('map', inputs, [target])
     }
 
     private void submit(Object value) {
@@ -108,9 +108,11 @@ class ProcessMapOp {
     }
 
     private void run(Object value) {
-        final calls = new ProcessCalls(processes)
+        final calls = new ProcessCalls(session, processes)
         try {
-            final result = evaluate(value, calls)
+            final closure = (Closure) transform.clone()
+            closure.setDelegate(calls)
+            final result = closure.call(value)
             if( !calls.failed )
                 target.bind(result)
         }
@@ -126,29 +128,6 @@ class ProcessMapOp {
         finally {
             complete()
         }
-    }
-
-    /**
-     * The name of the operator in the workflow DAG
-     */
-    protected String getName() {
-        return 'map'
-    }
-
-    /**
-     * Compute the result for a source value.
-     *
-     * @param value
-     * @param calls The delegate for closures that call processes
-     */
-    protected Object evaluate(Object value, ProcessCalls calls) {
-        return withCalls(transform, calls).call(value)
-    }
-
-    protected static Closure withCalls(Closure closure, ProcessCalls calls) {
-        final result = (Closure) closure.clone()
-        result.setDelegate(calls)
-        return result
     }
 
     private void complete() {
@@ -167,25 +146,30 @@ class ProcessMapOp {
     @CompileStatic
     static class ProcessCalls {
 
+        private final Session session
+
         private final Map<String,ProcessFunction> processes
 
         /**
          * Whether a process call had no result. The source value is
          * dropped in this case, even if the closure catches the error.
          */
-        protected boolean failed
+        private boolean failed
 
         /**
-         * Stop the closure if the run was stopped.
+         * Stop the closure if a process call had no result or the run was stopped.
          */
-        void checkActive(Session session) {
+        void checkActive() {
+            if( failed )
+                throw new ProcessCallError("Operator closure was stopped because a process call had no result")
             if( !session.canSubmitTasks() ) {
                 failed = true
                 throw new ProcessCallError("Operator closure was stopped because the run was stopped")
             }
         }
 
-        ProcessCalls(Map<String,ProcessFunction> processes) {
+        ProcessCalls(Session session, Map<String,ProcessFunction> processes) {
+            this.session = session
             this.processes = processes
         }
 

@@ -1,13 +1,13 @@
-# Iterate operator
+# Iterate function
 
 - Authors: Ben Sherman
 - Status: draft
 - Date: 2026-12-28
-- Tags: lang, dataflow, processes, operators, static-types
+- Tags: lang, dataflow, processes, static-types
 
 ## Summary
 
-Add an `iterate` operator that repeats a step on each value of a channel until a condition is met, and emits the final result. The step and the condition are closures that can call typed processes, as described in [Process calls in operator closures](20261228-process-calls-in-closures.md).
+Add an `iterate` function that repeats a step on a value until a condition is met, and returns the final result. In the closure of a `map` operator, the step and the condition can call typed processes, as described in [Process calls in operator closures](20261228-process-calls-in-closures.md).
 
 ## Problem Statement
 
@@ -40,6 +40,7 @@ In both cases the loop is a cycle in the dataflow graph. A cycle describes a sin
 2. A `loop { } until( )` construct based on feedback channels.
 3. `while` statements in `map` closures.
 4. An `iterate` operator.
+5. An `iterate` function that is called in `map` closures.
 
 ## Pros and Cons of the Options
 
@@ -82,36 +83,54 @@ ch_samples.map { s ->
 
 ### 4. `iterate` operator
 
-- Good, because it needs no new syntax.
-- Good, because it reuses the implementation of process calls in `map`, so the graph and the completion model do not change.
-- Good, because the loop state is explicit, and has one type.
-- Bad, because an iteration cannot use operators or call subworkflows.
-
-## Solution
-
-Adopt option 4:
-
 ```nextflow
 ch_samples
     .map { s -> s + SETUP(s) }
-    .iterate(until: { s -> s.score >= 100 }) { s ->
-        s + UPDATE(s)
-    }
+    .iterate(until: { s -> s.score >= 100 }) { s -> s + UPDATE(s) }
     .map { s -> REPORT(s) }
 ```
 
-Each value of `ch_samples` is the initial state of its own loop. The closure takes the current state and returns the next one. When `until` returns true, the current state is emitted. Intermediate states are not emitted.
+- Good, because it needs no new syntax.
+- Good, because it reuses the implementation of process calls in `map`, so the graph and the completion model do not change.
+- Good, because the loop state is explicit, and has one type.
+- Good, because it is the most concise option when the source value is the whole state.
+- Bad, because everything that the step needs must be carried in the state, including values that never change.
+- Bad, because loops cannot be nested, conditional, or combined with other steps in the same closure.
+- Bad, because it is a second operator in which processes can be called.
 
-The operator is available on channels and dataflow values in typed workflows. On a dataflow value it runs a single loop and returns a dataflow value:
+### 5. `iterate` function
 
 ```nextflow
-val_model = SETUP().iterate(until: { m -> m.score >= 100 }) { m -> UPDATE(m) }
+ch_samples.map { s ->
+    def model = iterate(SETUP(s), until: { m -> m.score >= 100 }) { m ->
+        UPDATE(m, s.reads)
+    }
+    REPORT(s, model)
+}
 ```
+
+- Good, because it has the advantages of the operator: no new syntax, no change to the graph or the completion model, and an explicit state.
+- Good, because the step can use variables from the enclosing closure, so the state only contains what changes.
+- Good, because it composes with ordinary code. A closure can run several loops, nest them, or run them conditionally.
+- Good, because `map` remains the only operator in which processes are called.
+- Bad, because processes have to be allowed in some nested closures.
+- Bad, because a loop on its own needs a `map` around it.
+- Bad, because it adds a built-in function name, which scripts can no longer use for their own definitions.
+
+## Solution
+
+Adopt option 5:
+
+```nextflow
+iterate(initial, until: { state -> ... }, maxIterations: n) { state -> next_state }
+```
+
+The step takes the current state and returns the next one. When `until` returns true, the current state is returned.
 
 **Options**
 
-- `until`: closure that takes the current state and returns true when the loop should stop. It is evaluated before each iteration, so an initial state that already meets the condition is emitted unchanged.
-- `maxIterations`: the maximum number of iterations. When it is reached, the last state is emitted, as if the condition had been met.
+- `until`: closure that takes the current state and returns true when the loop should stop. It is evaluated before each iteration, so an initial state that already meets the condition is returned unchanged.
+- `maxIterations`: the maximum number of iterations. When it is reached, the last state is returned, as if the condition had been met.
 
 Both are optional. With only `maxIterations`, the loop runs a fixed number of times.
 
@@ -124,8 +143,10 @@ while( !(until && until(state)) && !(maxIterations != null && i >= maxIterations
     state = step(state)
     i++
 }
-emit(state)
+return state
 ```
+
+`iterate` is an ordinary function that can be called anywhere, for example to compute a value in a function. Processes can only be called in the step and the condition when `iterate` is called in the closure of a `map` operator in a typed workflow. Each value of the channel then has its own loop, and loops run concurrently.
 
 ## Rationale & discussion
 
@@ -146,7 +167,9 @@ The loop is only visible by noticing that `Model` writes to the topic that it re
 
 ```nextflow
 Setup()
-    .iterate(until: { model -> score(model) >= 100 }) { model -> Model(model) }
+    .map { initial ->
+        iterate(initial, until: { model -> score(model) >= 100 }) { model -> Model(model) }
+    }
     .view { model -> "Final model: ${model.text}" }
 ```
 
@@ -154,47 +177,48 @@ Setup()
 
 ```nextflow
 Setup(ch_samples)
-    .iterate(until: { model -> score(model) >= 100 }) { model -> Model(model) }
+    .map { initial ->
+        iterate(initial, until: { model -> score(model) >= 100 }) { model -> Model(model) }
+    }
 ```
 
 The complete script is in [`tests/iterate-run-until.nf`](../../tests/iterate-run-until.nf).
 
-### Why `until` is an option
+### Why a function
 
-`until` is already an operator, so the condition could in principle be applied downstream:
+The operator was implemented first, and works well when the source value is also the loop state. In practice the two are usually different: a sample has reads and metadata that every iteration needs, and a model that each iteration replaces. With the operator, the two have to be merged into one record before the loop and carried through every iteration.
+
+With a function, the enclosing closure keeps the sample and the state is only the model. Setup and reporting steps can be in the same closure, and control flow such as "only refine the samples that failed" is an ordinary conditional.
+
+The operator is equivalent to calling the function in `map`, so it can be added later as a shorthand if the simple case turns out to be common:
 
 ```nextflow
-ch_samples.iterate { s -> s + UPDATE(s) }.until { s -> s.score >= 100 }
+ch.iterate(until: cond) { v -> step(v) }
+ch.map { v0 -> iterate(v0, until: cond) { v -> step(v) } }
 ```
-
-This does not work, for three reasons:
-
-- **Scope.** The `until` operator ends the whole channel at the first match. The first sample to converge would end the output for every sample.
-- **Feedback.** An operator does not know what happens to the values that it emits. `iterate` would keep submitting tasks after the downstream `until` had stopped.
-- **Result.** `until` emits the values before the match and drops the match itself. A loop needs the opposite: only the state that met the condition.
-
-The condition has to be part of the operator that decides whether to run another iteration.
 
 ### Calling processes
 
 Processes can be called in both the step and the `until` closure, for example when checking for convergence needs its own task:
 
 ```nextflow
-ch_samples.iterate(until: { s -> VALIDATE(s).passed }) { s -> s + UPDATE(s) }
+iterate(SETUP(s), until: { m -> VALIDATE(m).passed }) { m -> UPDATE(m) }
 ```
 
-The rules are the same as for `map`. Only typed processes can be called, with plain values, and each call waits for its task. A process can be called at one place across the two closures, so a process used in both needs an alias. That one call then runs once per iteration.
+Processes cannot be called in other nested closures, because a method that takes a closure can call it in any order, on any thread, or after the operator has completed. The closures of `iterate` are an exception because they are called in sequence, on the thread of the enclosing closure.
+
+The compiler collects these calls together with the other calls of the enclosing `map` closure, so the rules are the same. Only typed processes can be called, with plain values, and each call waits for its task. A process can be called at one place in the whole `map` closure, including its loops, so a process that is used both before and in a loop needs an alias. A call in a loop then runs once per iteration.
 
 If the result of the check is needed later, the process should be called in the step instead, so that its output becomes part of the state.
 
 ### Loop state
 
-The step must return the same type that it takes, so `Channel<T>` becomes `Channel<T>`. For records, every field that the loop uses must be present in the initial state. In the example above, `SETUP` provides the first `score`, and each `UPDATE` replaces it.
+The step must return the same type that it takes, which is also the type of the result. For records, every field that the loop uses must be present in the initial state. In the example above, `SETUP` provides the first `score`, and each `UPDATE` replaces it.
 
 There is no built-in iteration number or history of previous states. Either can be added to the state:
 
 ```nextflow
-s + UPDATE(s) + record(step: s.step + 1)
+m + UPDATE(m) + record(step: m.step + 1)
 ```
 
 When a file is part of the state, the output of one iteration is staged as an input of the next, under the same name. A task that writes to that name overwrites the file of the previous iteration through the staged link. The process should use `stageAs` to give the input a different name. This is not specific to `iterate`, but a loop makes it much more likely.
@@ -203,7 +227,7 @@ When a file is part of the state, the output of one iteration is staged as an in
 
 A loop whose condition is never met runs until the run is stopped, and `maxIterations` is not required. Nextflow already allows workflows that do not end, for example with `channel.watchPath`.
 
-Reaching `maxIterations` is not an error and does not log a warning. A workflow that needs to know whether a value converged can check the condition on the emitted state.
+Reaching `maxIterations` is not an error and does not log a warning. A workflow that needs to know whether a value converged can check the condition on the final state.
 
 The runtime must check whether the run was stopped before each iteration. A process call already does so, but a loop that calls no process would otherwise keep running.
 
@@ -215,11 +239,11 @@ If a process is not deterministic, resume replays the cached results, as it does
 
 ### Execution
 
-`iterate` extends the operator that implements process calls in `map`:
+`iterate` runs in the thread of the enclosing closure. For a `map` closure that calls processes:
 
-- Each loop runs on the thread pool for closures, so different values iterate concurrently and are emitted as they finish.
-- The processes called in either closure are created when the operator is created. They appear once in the DAG, regardless of the number of iterations, and close when every loop has finished.
-- If a failed task is ignored, the value is dropped, as in `map`.
+- The closure runs on the thread pool for closures, so the loops of different values run concurrently, and results are emitted as they finish.
+- The processes called in a loop are created with the operator, like any other process called in the closure. They appear once in the DAG, regardless of the number of iterations.
+- If a failed task is ignored, the loop ends and the value is dropped, even if the step catches the error.
 
 A loop holds its thread for all of its iterations. With platform threads, long loops count towards the limit of 1,000 closures in progress across the run.
 
@@ -227,8 +251,8 @@ A loop holds its thread for all of its iterations. With platform threads, long l
 
 - **Operators and subworkflows.** An iteration works on one value and cannot scatter, gather, or call a workflow. A loop of this kind still needs a recursive workflow, so `iterate` can replace `recurse` for processes but not for workflows.
 - **Parallel calls.** Calls within an iteration run in sequence. Trying 20 candidates in each iteration and keeping the best has to be done within a single task.
-- **Nested loops.** `iterate` cannot be used in a closure.
-- **Intermediate states.** They are not emitted. States that are needed later have to be collected in the loop state.
+- **Intermediate states.** They are not returned. States that are needed later have to be collected in the loop state.
+- **Name conflicts.** A script that defines a function, process, or workflow called `iterate` no longer compiles, as with any built-in function.
 
 ## Links
 

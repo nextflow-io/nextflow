@@ -59,22 +59,6 @@ public interface Value<V> {
 
     @Operator
     @Description("""
-        Repeatedly applies the given closure to the dataflow value until a condition is satisfied, and returns the final result.
-
-        [Read more](https://docs.seqera.io/nextflow/reference/stdlib-types/value#iterate)
-    """)
-    Value<V> iterate(
-        @NamedParams({
-            @NamedParam(value = "maxIterations", type = Integer.class),
-            @NamedParam(value = "until", type = Predicate.class)
-        })
-        Map<String,?> opts,
-        Function<V,V> step
-    );
-    Value<V> iterate(Function<V,V> step);
-
-    @Operator
-    @Description("""
         Transforms the dataflow value into another dataflow value with the given closure.
 
         [Read more](https://docs.seqera.io/nextflow/reference/stdlib-types/value#map)

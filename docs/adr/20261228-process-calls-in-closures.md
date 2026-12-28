@@ -60,7 +60,7 @@ These joins recover a relationship that was known at the call site. They also ha
 
 ## Non-goals
 
-- Loops, or iteration with `reduce`.
+- Loops, which are covered by [`iterate`](20261228-iterate-function.md), or iteration with `reduce`.
 - Replacing direct process calls. `FASTQC(ch_reads)` remains the default for a single step.
 - Legacy processes. Their optional outputs and `each` inputs have no well-defined value for a single call.
 - Calling workflows, agents or operators in closures. Subworkflows are a known limitation, see below.
@@ -226,7 +226,7 @@ The last case means that an ignored failure in an optional QC step drops the who
 - **Output timing.** A closure emits once, at the end. A downstream step that needs only the BAM file also waits for the statistics. Large closures trade parallelism between steps for simplicity.
 - **Parallel steps within a sample.** Calls in the same closure run in sequence.
 - **Job arrays.** The `array` directive is ignored.
-- **Fan-out within a sample.** Calls in a nested closure, such as `r.files.collect { f -> FILTER(f) }`, are not supported. These cases still need `flatMap` and `groupBy`.
+- **Fan-out within a sample.** Calls in a nested closure, such as `r.files.collect { f -> FILTER(f) }`, are not supported. These cases still need `flatMap` and `groupBy`. The exception is the [`iterate`](20261228-iterate-function.md) function, which calls its closures in sequence.
 
 ## Next steps
 

@@ -48,6 +48,8 @@ def score(model: Path) -> Integer {
 
 workflow {
     Setup()
-        .iterate(until: { model -> score(model) >= 100 }) { model -> Model(model) }
+        .map { initial ->
+            iterate(initial, until: { model -> score(model) >= 100 }) { model -> Model(model) }
+        }
         .view { model -> "Final model: ${model.text}" }
 }

@@ -48,7 +48,11 @@ process CONVERGED {
 
 workflow {
     channel.of( record(id: 'a', rate: 2), record(id: 'b', rate: 3), record(id: 'c', rate: 1) )
-        .map { s -> s + SETUP(s) }
-        .iterate(until: { s -> CONVERGED(s.score) }, maxIterations: 4) { s -> s + UPDATE(s) }
-        .view { s -> "${s.id} score=${s.score} steps=${s.model.readLines().size() - 1}" }
+        .map { s ->
+            def result = iterate(SETUP(s), until: { m -> CONVERGED(m.score) }, maxIterations: 4) { m ->
+                UPDATE(m + record(id: s.id, rate: s.rate))
+            }
+            "${s.id} score=${result.score} steps=${result.model.readLines().size() - 1}"
+        }
+        .view()
 }

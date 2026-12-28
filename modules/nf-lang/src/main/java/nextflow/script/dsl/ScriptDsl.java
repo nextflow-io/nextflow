@@ -19,6 +19,8 @@ import java.nio.file.Path;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
+import java.util.function.Predicate;
 
 import groovy.lang.Closure;
 import groovy.transform.NamedParam;
@@ -168,6 +170,22 @@ public interface ScriptDsl extends DslScope {
         Create a grouping key to use with the [groupTuple](https://docs.seqera.io/nextflow/reference/operator#grouptuple) operator.
     """)
     Object groupKey(Object key, int size);
+
+    @Description("""
+        Repeatedly apply a function to a value until a condition is satisfied, and return the final result.
+
+        [Read more](https://docs.seqera.io/nextflow/reference/stdlib-namespaces/global#iterate)
+    """)
+    <T> T iterate(
+        @NamedParams({
+            @NamedParam(value = "maxIterations", type = Integer.class),
+            @NamedParam(value = "until", type = Predicate.class)
+        })
+        Map<String,?> opts,
+        T initial,
+        Function<T,T> step
+    );
+    <T> T iterate(T initial, Function<T,T> step);
 
     @Description("""
         Create a multi-map criteria to use with the `multiMap` operator.

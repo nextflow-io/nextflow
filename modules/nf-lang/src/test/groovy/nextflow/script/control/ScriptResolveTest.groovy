@@ -634,7 +634,7 @@ class ScriptResolveTest extends Specification {
 
         where:
         SOURCE << [
-            // only `map` and `iterate` are supported
+            // only `map` is supported
             'channel.of(1).filter { v -> hello(v) }',
             // nested closure
             'channel.of([1]).map { v -> v.collect { x -> hello(x) } }',
@@ -643,9 +643,9 @@ class ScriptResolveTest extends Specification {
         ]
     }
 
-    def 'should allow process calls in both closures of an `iterate` operator' () {
-        given:
-        def script = { String step, String condition ->
+    def 'should check process calls in an `iterate` call' () {
+        when:
+        def errors = check(
             """\
             nextflow.enable.types = true
 
@@ -672,19 +672,30 @@ class ScriptResolveTest extends Specification {
             }
 
             workflow {
-                channel.of(1).iterate(until: { v -> ${condition}(v) }) { v -> ${step}(v) }
+                $SOURCE
             }
             """
-        }
-
-        expect:
-        check(script('update', 'check')).size() == 0
-
-        when: 'the same process is called in both closures'
-        def errors = check(script('update', 'update'))
+        )
         then:
-        errors.size() == 1
-        errors[0].getOriginalMessage() == 'Process `update` cannot be called more than once in the same operator -- include it with a different alias'
+        errors*.getOriginalMessage() == (ERROR ? [ERROR] : [])
+
+        where:
+        SOURCE                                                                                                  | ERROR
+        'channel.of(1).map { v -> iterate(v, until: { x -> check(x) }) { x -> update(x) } }'                    | null
+        'channel.of(1).map { v -> iterate(v, maxIterations: 3) { x -> update(x) } }'                            | null
+        'channel.of(1).map { v -> iterate(v) { x -> update(x) } }'                                              | null
+        // before, after, and in a nested loop
+        'channel.of(1).map { v -> check(iterate(update(v), maxIterations: 3) { x -> x + 1 }) }'                 | null
+        'channel.of(1).map { v -> iterate(v, maxIterations: 3) { x -> iterate(x, maxIterations: 3) { y -> update(y) } } }' | null
+        // one call site per process across the operator
+        'channel.of(1).map { v -> iterate(v, until: { x -> update(x) }) { x -> update(x) } }'                   | 'Process `update` cannot be called more than once in the same operator -- include it with a different alias'
+        'channel.of(1).map { v -> iterate(update(v), maxIterations: 3) { x -> update(x) } }'                    | 'Process `update` cannot be called more than once in the same operator -- include it with a different alias'
+        // other closures in a loop
+        'channel.of(1).map { v -> iterate(v) { x -> [x].collect { y -> update(y) }.first() } }'                 | 'Processes cannot be called from within a closure'
+        'channel.of(1).map { v -> [v].collect { x -> iterate(x) { y -> update(y) } } }'                         | 'Processes can only be called with `iterate` in the closure of a `map` operator in a typed workflow'
+        // outside of a `map` closure
+        'iterate(1) { x -> update(x) }'                                                                         | 'Processes can only be called with `iterate` in the closure of a `map` operator in a typed workflow'
+        'channel.of(1).filter { v -> iterate(v) { x -> update(x) } }'                                           | 'Processes can only be called with `iterate` in the closure of a `map` operator in a typed workflow'
     }
 
     def 'should report an error for a process that is called twice in the same closure' () {
