@@ -129,6 +129,36 @@ emit(state)
 
 ## Rationale & discussion
 
+### Example: updating a model until it is good enough
+
+This workflow creates a model and updates it until its score reaches 100. With a feedback channel, both processes send their output to a topic, which is also the input of `Model`:
+
+```nextflow
+ch_updates = channel.topic('model-updates')
+    .map { json -> json as Path }
+    .until { model -> score(model) >= 100 }
+
+Setup()
+Model(ch_updates)
+```
+
+The loop is only visible by noticing that `Model` writes to the topic that it reads from, and the final model has to be recovered separately. With `iterate`:
+
+```nextflow
+Setup()
+    .iterate(until: { model -> score(model) >= 100 }) { model -> Model(model) }
+    .view { model -> "Final model: ${model.text}" }
+```
+
+`Setup()` returns a dataflow value, so this is a single loop. If `Setup` is called with a channel of samples instead, each sample gets its own loop and the rest of the workflow does not change:
+
+```nextflow
+Setup(ch_samples)
+    .iterate(until: { model -> score(model) >= 100 }) { model -> Model(model) }
+```
+
+The complete script is in [`tests/iterate-run-until.nf`](../../tests/iterate-run-until.nf).
+
 ### Why `until` is an option
 
 `until` is already an operator, so the condition could in principle be applied downstream:
