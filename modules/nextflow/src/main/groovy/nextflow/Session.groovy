@@ -23,7 +23,9 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.function.Consumer
@@ -292,6 +294,9 @@ class Session implements ISession {
     private volatile ExecutorService agentExecService
 
     private volatile ExecutorService prepareExecService
+
+    /** Pool for operator closures that call processes; lazily created -- see {@link #getClosureExecService}. */
+    private volatile ExecutorService closureExecService
 
     private final Object prepareLock = new Object()
 
@@ -773,6 +778,39 @@ class Session implements ISession {
     }
 
     /**
+     * The maximum number of closures that can be in progress when using platform threads
+     */
+    static private final int MAX_CLOSURE_THREADS = 1_000
+
+    /**
+     * The pool that executes the operator closures that call processes, see
+     * {@link nextflow.dataflow.ops.ProcessMapOp}.
+     *
+     * A closure holds its thread while it waits for a task, so it must not use a dataflow
+     * thread or a thread of {@link #execService}, which are needed to complete the task.
+     * The tasks never wait for a closure, so any number of threads is safe from deadlock:
+     * when all threads are in use, the remaining closures wait in the queue.
+     */
+    synchronized ExecutorService getClosureExecService() {
+        if( closureExecService == null ) {
+            log.debug "Creating operator closure pool"
+            if( Threads.useVirtual() ) {
+                closureExecService = Executors.newVirtualThreadPerTaskExecutor()
+            }
+            else {
+                final pool = new ThreadPoolExecutor(
+                        MAX_CLOSURE_THREADS, MAX_CLOSURE_THREADS,
+                        60, TimeUnit.SECONDS,
+                        new LinkedBlockingQueue<Runnable>(),
+                        new CustomThreadFactory('nf-closure') )
+                pool.allowCoreThreadTimeOut(true)
+                closureExecService = pool
+            }
+        }
+        return closureExecService
+    }
+
+    /**
      * The pool that prepares the tasks of the processes off the dataflow threads, see
      * {@link nextflow.processor.TaskProcessor#invokeTask}. The concurrency is bounded by
      * the forks of the process operators. Created lazily, and never again once shut down.
@@ -931,6 +969,8 @@ class Session implements ISession {
             execService = null
             agentExecService?.shutdown()
             agentExecService = null
+            // a closure can still be waiting for a task when the run was aborted
+            closureExecService?.shutdownNow()
             synchronized (prepareLock) {
                 prepareShutdown = true
                 prepareExecService?.shutdown()
@@ -1134,6 +1174,7 @@ class Session implements ISession {
 
         execService?.shutdownNow()
         agentExecService?.shutdownNow()
+        closureExecService?.shutdownNow()
         prepareExecService?.shutdownNow()
     }
 

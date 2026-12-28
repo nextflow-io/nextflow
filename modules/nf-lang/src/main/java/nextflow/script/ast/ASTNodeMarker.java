@@ -67,6 +67,12 @@ public enum ASTNodeMarker {
     // the params and output blocks of a pipeline can be resolved from a call
     PIPELINE_SCRIPT,
 
+    // denotes a process call in an operator closure, which takes and returns plain values (MethodCallExpression)
+    PROCESS_CALL,
+
+    // the names of the processes called in the closure of an operator (MethodCallExpression)
+    PROCESS_CALLS,
+
     // the FieldNode targeted by a PropertyExpression
     PROPERTY_TARGET,
 

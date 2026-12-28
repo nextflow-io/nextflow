@@ -175,7 +175,9 @@ public class TypeCheckingVisitor extends ScriptVisitorSupport {
     private static ClassNode nullableType(ClassNode type) {
         if( isNullable(type) )
             return type;
-        var result = type.getPlainNodeReference();
+        // use the wrapper type because a primitive type is its own plain reference,
+        // so it would be marked as nullable everywhere
+        var result = ClassHelper.getWrapper(type).getPlainNodeReference();
         result.setGenericsTypes(type.getGenericsTypes());
         result.putNodeMetaData(ASTNodeMarker.NULLABLE, Boolean.TRUE);
         return result;
@@ -985,6 +987,9 @@ public class TypeCheckingVisitor extends ScriptVisitorSupport {
      *   the return type is a Record where each field is wrapped in the appropriate
      *   dataflow type.
      *
+     * When a process is called in an operator closure, the arguments and outputs
+     * are plain values.
+     *
      * @param node
      */
     private boolean checkProcessCall(MethodCallExpression node) {
@@ -999,12 +1004,24 @@ public class TypeCheckingVisitor extends ScriptVisitorSupport {
         if( parameters.length != arguments.size() )
             return false;
 
+        var inClosure = node.getNodeMetaData(ASTNodeMarker.PROCESS_CALL) != null;
+
         for( int i = 0; i < parameters.length; i++ ) {
             var paramType = parameters[i].getType();
             var argType = getType(arguments.get(i));
+            if( inClosure && (CHANNEL_TYPE.equals(argType) || VALUE_TYPE.equals(argType)) ) {
+                addError(label + " `" + mn.getName() + "` cannot be called with a channel or dataflow value from within a closure -- use the `combine` operator to provide the value to the closure", arguments.get(i));
+                continue;
+            }
             var elementType = dataflowElementType(argType);
             if( !Types.isAssignableFrom(paramType, elementType) )
                 addError("Argument with type " + Types.getName(elementType) + " is not compatible with " + label.toLowerCase() + " input of type " + Types.getName(paramType), arguments.get(i));
+        }
+
+        // a process call in a closure returns plain values
+        if( inClosure ) {
+            node.putNodeMetaData(ASTNodeMarker.INFERRED_TYPE, processOutputType(null, outputs));
+            return true;
         }
 
         var numChannelArgs = arguments.stream().filter((arg) -> CHANNEL_TYPE.equals(getType(arg))).count();
@@ -1060,7 +1077,7 @@ public class TypeCheckingVisitor extends ScriptVisitorSupport {
     }
 
     private static ClassNode processEmitType(ClassNode dataflowType, ClassNode innerType) {
-        return makeType(dataflowType, innerType);
+        return dataflowType != null ? makeType(dataflowType, innerType) : innerType;
     }
 
     private static VariableExpression outputTarget(Expression output) {
@@ -1368,10 +1385,9 @@ public class TypeCheckingVisitor extends ScriptVisitorSupport {
             return;
         }
 
-        if( nullable && resultType != null ) {
-            resultType = new ClassNode(resultType.getTypeClass());
-            resultType.putNodeMetaData(ASTNodeMarker.NULLABLE, Boolean.TRUE);
-        }
+        // preserve the type arguments and record fields
+        if( nullable && resultType != null )
+            resultType = nullableType(resultType);
         node.putNodeMetaData(ASTNodeMarker.INFERRED_TYPE, resultType);
     }
 

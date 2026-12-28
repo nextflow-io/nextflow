@@ -1650,6 +1650,86 @@ class TypeCheckingTest extends Specification {
         )
     }
 
+    def 'should check a process call in a closure' () {
+        given:
+        def script = { String source ->
+            """\
+            nextflow.enable.types = true
+
+            process hello {
+                input:
+                target: String
+
+                output:
+                "Hello, \$target!"
+
+                exec:
+                true
+            }
+
+            process stats {
+                input:
+                target: String
+
+                output:
+                size: Integer = target.length()
+                upper: String = target.toUpperCase()
+
+                exec:
+                true
+            }
+
+            workflow {
+                $source
+            }
+            """
+        }
+
+        expect:
+        Types.getName(getType(parseExpression(script(SOURCE)))) == TYPE
+
+        where:
+        SOURCE                                                           | TYPE
+        "channel.of('World').map { v -> hello(v) }"                      | 'Channel<String>'
+        "channel.of('World').map { v -> hello(v).length() }"             | 'Channel<Integer>'
+        "channel.of('World').map { v -> def r = stats(v) ; r.upper }"    | 'Channel<String>'
+        "channel.value('World').map { v -> stats(v).size }"              | 'Value<Integer>'
+        "channel.of('World').map { v -> def r = v == 'x' ? null : stats(v) ; r ? r.upper : v }" | 'Channel<String>'
+    }
+
+    def 'should report an error for an invalid process call in a closure' () {
+        given:
+        def script = { String source ->
+            """\
+            nextflow.enable.types = true
+
+            process hello {
+                input:
+                target: String
+
+                output:
+                target
+
+                exec:
+                true
+            }
+
+            workflow {
+                greeting = channel.value('Hello')
+                $source
+            }
+            """
+        }
+
+        expect:
+        check(script(SOURCE), ERROR)
+
+        where:
+        SOURCE                                       | ERROR
+        "channel.of(1).map { v -> hello(v) }"        | 'Argument with type Integer is not compatible with process input of type String'
+        "channel.of(1).map { v -> hello(greeting) }" | 'Process `hello` cannot be called with a channel or dataflow value from within a closure -- use the `combine` operator to provide the value to the closure'
+    }
+
     def 'should recognize process output type' () {
         when:
         def exp = parseExpression(

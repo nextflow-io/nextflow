@@ -578,6 +578,93 @@ class ScriptResolveTest extends Specification {
         errors[0].getOriginalMessage() == 'Processes cannot be called from within a closure'
     }
 
+    def 'should allow a typed process call in a map closure' () {
+        when:
+        def errors = check(
+            '''\
+            nextflow.enable.types = true
+
+            process hello {
+                input:
+                x: Integer
+
+                output:
+                x
+
+                exec:
+                true
+            }
+
+            workflow {
+                channel.of(1, 2, 3)
+                    .map { v -> v > 1 ? hello(v) : v }
+                    .map { v -> v + 1 }
+            }
+            '''
+        )
+        then:
+        errors.size() == 0
+    }
+
+    def 'should report an error for an unsupported process call in a closure' () {
+        when:
+        def errors = check(
+            """\
+            nextflow.enable.types = true
+
+            process hello {
+                input:
+                x: Integer
+
+                output:
+                x
+
+                exec:
+                true
+            }
+
+            workflow {
+                $SOURCE
+            }
+            """
+        )
+        then:
+        errors.size() == 1
+        errors[0].getOriginalMessage() == 'Processes cannot be called from within a closure'
+
+        where:
+        SOURCE << [
+            // only `map` is supported
+            'channel.of(1).filter { v -> hello(v) }',
+            // nested closure
+            'channel.of([1]).map { v -> v.collect { x -> hello(x) } }',
+            // operator in a nested closure
+            '[1].each { v -> channel.of(v).map { x -> hello(x) } }',
+        ]
+    }
+
+    def 'should report an error for a process call in a closure in a legacy workflow' () {
+        when:
+        def errors = check(
+            '''\
+            process hello {
+                input:
+                val x
+
+                exec:
+                true
+            }
+
+            workflow {
+                channel.of(1).map { v -> hello(v) }
+            }
+            '''
+        )
+        then:
+        errors.size() == 1
+        errors[0].getOriginalMessage() == 'Processes cannot be called from within a closure'
+    }
+
     def 'should report an error for a return statement in a workflow body' () {
         when:
         def errors = check(
