@@ -19,8 +19,10 @@ import java.lang.reflect.Modifier;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -103,6 +105,7 @@ public class TypeCheckingVisitor extends ScriptVisitorSupport {
     private static final ClassNode CHANNEL_TYPE = ClassHelper.makeCached(Channel.class);
     private static final ClassNode PATH_TYPE = ClassHelper.makeCached(Path.class);
     private static final ClassNode PARAMS_TYPE = ClassHelper.makeCached(ParamsMap.class);
+    private static final ClassNode PREDICATE_TYPE = ClassHelper.makeCached(Predicate.class);
     private static final ClassNode RECORD_TYPE = ClassHelper.makeCached(Record.class);
     private static final ClassNode TUPLE_TYPE = ClassHelper.makeCached(Tuple.class);
     private static final ClassNode VALUE_TYPE = ClassHelper.makeCached(Value.class);
@@ -587,6 +590,9 @@ public class TypeCheckingVisitor extends ScriptVisitorSupport {
                 hasClosureArgs = true;
                 continue;
             }
+            // the options of `iterate` are resolved from the receiver type
+            if( isIterateOptions(node, argument) )
+                continue;
             argument.visit(this);
         }
 
@@ -594,6 +600,8 @@ public class TypeCheckingVisitor extends ScriptVisitorSupport {
         var receiver = node.getObjectExpression();
         if( !node.isImplicitThis() ) {
             receiver.visit(this);
+            if( !arguments.isEmpty() && isIterateOptions(node, arguments.get(0)) )
+                visitIterateOptions(getType(receiver), (MapExpression) arguments.get(0));
             if( node.isSpreadSafe() ) {
                 checkSpreadMethodCall(node);
                 return;
@@ -667,6 +675,28 @@ public class TypeCheckingVisitor extends ScriptVisitorSupport {
             var className = className(receiver);
             addError(String.format("Unrecognized method `%s` for %s", node.getMethodAsString(), className), node.getMethod());
         }
+    }
+
+    private static boolean isIterateOptions(MethodCallExpression node, Expression argument) {
+        return !node.isImplicitThis() && "iterate".equals(node.getMethodAsString()) && argument instanceof MapExpression;
+    }
+
+    /**
+     * Visit the options of an `iterate` operation. The `until` closure takes
+     * the same type as the source, which cannot be declared by a named param.
+     *
+     * @param receiverType
+     * @param options
+     */
+    private void visitIterateOptions(ClassNode receiverType, MapExpression options) {
+        if( CHANNEL_TYPE.equals(receiverType) || VALUE_TYPE.equals(receiverType) ) {
+            var target = new Parameter(makeType(PREDICATE_TYPE, elementType(receiverType)), "until");
+            for( var entry : options.getMapEntryExpressions() ) {
+                if( "until".equals(entry.getKeyExpression().getText()) && entry.getValueExpression() instanceof ClosureExpression ce )
+                    resolveClosureParameterTypes(ce, target, new HashMap<>());
+            }
+        }
+        options.visit(this);
     }
 
     /**
@@ -857,7 +887,8 @@ public class TypeCheckingVisitor extends ScriptVisitorSupport {
             }
             var namedParam = asNamedParam(namedParams.get(name));
             var argType = getType(value);
-            if( !Types.isAssignableFrom(namedParam.getType(), argType) )
+            var isClosure = value instanceof ClosureExpression && Types.isFunctionalInterface(namedParam.getType());
+            if( !isClosure && !Types.isAssignableFrom(namedParam.getType(), argType) )
                 addError("Named param `" + name + "` expects a " + Types.getName(namedParam.getType()) + " but received a " + Types.getName(argType), value);
             entry.putNodeMetaData(ASTNodeMarker.NAMED_PARAM, namedParam);
         }

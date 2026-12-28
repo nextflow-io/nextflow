@@ -110,8 +110,7 @@ class ProcessMapOpTest extends Dsl2Spec {
         def result = run('''
             workflow {
                 channel.of(1, 2, 3).map { v ->
-                    def a = v > 1 ? ADD(v, 10) : v
-                    v == 3 ? ADD(a, 100) : a
+                    v > 1 ? ADD(v, v == 3 ? 110 : 10) : v
                 }
             }
             ''')

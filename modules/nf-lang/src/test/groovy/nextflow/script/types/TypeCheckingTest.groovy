@@ -2154,6 +2154,32 @@ class TypeCheckingTest extends Specification {
         Types.getName(type) == 'Channel<Tuple<Integer, Bag<String>>>'
     }
 
+    def 'should resolve an `iterate` operation' () {
+        expect:
+        Types.getName(getType(parseExpression(SOURCE))) == TYPE
+
+        where:
+        SOURCE                                                                          | TYPE
+        "channel.of(1).iterate(until: { v -> v > 3 }) { v -> v + 1 }"                   | 'Channel<Integer>'
+        "channel.of(1).iterate(maxIterations: 3) { v -> v + 1 }"                        | 'Channel<Integer>'
+        "channel.of(1).iterate { v -> v + 1 }"                                          | 'Channel<Integer>'
+        "channel.value(1).iterate(until: { v -> v > 3 }) { v -> v + 1 }"                | 'Value<Integer>'
+    }
+
+    def 'should check the closures of an `iterate` operation' () {
+        expect:
+        check(SOURCE, ERROR)
+
+        where:
+        SOURCE                                                                                                          | ERROR
+        "channel.of(record(n: 1)).iterate(until: { r -> r.n > 3 }) { r -> r + record(n: r.n + 1) }"                    | null
+        "channel.of(record(n: 1)).iterate(until: { r -> r.n > 3 }) { r -> r + record(n: r.n + 1, extra: 1) }"          | null
+        "channel.of(record(n: 1)).iterate(until: { r -> r.score > 3 }) { r -> r }"                                     | "Unrecognized property `score` for type Record {\n    n: Integer\n}"
+        "channel.of(1).iterate(maxIterations: 3) { v -> 'a' }"                                                         | 'Return value with type String does not match the declared return type (Integer)'
+        "channel.of(1).iterate(maxIterations: 'a') { v -> v }"                                                         | 'Named param `maxIterations` expects a Integer but received a String'
+        "channel.of(1).iterate(limit: 3) { v -> v }"                                                                   | 'Named param `limit` is not defined'
+    }
+
     def 'should resolve a `join` operation' () {
         when:
         def exp = parseExpression(

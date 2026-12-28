@@ -634,13 +634,57 @@ class ScriptResolveTest extends Specification {
 
         where:
         SOURCE << [
-            // only `map` is supported
+            // only `map` and `iterate` are supported
             'channel.of(1).filter { v -> hello(v) }',
             // nested closure
             'channel.of([1]).map { v -> v.collect { x -> hello(x) } }',
             // operator in a nested closure
             '[1].each { v -> channel.of(v).map { x -> hello(x) } }',
         ]
+    }
+
+    def 'should allow process calls in both closures of an `iterate` operator' () {
+        given:
+        def script = { String step, String condition ->
+            """\
+            nextflow.enable.types = true
+
+            process update {
+                input:
+                x: Integer
+
+                output:
+                x + 1
+
+                exec:
+                true
+            }
+
+            process check {
+                input:
+                x: Integer
+
+                output:
+                x > 3
+
+                exec:
+                true
+            }
+
+            workflow {
+                channel.of(1).iterate(until: { v -> ${condition}(v) }) { v -> ${step}(v) }
+            }
+            """
+        }
+
+        expect:
+        check(script('update', 'check')).size() == 0
+
+        when: 'the same process is called in both closures'
+        def errors = check(script('update', 'update'))
+        then:
+        errors.size() == 1
+        errors[0].getOriginalMessage() == 'Process `update` cannot be called more than once in the same operator -- include it with a different alias'
     }
 
     def 'should report an error for a process that is called twice in the same closure' () {
@@ -668,7 +712,7 @@ class ScriptResolveTest extends Specification {
         then:
         errors.size() == 1
         errors[0].getStartLine() == 15
-        errors[0].getOriginalMessage() == 'Process `hello` cannot be called more than once in the same closure -- include it with a different alias'
+        errors[0].getOriginalMessage() == 'Process `hello` cannot be called more than once in the same operator -- include it with a different alias'
     }
 
     def 'should report an error for a process call in a closure in a legacy workflow' () {

@@ -87,6 +87,22 @@ public interface Channel<E> {
 
     @Operator
     @Description("""
+        The `iterate` operator repeatedly applies a function to each value from a source channel until a condition is satisfied, and emits the final result for each value.
+
+        [Read more](https://docs.seqera.io/nextflow/reference/stdlib-types/channel#iterate)
+    """)
+    Channel<E> iterate(
+        @NamedParams({
+            @NamedParam(value = "maxIterations", type = Integer.class),
+            @NamedParam(value = "until", type = Predicate.class)
+        })
+        Map<String,?> opts,
+        Function<E,E> step
+    );
+    Channel<E> iterate(Function<E,E> step);
+
+    @Operator
+    @Description("""
         The `join` operator emits the relational join of two source channels using a matching key.
 
         [Read more](https://docs.seqera.io/nextflow/reference/stdlib-types/channel#join)

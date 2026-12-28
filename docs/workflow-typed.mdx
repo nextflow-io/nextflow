@@ -64,7 +64,7 @@ For more information about best practices when migrating existing code, see [Usi
 
 ## Calling processes in closures
 
-A [typed process][process-typed-page] can be called in the closure of a `map` operator. The call takes regular values instead of channels, waits for the task to complete, and returns the process output as a regular value. A process with multiple outputs returns a record.
+A [typed process][process-typed-page] can be called in the closure of a `map` or [`iterate`](#iteration) operator. The call takes regular values instead of channels, waits for the task to complete, and returns the process output as a regular value. A process with multiple outputs returns a record.
 
 Use this approach to run several steps on the same sample, or to run a step only for some samples, without splitting and joining channels:
 
@@ -86,11 +86,37 @@ If a task fails and the error is ignored, nothing is emitted for the given value
 
 The following restrictions apply:
 
-- Processes can only be called in a closure that is passed directly to `map` in a typed workflow. They cannot be called in a nested closure.
+- Processes can only be called in a closure that is passed directly to `map` or `iterate` in a typed workflow. They cannot be called in a nested closure.
 - Legacy processes, workflows, and agents cannot be called in a closure.
-- A process can only be called once in a closure. To call it again, include it under a different alias.
+- A process can only be called at one place in the closures of an operator. To call it again, include it under a different alias.
 - Channels and dataflow values cannot be used as process arguments. Use the `combine` operator to provide a dataflow value to the closure.
 - The [array][process-array] directive is ignored.
+
+### Iteration
+
+Use the `iterate` operator to repeat a step until a condition is met. The closure takes the current state and returns the next one:
+
+```nextflow
+ch_models = ch_samples
+    .map { s -> s + SETUP(s) }
+    .iterate(until: { s -> s.score >= 100 }, maxIterations: 50) { s ->
+        s + UPDATE(s)
+    }
+```
+
+Each value in the source channel is iterated independently and in parallel, and only the final state is emitted. The `until` condition is checked before each iteration, and can also call processes.
+
+The state must have the same type in every iteration. In the above example, `SETUP` must provide the initial `score`.
+
+When a run is resumed, completed iterations are restored from the cache. If two iterations call a process with the same inputs, they can share the same cached result. If a process should produce a different result in each iteration, include an input that changes, such as a seed or iteration number, in the state.
+
+:::warning
+When a file is passed from one iteration to the next, it is staged into the next task under its original name. If the task also writes its output to that name, it overwrites the file from the previous iteration. Use [stageAs][process-typed-stage-as] to stage the input under a different name.
+:::
+
+:::note
+Without `maxIterations`, the loop runs until the condition is met, or forever if it is never met.
+:::
 
 ## Pipeline composition
 
@@ -237,4 +263,5 @@ Nextflow validates each workflow input and output against its declared type. Cal
 [stdlib-types]: ./reference/stdlib-types
 [syntax-workflow-typed]: ./reference/syntax#workflow-typed
 [process-typed-page]: ./process-typed
+[process-typed-stage-as]: ./process-typed#custom-file-staging
 [process-array]: ./reference/process/directives/array

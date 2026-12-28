@@ -17,6 +17,7 @@
 package nextflow.script.control;
 
 import java.lang.reflect.Modifier;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
@@ -185,7 +186,8 @@ public class WorkflowToGroovyVisitor {
      *
      *   ch.map({ v -> getDelegate().invokeProcess('FOO', [v]) }, ['FOO'])
      *
-     * The operator uses the process names to create the processes
+     * The process names are appended to the arguments of the operator, after any
+     * options. The operator uses the process names to create the processes
      * before the workflow is executed, and it provides the closure
      * delegate that invokes them.
      */
@@ -205,9 +207,9 @@ public class WorkflowToGroovyVisitor {
             }
 
             if( node.getNodeMetaData(ASTNodeMarker.PROCESS_CALLS) instanceof List<?> names ) {
-                var closure = asMethodCallArguments(node).get(0);
-                var namesX = listX(names.stream().map(name -> (Expression) constX(name)).toList());
-                node.setArguments(args(closure, namesX));
+                var arguments = new ArrayList<>(asMethodCallArguments(node));
+                arguments.add(listX(names.stream().map(name -> (Expression) constX(name)).toList()));
+                node.setArguments(args(arguments));
             }
         }
     }

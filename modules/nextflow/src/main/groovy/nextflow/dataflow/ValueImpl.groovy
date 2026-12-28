@@ -23,6 +23,7 @@ import groovy.util.logging.Slf4j
 import groovyx.gpars.dataflow.DataflowVariable
 import nextflow.dag.NodeMarker
 import nextflow.dataflow.ops.CombineOpV2
+import nextflow.dataflow.ops.IterateOp
 import nextflow.dataflow.ops.ProcessMapOp
 import nextflow.exception.ScriptRuntimeException
 import nextflow.extension.CH
@@ -99,6 +100,23 @@ class ValueImpl {
         DataflowHelper.subscribeImpl(source, [onNext: onNext])
         NodeMarker.addOperatorNode("flatMap", [source], [target])
         return new ChannelImpl(target)
+    }
+
+    ValueImpl iterate(Closure step, List<String> processes = Collections.<String>emptyList()) {
+        return iterate(Collections.emptyMap(), step, processes)
+    }
+
+    /**
+     * Repeat a step on each value until a condition is met.
+     *
+     * @param opts
+     * @param step
+     * @param processes The names of the processes called in the closures
+     */
+    ValueImpl iterate(Map opts, Closure step, List<String> processes = Collections.<String>emptyList()) {
+        final target = CH.value()
+        new IterateOp(source, target, opts, step, processes).apply()
+        return new ValueImpl(target)
     }
 
     ValueImpl map(Closure transform) {

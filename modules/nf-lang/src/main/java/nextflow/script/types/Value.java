@@ -18,7 +18,10 @@ package nextflow.script.types;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
+import groovy.transform.NamedParam;
+import groovy.transform.NamedParams;
 import nextflow.script.dsl.Description;
 import nextflow.script.dsl.Operator;
 
@@ -53,6 +56,22 @@ public interface Value<V> {
     """)
     <R> Channel<R> flatMap(Function<V,Iterable<R>> transform);
     <R> Channel<R> flatMap();
+
+    @Operator
+    @Description("""
+        Repeatedly applies the given closure to the dataflow value until a condition is satisfied, and returns the final result.
+
+        [Read more](https://docs.seqera.io/nextflow/reference/stdlib-types/value#iterate)
+    """)
+    Value<V> iterate(
+        @NamedParams({
+            @NamedParam(value = "maxIterations", type = Integer.class),
+            @NamedParam(value = "until", type = Predicate.class)
+        })
+        Map<String,?> opts,
+        Function<V,V> step
+    );
+    Value<V> iterate(Function<V,V> step);
 
     @Operator
     @Description("""

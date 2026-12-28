@@ -16,6 +16,7 @@
 package nextflow.script.control;
 
 import java.lang.reflect.Modifier;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -65,6 +66,7 @@ import org.codehaus.groovy.ast.expr.ConstantExpression;
 import org.codehaus.groovy.ast.expr.DeclarationExpression;
 import org.codehaus.groovy.ast.expr.Expression;
 import org.codehaus.groovy.ast.expr.MapEntryExpression;
+import org.codehaus.groovy.ast.expr.MapExpression;
 import org.codehaus.groovy.ast.expr.MethodCallExpression;
 import org.codehaus.groovy.ast.expr.PropertyExpression;
 import org.codehaus.groovy.ast.expr.TupleExpression;
@@ -758,47 +760,61 @@ class VariableScopeVisitor extends ScriptVisitorSupport {
         checkMethodCall(node);
         var ioc = inOperatorCall;
         inOperatorCall = isOperatorCall(node);
-        var mapClosure = asMapClosure(node);
-        // the receiver can be another `map` operation
-        var pcl = processClosure;
+        var operatorClosures = asProcessClosures(node);
+        // the receiver can be another operator that calls processes
+        var pcl = processClosures;
         var pca = processCalls;
-        if( mapClosure != null ) {
-            processClosure = mapClosure;
+        if( !operatorClosures.isEmpty() ) {
+            processClosures = operatorClosures;
             processCalls = new LinkedHashSet<>();
         }
         super.visitMethodCallExpression(node);
-        if( mapClosure != null ) {
+        if( !operatorClosures.isEmpty() ) {
             if( !processCalls.isEmpty() )
                 node.putNodeMetaData(ASTNodeMarker.PROCESS_CALLS, List.copyOf(processCalls));
-            processClosure = pcl;
+            processClosures = pcl;
             processCalls = pca;
         }
         inOperatorCall = ioc;
     }
 
     /**
-     * The closure in which processes can be called, if any,
-     * and the names of the processes called in it.
+     * The operator closures in which processes can be called,
+     * and the names of the processes called in them.
      */
-    private ClosureExpression processClosure;
+    private List<ClosureExpression> processClosures = List.of();
 
     private Set<String> processCalls;
 
     /**
-     * Get the closure of a `map` operation in a typed workflow, e.g.
-     * `ch.map { v -> ... }`. Processes can be called in this closure.
+     * Get the closures of an operator call in a typed workflow in which
+     * processes can be called:
+     *
+     * - `ch.map { v -> ... }`
+     * - `ch.iterate(until: { v -> ... }) { v -> ... }`
      *
      * @param node
      */
-    private ClosureExpression asMapClosure(MethodCallExpression node) {
+    private List<ClosureExpression> asProcessClosures(MethodCallExpression node) {
         if( !typingEnabled || !(currentDefinition instanceof WorkflowNode) || currentClosure != null )
-            return null;
-        if( node.isImplicitThis() || node.isSpreadSafe() || !"map".equals(node.getMethodAsString()) )
-            return null;
+            return List.of();
+        if( node.isImplicitThis() || node.isSpreadSafe() )
+            return List.of();
+        var name = node.getMethodAsString();
         var arguments = asMethodCallArguments(node);
-        return arguments.size() == 1 && arguments.get(0) instanceof ClosureExpression ce
-            ? ce
-            : null;
+        var result = new ArrayList<ClosureExpression>();
+        if( "iterate".equals(name) && arguments.size() == 2 && arguments.get(0) instanceof MapExpression opts ) {
+            for( var entry : opts.getMapEntryExpressions() ) {
+                if( "until".equals(entry.getKeyExpression().getText()) && entry.getValueExpression() instanceof ClosureExpression ce )
+                    result.add(ce);
+            }
+        }
+        else if( !("map".equals(name) || "iterate".equals(name)) || arguments.size() != 1 ) {
+            return List.of();
+        }
+        if( arguments.get(arguments.size() - 1) instanceof ClosureExpression ce )
+            result.add(ce);
+        return result;
     }
 
     private void checkClassNamespaces(VariableExpression node) {
@@ -851,13 +867,13 @@ class VariableScopeVisitor extends ScriptVisitorSupport {
             vsc.addError(type + " can only be called from a workflow", node);
             return;
         }
-        if( currentClosure != null && currentClosure == processClosure && mn instanceof ProcessNode ) {
+        if( currentClosure != null && processClosures.contains(currentClosure) && mn instanceof ProcessNode ) {
             if( !(mn instanceof ProcessNodeV2) ) {
                 vsc.addError("Legacy process `" + node.getMethodAsString() + "` cannot be called from within a closure -- only typed processes are supported", node);
                 return;
             }
             if( !processCalls.add(node.getMethodAsString()) ) {
-                vsc.addError("Process `" + node.getMethodAsString() + "` cannot be called more than once in the same closure -- include it with a different alias", node);
+                vsc.addError("Process `" + node.getMethodAsString() + "` cannot be called more than once in the same operator -- include it with a different alias", node);
                 return;
             }
             node.putNodeMetaData(ASTNodeMarker.PROCESS_CALL, Boolean.TRUE);

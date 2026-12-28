@@ -153,7 +153,7 @@ Processes can be called in both the step and the `until` closure, for example wh
 ch_samples.iterate(until: { s -> VALIDATE(s).passed }) { s -> s + UPDATE(s) }
 ```
 
-The rules are the same as for `map`. Only typed processes can be called, with plain values, and each call waits for its task. A process can be called at one place in the two closures. That one call then runs once per iteration.
+The rules are the same as for `map`. Only typed processes can be called, with plain values, and each call waits for its task. A process can be called at one place across the two closures, so a process used in both needs an alias. That one call then runs once per iteration.
 
 If the result of the check is needed later, the process should be called in the step instead, so that its output becomes part of the state.
 
@@ -166,6 +166,8 @@ There is no built-in iteration number or history of previous states. Either can 
 ```nextflow
 s + UPDATE(s) + record(step: s.step + 1)
 ```
+
+When a file is part of the state, the output of one iteration is staged as an input of the next, under the same name. A task that writes to that name overwrites the file of the previous iteration through the staged link. The process should use `stageAs` to give the input a different name. This is not specific to `iterate`, but a loop makes it much more likely.
 
 ### Termination
 

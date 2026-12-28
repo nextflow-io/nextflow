@@ -95,6 +95,28 @@ If the source tuples do specify a size, then `groupBy` will emit each group as s
 When specifying the group size, make sure that the number of inputs for a given group matches the specified size for that group. Otherwise, the run will fail.
 :::
 
+##### `iterate( [opts], step: (E) -> E ) -> Channel<E>` {#iterate}
+
+Repeatedly applies a function to each value from the channel until a condition is satisfied, and emits the final result for each value:
+
+```nextflow
+channel.of(1, 5, 20)
+    .iterate(until: { v -> v >= 10 }) { v -> v * 2 }
+    .view()     // 16, 10, 20 (in any order)
+```
+
+The step is a closure that takes the current state and returns the next one. The step and the `until` condition can [call processes][workflow-typed-iteration].
+
+Available options:
+
+###### `maxIterations: Integer`
+
+The maximum number of iterations. When the limit is reached, the last state is emitted (default: no limit).
+
+###### `until: (E) -> Boolean`
+
+The stopping condition. It is checked before each iteration, so a value that already satisfies the condition is emitted unchanged.
+
 ##### `join( other: Channel<Record>, [opts] ) -> Channel<Record>` {#join}
 
 Emits the relational join of two channels of records, using a matching key given by the `by` option:
@@ -301,3 +323,4 @@ Print the channel values only when `-dump-channels` is specified on the command 
 
 [operator-page]: ../operator
 [static-types-operators]: ../../tutorials/static-types-operators
+[workflow-typed-iteration]: ../../workflow-typed#iteration

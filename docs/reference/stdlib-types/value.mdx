@@ -23,6 +23,28 @@ Augments a record by adding each named argument as a record field. Each named ar
 
 Transforms the dataflow value into a collection with the given closure and emits the resulting values in a dataflow channel.
 
+##### `iterate( [opts], step: (V) -> V ) -> Value<V>` {#iterate}
+
+Repeatedly applies a function to the dataflow value until a condition is satisfied, and returns the final result:
+
+```nextflow
+channel.value(1)
+    .iterate(until: { v -> v >= 10 }) { v -> v * 2 }
+    .view()     // 16
+```
+
+The step is a closure that takes the current state and returns the next one. The step and the `until` condition can [call processes][workflow-typed-iteration].
+
+Available options:
+
+###### `maxIterations: Integer`
+
+The maximum number of iterations. When the limit is reached, the last state is emitted (default: no limit).
+
+###### `until: (V) -> Boolean`
+
+The stopping condition. It is checked before each iteration, so a value that already satisfies the condition is emitted unchanged.
+
 ##### `map( transform: (V) -> R ) -> Value<R>` {#map}
 
 Transforms the dataflow value into another dataflow value with the given closure.
@@ -42,3 +64,5 @@ Prints the dataflow value to standard output.
 ##### `view( transform: (V) -> String ) -> Value<V>`
 
 Transforms the dataflow value using the given closure and prints the result to standard output.
+
+[workflow-typed-iteration]: ../../workflow-typed#iteration
