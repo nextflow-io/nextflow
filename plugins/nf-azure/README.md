@@ -38,6 +38,8 @@ process.executor = 'azurebatch'
 workDir = 'az://<YOUR CONTAINER>/work'
 ```
 
+Azure Batch can leave a queued or requeued task `active` after its job completes, for example when the job reaches `azure.batch.jobMaxWallClockTime`. Nextflow reports the task as failed only after confirming that it is still active in the completed job. The process `errorStrategy` applies, and retries use a new job.
+
 ## Examples
 
 ### Basic Azure Batch Configuration

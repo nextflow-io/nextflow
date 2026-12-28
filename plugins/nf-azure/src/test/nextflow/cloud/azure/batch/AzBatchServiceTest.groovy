@@ -28,6 +28,7 @@ import dev.failsafe.function.CheckedPredicate
 import com.azure.compute.batch.BatchClientBuilder
 import com.azure.compute.batch.models.AllocationState
 import com.azure.compute.batch.models.BatchErrorException
+import com.azure.compute.batch.models.BatchJob
 import com.azure.compute.batch.models.BatchPool
 import com.azure.compute.batch.models.BatchJobCreateParameters
 import com.azure.compute.batch.models.BatchPoolState
@@ -1120,6 +1121,62 @@ class AzBatchServiceTest extends Specification {
         0 * service.createJob0('bar',t3) >> null
         and:
         result == 'job3'
+    }
+
+    def 'should share job checks across tasks and replace a completed job on retry' () {
+        given:
+        def service = Spy(new AzBatchService(createExecutor()))
+        def task = Mock(TaskRun) { getProcessor() >> Mock(TaskProcessor) }
+        service.createJob0('pool', task) >>> ['job-1', 'job-2']
+        def id = service.getOrCreateJob('pool', task)
+
+        when:
+        def first = service.jobCompletionMessage(id)
+        def second = service.jobCompletionMessage(id)
+
+        then:
+        1 * service.getJob('job-1') >> BatchJob.fromJson(JsonProviders.createReader('{"state":"terminating"}'))
+        !first
+        !second
+        service.getOrCreateJob('pool', task) == 'job-1'
+
+        when:
+        def completed = service.jobCompletionMessage(id)
+        def cached = service.jobCompletionMessage(id)
+
+        then:
+        service.getJobCheckInterval() >> JavaDuration.ZERO
+        1 * service.getJob('job-1') >> BatchJob.fromJson(JsonProviders.createReader('{"state":"completed"}'))
+        completed == "Azure Batch job 'job-1' completed"
+        cached == completed
+        service.getOrCreateJob('pool', task) == 'job-2'
+        service.getOrCreateJob('pool', task) == 'job-2'
+    }
+
+    def 'should throttle failed job lookups without treating a conflict as completion' () {
+        given:
+        def service = Spy(new AzBatchService(createExecutor()))
+        def response = Mock(HttpResponse) { getStatusCode() >> 409 }
+
+        when:
+        def failed = service.jobCompletionMessage('job-1')
+        def throttled = service.jobCompletionMessage('job-1')
+        def other = service.jobCompletionMessage('job-2')
+
+        then:
+        1 * service.getJob('job-1') >> { throw new HttpResponseException('Conflict', response) }
+        1 * service.getJob('job-2') >> BatchJob.fromJson(JsonProviders.createReader('{"state":"active"}'))
+        !failed
+        !throttled
+        !other
+
+        when:
+        def retried = service.jobCompletionMessage('job-1')
+
+        then:
+        service.getJobCheckInterval() >> JavaDuration.ZERO
+        1 * service.getJob('job-1') >> BatchJob.fromJson(JsonProviders.createReader('{"state":"completed"}'))
+        retried
     }
 
     def 'should test safeCreatePool' () {

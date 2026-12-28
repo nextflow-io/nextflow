@@ -16,8 +16,11 @@
 
 package nextflow.cloud.azure.batch
 
+import com.azure.compute.batch.models.BatchJob
 import com.azure.compute.batch.models.BatchTask
 import com.azure.compute.batch.models.BatchTaskState
+import com.azure.core.exception.HttpResponseException
+import com.azure.core.http.HttpResponse
 import com.azure.json.JsonProviders
 import com.sun.jna.platform.unix.X11
 import nextflow.processor.TaskStatus
@@ -257,6 +260,119 @@ class AzBatchTaskHandlerTest extends Specification {
         handler.task.error.message == 'Unknown error'
     }
 
+    private AzBatchTaskHandler pollingHandler(AzBatchService service, TaskStatus status, AzTaskKey key) {
+        def task = Spy(new TaskRun(name: 'foo', workDir: Path.of('/tmp/wdir'))) {
+            getContainer() >> 'ubuntu'
+        }
+        def exec = Mock(AzBatchExecutor) { getBatchService() >> service }
+        def handler = Spy(new AzBatchTaskHandler(task, exec)) { deleteTask(_,_) >> { } }
+        handler.status = status
+        handler.taskKey = key
+        return handler
+    }
+
+    def 'should fail a #STATUS task left active in a completed job' () {
+        given:
+        def key = new AzTaskKey('job-1', 'task-1')
+        def service = Spy(new AzBatchService(Mock(AzBatchExecutor)))
+        service.getJob('job-1') >> BatchJob.fromJson(JsonProviders.createReader('{"state":"completed","executionInfo":{"terminateReason":"MaxWallClockTimeExpiry"}}'))
+        service.getTask(key) >> BatchTask.fromJson(JsonProviders.createReader("""{"state":"active","executionInfo":{"requeueCount":$REQUEUES}}"""))
+        def handler = pollingHandler(service, STATUS, key)
+
+        when:
+        def running = handler.checkIfRunning()
+        def completed = handler.checkIfCompleted()
+
+        then:
+        !running
+        completed
+        handler.isCompleted()
+        handler.task.error instanceof ProcessException
+        !(handler.task.error instanceof ProcessUnrecoverableException)
+        handler.task.error.message.contains('job-1')
+        handler.task.error.message.contains('task-1')
+        handler.task.error.message.contains('MaxWallClockTimeExpiry')
+        0 * service.terminate(_)
+
+        where:
+        STATUS               | REQUEUES
+        TaskStatus.SUBMITTED | 0
+        TaskStatus.RUNNING   | 1
+    }
+
+    def 'should share a job check without failing requeued tasks while the job is #STATE' () {
+        given:
+        def service = Spy(new AzBatchService(Mock(AzBatchExecutor)))
+        def first = pollingHandler(service, TaskStatus.RUNNING, new AzTaskKey('job-1', 'task-1'))
+        def second = pollingHandler(service, TaskStatus.RUNNING, new AzTaskKey('job-1', 'task-2'))
+
+        when:
+        def results = [first, second].collect { it.checkIfCompleted() }
+
+        then:
+        2 * service.getTask(_) >> BatchTask.fromJson(JsonProviders.createReader('{"state":"active","executionInfo":{"requeueCount":1}}'))
+        1 * service.getJob('job-1') >> BatchJob.fromJson(JsonProviders.createReader("""{"state":"$STATE"}"""))
+        results == [false, false]
+        !first.task.error && !second.task.error
+
+        where:
+        STATE << ['active', 'terminating']
+    }
+
+    def 'should use the fresh task result when the job completes between polls' () {
+        given:
+        def key = new AzTaskKey('job-1', 'task-1')
+        def service = Mock(AzBatchService)
+        def handler = pollingHandler(service, STATUS, key)
+
+        when:
+        handler.checkIfRunning()
+        def completed = handler.checkIfCompleted()
+
+        then:
+        1 * service.getTask(key) >> new BatchTask(state: BatchTaskState.ACTIVE)
+        then:
+        1 * service.jobCompletionMessage('job-1') >> "Azure Batch job 'job-1' completed"
+        then:
+        1 * service.getTask(key) >> BatchTask.fromJson(JsonProviders.createReader("""{"state":"completed","executionInfo":{"exitCode":$EXIT}}"""))
+        completed
+        handler.task.exitStatus == EXIT
+        !handler.task.error
+
+        where:
+        STATUS               | EXIT
+        TaskStatus.SUBMITTED | 0
+        TaskStatus.RUNNING   | 137
+    }
+
+    def 'should keep polling a requeued task if the confirmation fails or the task recovers' () {
+        given:
+        def key = new AzTaskKey('job-1', 'task-1')
+        def service = Mock(AzBatchService)
+        def handler = pollingHandler(service, TaskStatus.RUNNING, key)
+        def response = Mock(HttpResponse) { getStatusCode() >> 409 }
+
+        when:
+        def completed = handler.checkIfCompleted()
+
+        then:
+        1 * service.getTask(key) >> new BatchTask(state: BatchTaskState.ACTIVE)
+        then:
+        1 * service.jobCompletionMessage('job-1') >> "Azure Batch job 'job-1' completed"
+        then:
+        1 * service.getTask(key) >> {
+            if( !STATE )
+                throw new HttpResponseException('Conflict', response)
+            new BatchTask(state: STATE)
+        }
+        !completed
+        handler.isRunning()
+        !handler.task.error
+
+        where:
+        STATE << [null, BatchTaskState.RUNNING, BatchTaskState.PREPARING]
+    }
+
     def 'should fail a waiting task when its pool cannot allocate nodes' () {
         given:
         def task = Spy(new TaskRun()){
@@ -314,6 +430,7 @@ class AzBatchTaskHandlerTest extends Specification {
 
         then:
         1 * batchService.getTask(taskKey) >> new BatchTask(state: STATE)
+        CHECKS * batchService.jobCompletionMessage('job-1') >> null
         CHECKS * batchService.poolAllocationError(taskKey) >> null
         running == RUNNING
         handler.status == (RUNNING ? TaskStatus.RUNNING : TaskStatus.SUBMITTED)

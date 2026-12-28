@@ -33,8 +33,10 @@ import com.azure.compute.batch.models.AllocationState
 import com.azure.compute.batch.models.AutoUserScope
 import com.azure.compute.batch.models.AutoUserSpecification
 import com.azure.compute.batch.models.AzureFileShareConfiguration
+import com.azure.compute.batch.models.BatchJob
 import com.azure.compute.batch.models.BatchJobCreateParameters
 import com.azure.compute.batch.models.BatchJobConstraints
+import com.azure.compute.batch.models.BatchJobState
 import com.azure.compute.batch.models.BatchJobUpdateParameters
 import com.azure.compute.batch.models.BatchNodeFillType
 import com.azure.compute.batch.models.BatchPool
@@ -124,6 +126,10 @@ class AzBatchService implements Closeable {
     Map<AzJobKey,String> allJobIds = new HashMap<>(50)
 
     private final Map<String,String> jobPoolIds = new ConcurrentHashMap<>()
+
+    private final Map<String,Long> jobChecks = new ConcurrentHashMap<>()
+
+    private final Map<String,String> completedJobs = new ConcurrentHashMap<>()
 
     private final Map<String,Optional<String>> poolAllocationErrors = new ConcurrentHashMap<>()
 
@@ -419,10 +425,45 @@ class AzBatchService implements Closeable {
         apply(() -> client.terminateTask(key.jobId, key.taskId))
     }
 
+    protected BatchJob getJob(String jobId) {
+        apply(() -> client.getJob(jobId))
+    }
+
+    protected Duration getJobCheckInterval() {
+        return Duration.ofMinutes(1)
+    }
+
+    /**
+     * Share checks across active tasks in the same job. Only COMPLETED is final;
+     * throttle inconclusive lookups too, but allow them to be retried.
+     */
+    String jobCompletionMessage(String jobId) {
+        return completedJobs.computeIfAbsent(jobId, id -> {
+            final now = System.currentTimeMillis()
+            final last = jobChecks.get(id)
+            if( last!=null && now - last < getJobCheckInterval().toMillis() )
+                return null
+            jobChecks.put(id, now)
+            BatchJob job
+            try {
+                job = getJob(id)
+            }
+            catch( Exception e ) {
+                log.debug "[AZURE BATCH] Unable to fetch job '$id' - ${e.message}"
+                return null
+            }
+            if( job?.state != BatchJobState.COMPLETED )
+                return null
+            final String message = "Azure Batch job '$id' completed"
+            final reason = job.executionInfo?.terminationReason
+            return reason ? message + " ($reason)" : message
+        })
+    }
+
     CloudMachineInfo machineInfo(AzTaskKey key) {
         if( !key || !key.jobId )
             throw new IllegalArgumentException("Missing Azure Batch job id")
-        final job = apply(() -> client.getJob(key.jobId))
+        final job = getJob(key.jobId)
         final poolId = job.poolInfo.poolId
         final AzVmPoolSpec spec = allPools.get(poolId)
         if( !spec )
@@ -439,9 +480,9 @@ class AzBatchService implements Closeable {
         // a pool id) for the same process. See also
         // https://github.com/nextflow-io/nextflow/pull/5766
         final mapKey = new AzJobKey(task.processor, poolId)
-        if( allJobIds.containsKey(mapKey)) {
-            return allJobIds[mapKey]
-        }
+        final existing = allJobIds[mapKey]
+        if( existing && !completedJobs.containsKey(existing) )
+            return existing
         final jobId = createJob0(poolId,task)
         // add to the map
         allJobIds[mapKey] = jobId
@@ -1189,7 +1230,7 @@ class AzBatchService implements Closeable {
             try {
                 log.trace "Setting Azure job ${jobId} to terminate on completion"
 
-                final job = apply(() -> client.getJob(jobId))
+                final job = getJob(jobId)
                 final poolInfo = job.poolInfo
 
                 final jobParameter = new BatchJobUpdateParameters()
@@ -1209,7 +1250,8 @@ class AzBatchService implements Closeable {
     }
 
     protected void cleanupJobs() {
-        for( String jobId : allJobIds.values() ) {
+        // Include completed jobs that were replaced on retry.
+        for( String jobId : jobPoolIds.keySet() ) {
             try {
                 log.trace "Deleting Azure job ${jobId}"
                 apply(() -> client.beginDeleteJob(jobId).waitForCompletion())
