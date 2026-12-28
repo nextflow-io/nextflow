@@ -17,6 +17,8 @@
 package nextflow.cache
 
 
+import java.util.concurrent.ConcurrentHashMap
+
 import com.google.common.hash.HashCode
 import groovy.transform.CompileStatic
 import groovy.transform.PackageScope
@@ -46,6 +48,9 @@ class CacheDB implements Closeable {
     private Agent writer
 
     private CacheStore store
+
+    /** Keys known to already have an entry in {@link #store} during this session */
+    private final Set<HashCode> existingKeys = ConcurrentHashMap.newKeySet()
 
     CacheDB(CacheStore store) {
         this.store = store
@@ -84,6 +89,7 @@ class CacheDB implements Closeable {
         final payload = store.getEntry(taskHash)
         if( !payload )
             return null
+        existingKeys.add(taskHash)
 
         final record = (List)KryoHelper.deserialize(payload)
         TraceRecord trace = TraceRecord.deserialize( (byte[])record[0] )
@@ -169,6 +175,7 @@ class CacheDB implements Closeable {
         }
         else {
             store.deleteEntry(hash)
+            existingKeys.remove(hash)
             return true
         }
     }
@@ -193,11 +200,17 @@ class CacheDB implements Closeable {
         def record = new ArrayList(3)
         record[0] = trace.serialize()
         record[1] = ctx != null ? ctx.serialize() : null
-        // an entry is only replaced by a re-execution, which runs in an attempt dir since the first exists
-        record[2] = FileHelper.getAttemptFromPath(task.workDir) > 1 ? refCount(key) + 1 : 1
+        // Carry forward the existing reference count whenever this write can replace an entry:
+        // a later attempt dir (-N), a key already observed in this store (e.g. after manual work
+        // dir deletion caused claimWorkDir to reuse the unsuffixed path), or a failed/aborted key.
+        final boolean mayReplace = FileHelper.getAttemptFromPath(task.workDir) > 1
+            || existingKeys.contains(key)
+            || key != task.hash
+        record[2] = mayReplace ? refCount(key) + 1 : 1
 
         // -- save in the db
         store.putEntry( key, KryoHelper.serialize(record) )
+        existingKeys.add(key)
 
     }
 

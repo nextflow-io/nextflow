@@ -333,6 +333,137 @@ class CacheDBTest extends Specification {
         folder?.deleteDir()
     }
 
+    def 'a re-execution into an unsuffixed dir after manual work eviction keeps existing references' () {
+        given:
+        def folder = Files.createTempDirectory('test')
+        def uuid = UUID.randomUUID()
+        def hash = HashCode.fromInt(200)
+        def workDir = '/work/ab/cdef'
+        def proc = Mock(TaskProcessor) { getConfig() >> new ProcessConfig([:]) }
+        def handler = { new CachedTaskHandler(Mock(TaskRun) { getProcessor() >> proc; getHash() >> hash; getWorkDir() >> Paths.get(workDir) }, new TraceRecord()) }
+
+        when: 'run 1 writes the entry and run 2 resumes it'
+        def run1 = new CacheDB(new DefaultCacheStore(uuid, 'run_1', folder)).open()
+        run1.writeTaskEntry0(handler(), new TraceRecord([status: 'COMPLETED', workdir: workDir]))
+        run1.writeTaskIndex0(handler(), false)
+        run1.close()
+
+        def run2 = new CacheDB(new DefaultCacheStore(uuid, 'run_2', folder)).open()
+        assert run2.getTaskEntry(hash, proc) != null
+        run2.writeTaskIndex0(handler(), true)
+        run2.incTaskEntry(hash)
+        run2.close()
+
+        and: 'clean removes run 1, leaving run 2 as the sole owner (refCount == 1)'
+        def clean1 = new CacheDB(new DefaultCacheStore(uuid, 'run_1', folder)).openForRead()
+        assert !clean1.removeTaskEntry(hash)
+        clean1.close()
+
+        and: 'the work dir is deleted manually and run 3 resumes, probes the entry, and re-executes into the same unsuffixed path'
+        def run3 = new CacheDB(new DefaultCacheStore(uuid, 'run_3', folder)).open()
+        assert run3.getTaskEntry(hash, proc) != null
+        run3.writeTaskEntry0(handler(), new TraceRecord([status: 'COMPLETED', workdir: workDir]))
+        run3.writeTaskIndex0(handler(), false)
+        run3.close()
+
+        and: 'clean removes run 2 while run 3 still owns the recreated unsuffixed work dir'
+        def clean2 = new CacheDB(new DefaultCacheStore(uuid, 'run_2', folder)).openForRead()
+        def deletedOnClean2 = clean2.removeTaskEntry(hash)
+        clean2.close()
+
+        then: 'cleaning run 2 must not drop the entry still referenced by run 3'
+        !deletedOnClean2
+        when: 'run 4 checks the cache and run 3 is finally cleaned'
+        def clean3 = new CacheDB(new DefaultCacheStore(uuid, 'run_3', folder)).openForRead()
+        def stillPresent = clean3.getTaskEntry(hash, proc) != null
+        def deletedOnClean3 = clean3.removeTaskEntry(hash)
+        clean3.close()
+
+        then:
+        stillPresent
+        deletedOnClean3
+
+        cleanup:
+        folder?.deleteDir()
+    }
+
+    def 'preserves reference counts across 1000 retain, resume, evict-work, clean and reopen histories' () {
+        given:
+        def folder = Files.createTempDirectory('test')
+        def uuid = UUID.randomUUID()
+        def hash = HashCode.fromInt(300)
+        def workDir = folder.resolve('work/ab/cdef')
+        def proc = Mock(TaskProcessor) { getConfig() >> new ProcessConfig([:]) }
+        def handler = { new CachedTaskHandler(Mock(TaskRun) { getProcessor() >> proc; getHash() >> hash; getWorkDir() >> workDir }, new TraceRecord()) }
+        def rng = new Random(42L)
+        def activeRuns = new ArrayDeque<String>()
+        int runSeq = 0
+        int prematureDeletes = 0
+
+        when:
+        for( int step = 0; step < 1_000; step++ ) {
+            int op = rng.nextInt(4)
+            if( activeRuns.isEmpty() || op == 0 ) {
+                // new or resumed execution
+                def runName = "run_${++runSeq}"
+                def db = new CacheDB(new DefaultCacheStore(uuid, runName, folder)).open()
+                def existing = db.getTaskEntry(hash, proc)
+                if( existing != null && Files.exists(workDir) ) {
+                    db.writeTaskIndex0(handler(), true)
+                    db.incTaskEntry(hash)
+                }
+                else {
+                    Files.createDirectories(workDir)
+                    db.writeTaskEntry0(handler(), new TraceRecord([status: 'COMPLETED', workdir: workDir.toString()]))
+                    db.writeTaskIndex0(handler(), false)
+                }
+                db.close()
+                activeRuns.addLast(runName)
+            }
+            else if( op == 1 ) {
+                // simulate manual work dir eviction while index rows still exist
+                if( Files.exists(workDir) )
+                    workDir.deleteDir()
+            }
+            else {
+                // clean oldest surviving run
+                def runName = activeRuns.removeFirst()
+                def db = new CacheDB(new DefaultCacheStore(uuid, runName, folder)).openForRead()
+                def deleted = db.removeTaskEntry(hash)
+                db.close()
+                if( deleted ) {
+                    if( !activeRuns.isEmpty() )
+                        prematureDeletes++
+                    if( Files.exists(workDir) )
+                        workDir.deleteDir()
+                }
+            }
+        }
+        and: 'release all remaining active runs'
+        boolean finalDeleted = false
+        while( !activeRuns.isEmpty() ) {
+            def runName = activeRuns.removeFirst()
+            def db = new CacheDB(new DefaultCacheStore(uuid, runName, folder)).openForRead()
+            def deleted = db.removeTaskEntry(hash)
+            db.close()
+            if( deleted ) {
+                if( !activeRuns.isEmpty() )
+                    prematureDeletes++
+                finalDeleted = true
+                if( Files.exists(workDir) )
+                    workDir.deleteDir()
+            }
+        }
+
+        then:
+        prematureDeletes == 0
+        finalDeleted
+        !Files.exists(workDir)
+
+        cleanup:
+        folder?.deleteDir()
+    }
+
     def 'reads the entry it replaces only for a later attempt' () {
         given:
         def store = Mock(CacheStore)
