@@ -21,6 +21,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.ProviderMismatchException;
 import java.nio.file.SimpleFileVisitor;
@@ -43,6 +44,7 @@ import com.google.common.hash.Hashing;
 import com.google.common.io.ByteStreams;
 import nextflow.Global;
 import nextflow.ISession;
+import nextflow.exception.AbortOperationException;
 import nextflow.extension.Bolts;
 import nextflow.extension.FilesEx;
 import nextflow.io.SerializableMarker;
@@ -266,6 +268,9 @@ public class HashBuilder {
             attrs = Files.readAttributes(path, BasicFileAttributes.class);
         }
         catch(IOException e) {
+            // A failed S3 lookup must not give different versions of an object the same path-only hash.
+            if( !(e instanceof NoSuchFileException) && isS3Path(path) )
+                throw new AbortOperationException("Unable to read S3 file attributes while computing the cache hash", e);
             log.debug("Unable to get file attributes file: {} -- Cause: {}", FilesEx.toUriString(path), e.toString());
         }
         catch(ProviderMismatchException e) {
@@ -327,6 +332,8 @@ public class HashBuilder {
         }
         catch (ExecutionException t) {
             Throwable err = t.getCause()!=null ? t.getCause() : t;
+            if( err instanceof IOException && !(err instanceof NoSuchFileException) && isS3Path(path) )
+                throw new AbortOperationException("Unable to read S3 file content while computing the cache hash", err);
             String msg = err.getMessage()!=null ? err.getMessage() : err.toString();
             log.warn("Unable to compute sha-256 hashing for file: {} - Cause: {}", FilesEx.toUriString(path), msg);
         }
@@ -453,6 +460,8 @@ public class HashBuilder {
             Files.copy(path, output);
         }
         catch( IOException e ) {
+            if( !(e instanceof NoSuchFileException) && isS3Path(path) )
+                throw new AbortOperationException("Unable to read S3 file content while computing the cache hash", e);
             throw new IllegalStateException("Unable to hash content: " + FilesEx.toUriString(path), e);
         }
         finally {
@@ -547,6 +556,10 @@ public class HashBuilder {
      * @see <a href="https://github.com/nextflow-io/nextflow/issues/6604">Issue #6604</a>
      * @see <a href="https://github.com/nextflow-io/nextflow/pull/6605">PR #6605</a>
      */
+    static private boolean isS3Path(Path path) {
+        return "s3".equalsIgnoreCase(FilesEx.getScheme(path));
+    }
+
     static public boolean isAssetFile(Path path, File assetRoot) {
         final ISession session = Global.getSession();
         if( session==null )

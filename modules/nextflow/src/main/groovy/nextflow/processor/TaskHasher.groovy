@@ -23,6 +23,7 @@ import groovy.transform.CompileStatic
 import groovy.transform.Memoized
 import groovy.util.logging.Slf4j
 import nextflow.Session
+import nextflow.exception.AbortOperationException
 import nextflow.exception.UnexpectedException
 import nextflow.util.CacheHelper
 /**
@@ -237,8 +238,11 @@ class TaskHasher {
         try {
             return CacheHelper.hasher(keys, mode).hash()
         }
+        catch (AbortOperationException e) {
+            throw e
+        }
         catch (Throwable e) {
-            final msg = "Something went wrong while creating task hash for process '${task.processor.name}' -- Offending keys: ${ keys.collect { k -> "\n - type=${k.getClass().getName()} value=$k" } }"
+            final msg = "Something went wrong while creating task hash for process '${task.processor.name}' -- Offending keys: ${ keys.collect { k -> "\n - type=${k?.getClass()?.getName()} value=$k" } }"
             throw new UnexpectedException(msg,e)
         }
     }
