@@ -20,6 +20,8 @@ import nextflow.util.TestOnly
 
 import java.nio.file.Path
 
+import com.azure.compute.batch.models.BatchTask
+import com.azure.compute.batch.models.BatchTaskExecutionInfo
 import com.azure.compute.batch.models.BatchTaskState
 import groovy.transform.CompileStatic
 import groovy.util.logging.Slf4j
@@ -53,6 +55,8 @@ class AzBatchTaskHandler extends TaskHandler implements FusionAwareTask {
     private volatile long timestamp
 
     private volatile BatchTaskState taskState
+
+    private BatchTaskExecutionInfo executionInfo
 
     private CloudMachineInfo machineInfo
 
@@ -132,14 +136,12 @@ class AzBatchTaskHandler extends TaskHandler implements FusionAwareTask {
     @Override
     boolean checkIfCompleted() {
         assert taskKey
-        if( isCompleted() )
-            return true
         if( !isRunning() )
-            return false
+            return isCompleted()
         final done = taskState0(taskKey)==BatchTaskState.COMPLETED
         if( done ) {
             // finalize the task
-            final info = batchService.getTask(taskKey).executionInfo
+            final info = executionInfo
             // Try to get exit code from Azure batch API and fallback to .exitcode
             task.exitStatus = info?.exitCode != null ? info.exitCode : readExitFile()
             task.stdout = outputFile
@@ -152,9 +154,8 @@ class AzBatchTaskHandler extends TaskHandler implements FusionAwareTask {
                 task.error = unrecoverable ? new ProcessUnrecoverableException(reason) : new ProcessException(reason)
             }
             deleteTask(taskKey, task)
-            return true
         }
-        return false
+        return isCompleted()
     }
 
     private Boolean shouldDelete() {
@@ -179,19 +180,46 @@ class AzBatchTaskHandler extends TaskHandler implements FusionAwareTask {
     }
 
     /**
-     * @return Retrieve the task status caching the result for at lest one second
+     * A requeued task can remain ACTIVE even after its job completes. Re-read the
+     * task after observing job completion so a racing task result takes precedence.
+     */
+    private BatchTask fetchTask(AzTaskKey key) {
+        final current = batchService.getTask(key)
+        if( current.state != BatchTaskState.ACTIVE )
+            return current
+        final message = batchService.jobCompletionMessage(key.jobId)
+        if( !message )
+            return current
+
+        BatchTask fresh
+        try {
+            fresh = batchService.getTask(key)
+        }
+        catch( Exception e ) {
+            log.debug "[AZURE BATCH] Unable to confirm task '${key.keyPair()}' - ${e.message}"
+            return null
+        }
+        if( fresh?.state != BatchTaskState.ACTIVE )
+            return fresh
+        task.error = new ProcessException("$message while task '${key.taskId}' was still active")
+        status = TaskStatus.COMPLETED
+        return null
+    }
+
+    /**
+     * Cache the task state for one second and retain the result of the completing read.
      */
     protected BatchTaskState taskState0(AzTaskKey key) {
-        final now = System.currentTimeMillis()
-        final delta =  now - timestamp;
-        if( !taskState || delta >= 1_000) {
-            def newState = batchService.getTask(key).state
-            log.trace "[AZURE BATCH] Task: $key state=$newState"
-            if( newState ) {
-                taskState = newState
-                timestamp = now
-            }
-        }
+        if( taskState == BatchTaskState.COMPLETED || (taskState && System.currentTimeMillis() - timestamp < 1_000) )
+            return taskState
+        final current = fetchTask(key)
+        if( !current?.state )
+            return null
+        log.trace "[AZURE BATCH] Task: $key state=$current.state"
+        if( current.state == BatchTaskState.COMPLETED )
+            executionInfo = current.executionInfo
+        taskState = current.state
+        timestamp = System.currentTimeMillis()
         return taskState
     }
 
