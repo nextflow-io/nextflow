@@ -16,13 +16,27 @@
 
 package nextflow.processor
 
+import java.nio.channels.SeekableByteChannel
+import java.nio.file.AccessMode
+import java.nio.file.CopyOption
+import java.nio.file.DirectoryStream
+import java.nio.file.FileStore
+import java.nio.file.FileSystem
+import java.nio.file.LinkOption
+import java.nio.file.OpenOption
 import java.nio.file.Path
+import java.nio.file.attribute.BasicFileAttributes
+import java.nio.file.attribute.FileAttribute
+import java.nio.file.attribute.FileAttributeView
+import java.nio.file.spi.FileSystemProvider
 
 import nextflow.Session
+import nextflow.exception.AbortOperationException
 import nextflow.file.FileHolder
 import nextflow.script.ProcessConfig
 import nextflow.script.bundle.ResourcesBundle
 import nextflow.script.params.v2.ProcessInput
+import nextflow.util.CacheFunnel
 import nextflow.util.CacheHelper
 import spock.lang.Specification
 /**
@@ -30,6 +44,99 @@ import spock.lang.Specification
  * @author Paolo Di Tommaso <paolo.ditommaso@gmail.com>
  */
 class TaskHasherTest extends Specification {
+
+    def 'should propagate a hash failure without dumping unrelated task keys'() {
+        given:
+        def failure = new AbortOperationException('Cannot read input attributes', new IOException('503 SlowDown'))
+        def input = Stub(CacheFunnel) {
+            funnel(_, _) >> { throw failure }
+        }
+        def session = Mock(Session) {
+            getUniqueId() >> UUID.fromString('b69b6eeb-b332-4d2c-9957-c291b15f498c')
+            getBinEntries() >> [:]
+        }
+        def processor = Mock(TaskProcessor) {
+            getName() >> 'hello'
+            getSession() >> session
+            getConfig() >> Mock(ProcessConfig)
+        }
+        def task = Mock(TaskRun) {
+            getProcessor() >> processor
+            getSource() >> 'private-script-sentinel'
+            getConfig() >> Mock(TaskConfig)
+        }
+        def hasher = Spy(new TaskHasher(task))
+        hasher.getTaskGlobalVars() >> [input: input]
+
+        when:
+        hasher.compute()
+
+        then:
+        def error = thrown(AbortOperationException)
+        error.is(failure)
+        !error.message.contains('private-script-sentinel')
+    }
+
+    private static class FailingS3FileSystemProvider extends FileSystemProvider {
+        final IOException failure
+        FailingS3FileSystemProvider(IOException failure) { this.failure = failure }
+        String getScheme() { 's3' }
+        FileSystem newFileSystem(URI uri, Map<String, ?> env) { throw new UnsupportedOperationException() }
+        FileSystem getFileSystem(URI uri) { throw new UnsupportedOperationException() }
+        Path getPath(URI uri) { throw new UnsupportedOperationException() }
+        SeekableByteChannel newByteChannel(Path path, Set<? extends OpenOption> options, FileAttribute<?>... attrs) { throw new UnsupportedOperationException() }
+        DirectoryStream<Path> newDirectoryStream(Path dir, DirectoryStream.Filter<? super Path> filter) { throw new UnsupportedOperationException() }
+        void createDirectory(Path dir, FileAttribute<?>... attrs) { throw new UnsupportedOperationException() }
+        void delete(Path path) { throw new UnsupportedOperationException() }
+        void copy(Path source, Path target, CopyOption... options) { throw new UnsupportedOperationException() }
+        void move(Path source, Path target, CopyOption... options) { throw new UnsupportedOperationException() }
+        boolean isSameFile(Path path, Path path2) { throw new UnsupportedOperationException() }
+        boolean isHidden(Path path) { throw new UnsupportedOperationException() }
+        FileStore getFileStore(Path path) { throw new UnsupportedOperationException() }
+        void checkAccess(Path path, AccessMode... modes) { throw new UnsupportedOperationException() }
+        def <V extends FileAttributeView> V getFileAttributeView(Path path, Class<V> type, LinkOption... options) { throw new UnsupportedOperationException() }
+        def <A extends BasicFileAttributes> A readAttributes(Path path, Class<A> type, LinkOption... options) throws IOException { throw failure }
+        Map<String, Object> readAttributes(Path path, String attributes, LinkOption... options) { throw new UnsupportedOperationException() }
+        void setAttribute(Path path, String attribute, Object value, LinkOption... options) { throw new UnsupportedOperationException() }
+    }
+
+    def 'should propagate S3 attribute lookup failure through task hashing without leaking script source'() {
+        given:
+        def failure = new IOException('503 SlowDown')
+        def provider = new FailingS3FileSystemProvider(failure)
+        def fs = [provider: { provider }] as FileSystem
+        Path s3Input
+        s3Input = [
+            getFileSystem: { fs },
+            toUri: { URI.create('s3://bucket/input.bam') },
+            toAbsolutePath: { s3Input },
+            toString: { '/bucket/input.bam' }
+        ] as Path
+        def session = Mock(Session) {
+            getUniqueId() >> UUID.fromString('b69b6eeb-b332-4d2c-9957-c291b15f498c')
+            getBinEntries() >> [:]
+        }
+        def processor = Mock(TaskProcessor) {
+            getName() >> 'hello'
+            getSession() >> session
+            getConfig() >> Mock(ProcessConfig)
+        }
+        def task = Mock(TaskRun) {
+            getProcessor() >> processor
+            getSource() >> 'private-script-sentinel'
+            getConfig() >> Mock(TaskConfig)
+        }
+        def hasher = Spy(new TaskHasher(task))
+        hasher.getTaskGlobalVars() >> [input: s3Input]
+
+        when:
+        hasher.compute()
+
+        then:
+        def error = thrown(AbortOperationException)
+        error.cause.is(failure)
+        !error.message.contains('private-script-sentinel')
+    }
 
     def 'should compute unique task hash' () {
 
