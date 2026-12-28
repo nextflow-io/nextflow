@@ -108,6 +108,28 @@ Get a collection of files from a file name or glob pattern. Supports the same op
 
 Create a grouping key to use with the [groupTuple][operator-grouptuple] operator.
 
+##### `iterate( initial: T, [options], step: (T) -> T ) -> T` {#iterate}
+
+<AddedInVersion version="26.10" />
+
+Repeatedly apply a function to a value until a condition is satisfied, and return the final result:
+
+```nextflow
+iterate(1, until: { v -> v >= 10 }) { v -> v * 2 }  // 16
+```
+
+The step is a closure that takes the current value and returns the next one. In the closure of a `map` operator, the step and the `until` condition can [call processes][workflow-typed-iteration].
+
+Available options:
+
+###### `maxIterations: Integer`
+
+The maximum number of iterations. When the limit is reached, the last value is returned (default: no limit).
+
+###### `until: (T) -> Boolean`
+
+The stopping condition. It is checked before each iteration, so a value that already satisfies the condition is returned unchanged.
+
 ##### `multiMapCriteria( criteria: Closure ) -> Closure`
 
 Create a multi-map criteria to use with the [multiMap][operator-multimap] operator.
@@ -195,3 +217,4 @@ Create a tuple from the given arguments.
 [operator-grouptuple]: ../operator#grouptuple
 [operator-multimap]: ../operator#multimap
 [secrets-page]: ../../secrets
+[workflow-typed-iteration]: ../../workflow-typed#iteration

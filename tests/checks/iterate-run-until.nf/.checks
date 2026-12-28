@@ -1,0 +1,22 @@
+set -e
+
+#
+# run normal mode
+#
+$NXF_RUN | tee .stdout
+
+[[ `grep INFO .nextflow.log | grep -c 'Submitted process > Setup'` == 1 ]] || false
+
+# the number of iterations is random, but it must match the final model
+steps=`grep INFO .nextflow.log | grep -c 'Submitted process > Model'`
+final=`grep -o 'Final model: {[^}]*}' .stdout`
+[[ $steps -ge 4 && $steps -le 10 ]] || false
+[[ $final == *"\"step\": $steps,"* ]] || false
+
+#
+# run resume mode
+#
+$NXF_RUN -resume | tee .stdout
+
+[[ `grep INFO .nextflow.log | grep -c 'Submitted process'` == 0 ]] || false
+[[ `grep -o 'Final model: {[^}]*}' .stdout` == $final ]] || false

@@ -1,0 +1,26 @@
+set -e
+
+check_output() {
+    [[ `grep -c 'version \[ALIGN, align, 1.0\]' .stdout` -ge 1 ]] || false
+    grep -q 'a a.bam a.bam.bai' .stdout
+    grep -q 'b b.bam b.bam.bai' .stdout
+}
+
+#
+# run normal mode
+# note: CONCAT is called only for the sample with multiple files
+#
+$NXF_RUN | tee .stdout
+
+[[ `grep INFO .nextflow.log | grep -c 'Submitted process > CONCAT'` == 1 ]] || false
+[[ `grep INFO .nextflow.log | grep -c 'Submitted process > ALIGN'` == 2 ]] || false
+[[ `grep INFO .nextflow.log | grep -c 'Submitted process > INDEX'` == 2 ]] || false
+check_output
+
+#
+# run resume mode
+#
+$NXF_RUN -resume | tee .stdout
+
+[[ `grep INFO .nextflow.log | grep -c 'Cached process'` == 5 ]] || false
+check_output

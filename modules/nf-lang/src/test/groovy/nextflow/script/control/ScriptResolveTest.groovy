@@ -578,6 +578,176 @@ class ScriptResolveTest extends Specification {
         errors[0].getOriginalMessage() == 'Processes cannot be called from within a closure'
     }
 
+    def 'should allow a typed process call in a map closure' () {
+        when:
+        def errors = check(
+            '''\
+            nextflow.enable.types = true
+
+            process hello {
+                input:
+                x: Integer
+
+                output:
+                x
+
+                exec:
+                true
+            }
+
+            workflow {
+                channel.of(1, 2, 3)
+                    .map { v -> v > 1 ? hello(v) : v }
+                    .map { v -> v + 1 }
+            }
+            '''
+        )
+        then:
+        errors.size() == 0
+    }
+
+    def 'should report an error for an unsupported process call in a closure' () {
+        when:
+        def errors = check(
+            """\
+            nextflow.enable.types = true
+
+            process hello {
+                input:
+                x: Integer
+
+                output:
+                x
+
+                exec:
+                true
+            }
+
+            workflow {
+                $SOURCE
+            }
+            """
+        )
+        then:
+        errors.size() == 1
+        errors[0].getOriginalMessage() == 'Processes cannot be called from within a closure'
+
+        where:
+        SOURCE << [
+            // only `map` is supported
+            'channel.of(1).filter { v -> hello(v) }',
+            // nested closure
+            'channel.of([1]).map { v -> v.collect { x -> hello(x) } }',
+            // operator in a nested closure
+            '[1].each { v -> channel.of(v).map { x -> hello(x) } }',
+        ]
+    }
+
+    def 'should check process calls in an `iterate` call' () {
+        when:
+        def errors = check(
+            """\
+            nextflow.enable.types = true
+
+            process update {
+                input:
+                x: Integer
+
+                output:
+                x + 1
+
+                exec:
+                true
+            }
+
+            process check {
+                input:
+                x: Integer
+
+                output:
+                x > 3
+
+                exec:
+                true
+            }
+
+            workflow {
+                $SOURCE
+            }
+            """
+        )
+        then:
+        errors*.getOriginalMessage() == (ERROR ? [ERROR] : [])
+
+        where:
+        SOURCE                                                                                                  | ERROR
+        'channel.of(1).map { v -> iterate(v, until: { x -> check(x) }) { x -> update(x) } }'                    | null
+        'channel.of(1).map { v -> iterate(v, maxIterations: 3) { x -> update(x) } }'                            | null
+        'channel.of(1).map { v -> iterate(v) { x -> update(x) } }'                                              | null
+        // before, after, and in a nested loop
+        'channel.of(1).map { v -> check(iterate(update(v), maxIterations: 3) { x -> x + 1 }) }'                 | null
+        'channel.of(1).map { v -> iterate(v, maxIterations: 3) { x -> iterate(x, maxIterations: 3) { y -> update(y) } } }' | null
+        // one call site per process across the operator
+        'channel.of(1).map { v -> iterate(v, until: { x -> update(x) }) { x -> update(x) } }'                   | 'Process `update` cannot be called more than once in the same operator -- include it with a different alias'
+        'channel.of(1).map { v -> iterate(update(v), maxIterations: 3) { x -> update(x) } }'                    | 'Process `update` cannot be called more than once in the same operator -- include it with a different alias'
+        // other closures in a loop
+        'channel.of(1).map { v -> iterate(v) { x -> [x].collect { y -> update(y) }.first() } }'                 | 'Processes cannot be called from within a closure'
+        'channel.of(1).map { v -> [v].collect { x -> iterate(x) { y -> update(y) } } }'                         | 'Processes can only be called with `iterate` in the closure of a `map` operator in a typed workflow'
+        // outside of a `map` closure
+        'iterate(1) { x -> update(x) }'                                                                         | 'Processes can only be called with `iterate` in the closure of a `map` operator in a typed workflow'
+        'channel.of(1).filter { v -> iterate(v) { x -> update(x) } }'                                           | 'Processes can only be called with `iterate` in the closure of a `map` operator in a typed workflow'
+    }
+
+    def 'should report an error for a process that is called twice in the same closure' () {
+        when:
+        def errors = check(
+            '''\
+            nextflow.enable.types = true
+
+            process hello {
+                input:
+                x: Integer
+
+                output:
+                x
+
+                exec:
+                true
+            }
+
+            workflow {
+                channel.of(1).map { v -> v > 1 ? hello(v) : hello(v + 1) }
+            }
+            '''
+        )
+        then:
+        errors.size() == 1
+        errors[0].getStartLine() == 15
+        errors[0].getOriginalMessage() == 'Process `hello` cannot be called more than once in the same operator -- include it with a different alias'
+    }
+
+    def 'should report an error for a process call in a closure in a legacy workflow' () {
+        when:
+        def errors = check(
+            '''\
+            process hello {
+                input:
+                val x
+
+                exec:
+                true
+            }
+
+            workflow {
+                channel.of(1).map { v -> hello(v) }
+            }
+            '''
+        )
+        then:
+        errors.size() == 1
+        errors[0].getOriginalMessage() == 'Processes cannot be called from within a closure'
+    }
+
     def 'should report an error for a return statement in a workflow body' () {
         when:
         def errors = check(

@@ -179,7 +179,8 @@ class DAG {
         final result = new Vertex(type, label, workflow)
         if( extra instanceof TaskProcessor ) {
             result.process = extra
-            result.operators = [ extra.operator ]
+            // a process called in an operator closure has no operator of its own
+            result.operators = extra.operator ? [ extra.operator ] : []
         }
         else if( extra instanceof List ) {
             result.operators = (List)extra.clone()

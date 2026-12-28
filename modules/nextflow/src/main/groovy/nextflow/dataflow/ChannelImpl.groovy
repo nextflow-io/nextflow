@@ -29,6 +29,7 @@ import nextflow.dag.NodeMarker
 import nextflow.dataflow.ops.CombineOpV2
 import nextflow.dataflow.ops.GroupByOp
 import nextflow.dataflow.ops.JoinOpV2
+import nextflow.dataflow.ops.ProcessMapOp
 import nextflow.exception.ScriptRuntimeException
 import nextflow.extension.CH
 import nextflow.extension.DataflowHelper
@@ -189,6 +190,18 @@ class ChannelImpl {
         }
         DataflowHelper.subscribeImpl(source, [onNext: onNext, onComplete: onComplete])
         NodeMarker.addOperatorNode("map", [source], [target])
+        return new ChannelImpl(target)
+    }
+
+    /**
+     * Apply a closure that calls processes to each value.
+     *
+     * @param transform
+     * @param processes The names of the processes called in the closure
+     */
+    ChannelImpl map(Closure transform, List<String> processes) {
+        final target = CH.create()
+        new ProcessMapOp(getReadChannel(), target, transform, processes).apply()
         return new ChannelImpl(target)
     }
 

@@ -35,7 +35,11 @@ abstract class BindableDef extends ComponentDef {
 
     abstract Object run(Object[] args)
 
-    Object invoke_a(Object[] args) {
+    /**
+     * Create the instance of this component that is executed in the
+     * current workflow, i.e. with the fully qualified name.
+     */
+    BindableDef cloneInScope() {
 
         // use this instance an workflow template, therefore clone it
         final String prefix = ExecutionStack.workflow()?.name
@@ -46,7 +50,12 @@ abstract class BindableDef extends ComponentDef {
             throw new DuplicateProcessInvocation(msg)
         }
 
-        final comp = (prefix ? this.cloneWithName(fqName) : this.clone()) as BindableDef
+        return (prefix ? this.cloneWithName(fqName) : this.clone()) as BindableDef
+    }
+
+    Object invoke_a(Object[] args) {
+
+        final comp = cloneInScope()
         // invoke the process execution
         final result = comp.run(args)
 

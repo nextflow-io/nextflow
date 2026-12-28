@@ -17,6 +17,7 @@
 package nextflow.script.control;
 
 import java.lang.reflect.Modifier;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
@@ -30,7 +31,10 @@ import org.codehaus.groovy.ast.ClassNode;
 import org.codehaus.groovy.ast.FieldNode;
 import org.codehaus.groovy.ast.Parameter;
 import org.codehaus.groovy.ast.VariableScope;
+import org.codehaus.groovy.ast.CodeVisitorSupport;
 import org.codehaus.groovy.ast.expr.BinaryExpression;
+import org.codehaus.groovy.ast.expr.Expression;
+import org.codehaus.groovy.ast.expr.MethodCallExpression;
 import org.codehaus.groovy.ast.expr.VariableExpression;
 import org.codehaus.groovy.ast.stmt.BlockStatement;
 import org.codehaus.groovy.ast.stmt.ExpressionStatement;
@@ -67,6 +71,10 @@ public class WorkflowToGroovyVisitor {
      */
     public Statement transform(WorkflowNode node) {
         var main = node.main instanceof BlockStatement block ? block : new BlockStatement();
+        var processCalls = new ProcessCallVisitor();
+        processCalls.visit(node.main);
+        processCalls.visit(node.emits);
+        processCalls.visit(node.publishers);
         visitWorkflowEmits(node.emits, main);
         visitWorkflowPublishers(node.publishers, main);
         visitWorkflowHandler(node.onComplete, "setOnComplete", main);
@@ -167,6 +175,43 @@ public class WorkflowToGroovyVisitor {
     private void visitWorkflowHandler(Statement code, String name, BlockStatement main) {
         if( code instanceof BlockStatement block )
             main.addStatement(stmt(callX(varX("workflow"), name, args(closureX(null, block)))));
+    }
+
+    /**
+     * Transform process calls in an operator closure:
+     *
+     *   ch.map { v -> FOO(v) }
+     *
+     * becomes:
+     *
+     *   ch.map({ v -> getDelegate().invokeProcess('FOO', [v]) }, ['FOO'])
+     *
+     * The process names are appended to the arguments of the operator, after any
+     * options. The operator uses the process names to create the processes
+     * before the workflow is executed, and it provides the closure
+     * delegate that invokes them.
+     */
+    private static class ProcessCallVisitor extends CodeVisitorSupport {
+
+        @Override
+        public void visitMethodCallExpression(MethodCallExpression node) {
+            super.visitMethodCallExpression(node);
+
+            if( node.getNodeMetaData(ASTNodeMarker.PROCESS_CALL) != null ) {
+                var name = node.getMethodAsString();
+                var arguments = asMethodCallArguments(node);
+                node.setObjectExpression(callThisX("getDelegate"));
+                node.setImplicitThis(false);
+                node.setMethod(constX("invokeProcess"));
+                node.setArguments(args(constX(name), listX(arguments)));
+            }
+
+            if( node.getNodeMetaData(ASTNodeMarker.PROCESS_CALLS) instanceof List<?> names ) {
+                var arguments = new ArrayList<>(asMethodCallArguments(node));
+                arguments.add(listX(names.stream().map(name -> (Expression) constX(name)).toList()));
+                node.setArguments(args(arguments));
+            }
+        }
     }
 
 }

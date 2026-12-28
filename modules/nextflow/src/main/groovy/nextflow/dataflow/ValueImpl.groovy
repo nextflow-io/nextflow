@@ -23,6 +23,7 @@ import groovy.util.logging.Slf4j
 import groovyx.gpars.dataflow.DataflowVariable
 import nextflow.dag.NodeMarker
 import nextflow.dataflow.ops.CombineOpV2
+import nextflow.dataflow.ops.ProcessMapOp
 import nextflow.exception.ScriptRuntimeException
 import nextflow.extension.CH
 import nextflow.extension.DataflowHelper
@@ -107,6 +108,18 @@ class ValueImpl {
         }
         DataflowHelper.subscribeImpl(source, [onNext: onNext])
         NodeMarker.addOperatorNode("map", [source], [target])
+        return new ValueImpl(target)
+    }
+
+    /**
+     * Apply a closure that calls processes to the value.
+     *
+     * @param transform
+     * @param processes The names of the processes called in the closure
+     */
+    ValueImpl map(Closure transform, List<String> processes) {
+        final target = CH.value()
+        new ProcessMapOp(source, target, transform, processes).apply()
         return new ValueImpl(target)
     }
 

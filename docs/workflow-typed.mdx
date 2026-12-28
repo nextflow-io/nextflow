@@ -62,6 +62,64 @@ The operator library supports static typing and records. All operators work in b
 
 For more information about best practices when migrating existing code, see [Using operators with static typing][migrating-static-types-operators].
 
+## Calling processes in closures
+
+A [typed process][process-typed-page] can be called in the closure of a `map` operator. The call takes regular values instead of channels, waits for the task to complete, and returns the process output as a regular value. A process with multiple outputs returns a record.
+
+Use this approach to run several steps on the same sample, or to run a step only for some samples, without splitting and joining channels:
+
+```nextflow
+ch_aligned = ch_samples
+    .combine(index: val_index)
+    .map { s ->
+        // merge the reads only if there are multiple files
+        def reads = s.reads.size() > 1 ? CAT_FASTQ(s).reads : s.reads[0]
+        def aligned = ALIGN(record(id: s.id, reads: reads, index: s.index))
+        def indexed = SAMTOOLS_INDEX(aligned)
+        record(id: s.id, bam: aligned.bam, bai: indexed.bai)
+    }
+```
+
+The closure is executed for many values in parallel, and results are emitted as they complete. Process calls in the same closure are executed in sequence. To run independent steps in parallel, call them with channels instead.
+
+If a task fails and the error is ignored, nothing is emitted for the given value.
+
+The following restrictions apply:
+
+- Processes can only be called in a closure that is passed directly to `map` in a typed workflow. They cannot be called in a nested closure, except with [`iterate`](#iteration).
+- Legacy processes, workflows, and agents cannot be called in a closure.
+- A process can only be called at one place in the closure of an operator, including nested closures. To call it again, include it under a different alias.
+- Channels and dataflow values cannot be used as process arguments. Use the `combine` operator to provide a dataflow value to the closure.
+- The [array][process-array] directive is ignored.
+
+### Iteration
+
+Use the [`iterate`][stdlib-namespaces-global-iterate] function in a `map` closure to repeat a step until a condition is met. The step takes the current state and returns the next one:
+
+```nextflow
+ch_models = ch_samples
+    .map { s ->
+        def model = iterate(SETUP(s), until: { m -> m.score >= 100 }, maxIterations: 50) { m ->
+            UPDATE(m, s.reads)
+        }
+        record(id: s.id, model: model.file)
+    }
+```
+
+Each value in the source channel is iterated independently and in parallel. The `until` condition is checked before each iteration, and can also call processes. The step can use variables from the enclosing closure, such as `s.reads`, so the state only needs to contain what changes.
+
+The state must have the same type in every iteration. In the above example, `SETUP` must provide the initial `score`.
+
+When a run is resumed, completed iterations are restored from the cache. If two iterations call a process with the same inputs, they can share the same cached result. If a process should produce a different result in each iteration, include an input that changes, such as a seed or iteration number, in the state.
+
+:::warning
+When a file is passed from one iteration to the next, it is staged into the next task under its original name. If the task also writes its output to that name, it overwrites the file from the previous iteration. Use [stageAs][process-typed-stage-as] to stage the input under a different name.
+:::
+
+:::note
+Without `maxIterations`, the loop runs until the condition is met, or forever if it is never met.
+:::
+
 ## Pipeline composition
 
 <AddedInVersion version="26.10" />
@@ -206,3 +264,7 @@ Nextflow validates each workflow input and output against its declared type. Cal
 [static-typing-page]: ./static-typing
 [stdlib-types]: ./reference/stdlib-types
 [syntax-workflow-typed]: ./reference/syntax#workflow-typed
+[process-typed-page]: ./process-typed
+[process-typed-stage-as]: ./process-typed#custom-file-staging
+[process-array]: ./reference/process/directives/array
+[stdlib-namespaces-global-iterate]: ./reference/stdlib-namespaces/global#iterate

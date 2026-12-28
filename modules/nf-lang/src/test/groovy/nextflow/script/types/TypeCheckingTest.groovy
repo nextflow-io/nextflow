@@ -1650,6 +1650,86 @@ class TypeCheckingTest extends Specification {
         )
     }
 
+    def 'should check a process call in a closure' () {
+        given:
+        def script = { String source ->
+            """\
+            nextflow.enable.types = true
+
+            process hello {
+                input:
+                target: String
+
+                output:
+                "Hello, \$target!"
+
+                exec:
+                true
+            }
+
+            process stats {
+                input:
+                target: String
+
+                output:
+                size: Integer = target.length()
+                upper: String = target.toUpperCase()
+
+                exec:
+                true
+            }
+
+            workflow {
+                $source
+            }
+            """
+        }
+
+        expect:
+        Types.getName(getType(parseExpression(script(SOURCE)))) == TYPE
+
+        where:
+        SOURCE                                                           | TYPE
+        "channel.of('World').map { v -> hello(v) }"                      | 'Channel<String>'
+        "channel.of('World').map { v -> hello(v).length() }"             | 'Channel<Integer>'
+        "channel.of('World').map { v -> def r = stats(v) ; r.upper }"    | 'Channel<String>'
+        "channel.value('World').map { v -> stats(v).size }"              | 'Value<Integer>'
+        "channel.of('World').map { v -> def r = v == 'x' ? null : stats(v) ; r ? r.upper : v }" | 'Channel<String>'
+    }
+
+    def 'should report an error for an invalid process call in a closure' () {
+        given:
+        def script = { String source ->
+            """\
+            nextflow.enable.types = true
+
+            process hello {
+                input:
+                target: String
+
+                output:
+                target
+
+                exec:
+                true
+            }
+
+            workflow {
+                greeting = channel.value('Hello')
+                $source
+            }
+            """
+        }
+
+        expect:
+        check(script(SOURCE), ERROR)
+
+        where:
+        SOURCE                                       | ERROR
+        "channel.of(1).map { v -> hello(v) }"        | 'Argument with type Integer is not compatible with process input of type String'
+        "channel.of(1).map { v -> hello(greeting) }" | 'Process `hello` cannot be called with a channel or dataflow value from within a closure -- use the `combine` operator to provide the value to the closure'
+    }
+
     def 'should recognize process output type' () {
         when:
         def exp = parseExpression(
@@ -2072,6 +2152,33 @@ class TypeCheckingTest extends Specification {
         type = getType(exp)
         then:
         Types.getName(type) == 'Channel<Tuple<Integer, Bag<String>>>'
+    }
+
+    def 'should resolve an `iterate` call' () {
+        expect:
+        Types.getName(getType(parseExpression(SOURCE))) == TYPE
+
+        where:
+        SOURCE                                                                                  | TYPE
+        "iterate(1, until: { v -> v > 3 }) { v -> v + 1 }"                                      | 'Integer'
+        "iterate(1, maxIterations: 3) { v -> v + 1 }"                                           | 'Integer'
+        "iterate(1) { v -> v + 1 }"                                                             | 'Integer'
+        "channel.of(1).map { n -> iterate(n, until: { v -> v > 3 }) { v -> v + n } }"           | 'Channel<Integer>'
+        "channel.value('a').map { n -> iterate(n, maxIterations: 3) { v -> v + n } }"           | 'Value<String>'
+    }
+
+    def 'should check the closures of an `iterate` call' () {
+        expect:
+        check(SOURCE, ERROR)
+
+        where:
+        SOURCE                                                                                              | ERROR
+        "iterate(record(n: 1), until: { r -> r.n > 3 }) { r -> r + record(n: r.n + 1) }"                    | null
+        "iterate(record(n: 1), until: { r -> r.n > 3 }) { r -> r + record(n: r.n + 1, extra: 1) }"          | null
+        "iterate(record(n: 1), until: { r -> r.score > 3 }) { r -> r }"                                     | "Unrecognized property `score` for type Record {\n    n: Integer\n}"
+        "iterate(1, maxIterations: 3) { v -> 'a' }"                                                         | 'Return value with type String does not match the declared return type (Integer)'
+        "iterate(1, maxIterations: 'a') { v -> v }"                                                         | 'Named param `maxIterations` expects a Integer but received a String'
+        "iterate(1, limit: 3) { v -> v }"                                                                   | 'Named param `limit` is not defined'
     }
 
     def 'should resolve a `join` operation' () {
