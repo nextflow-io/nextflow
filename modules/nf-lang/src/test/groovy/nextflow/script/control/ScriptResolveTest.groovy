@@ -643,6 +643,34 @@ class ScriptResolveTest extends Specification {
         ]
     }
 
+    def 'should report an error for a process that is called twice in the same closure' () {
+        when:
+        def errors = check(
+            '''\
+            nextflow.enable.types = true
+
+            process hello {
+                input:
+                x: Integer
+
+                output:
+                x
+
+                exec:
+                true
+            }
+
+            workflow {
+                channel.of(1).map { v -> v > 1 ? hello(v) : hello(v + 1) }
+            }
+            '''
+        )
+        then:
+        errors.size() == 1
+        errors[0].getStartLine() == 15
+        errors[0].getOriginalMessage() == 'Process `hello` cannot be called more than once in the same closure -- include it with a different alias'
+    }
+
     def 'should report an error for a process call in a closure in a legacy workflow' () {
         when:
         def errors = check(

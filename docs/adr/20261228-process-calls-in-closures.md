@@ -181,7 +181,7 @@ The compiler records which processes each closure calls, and passes their names 
 - **Directives and configuration.** `maxForks` and process selectors apply per process, because there is one processor per process rather than one per call.
 - **Caching.** The task hash uses the process name and task inputs, neither of which depends on how the process was called. Moving a call into a closure in the same workflow preserves the cache if its inputs are the same.
 - **DAG and preview.** All processes appear in the graph, including those behind a condition that is never true. The dependencies between calls in a closure are not visible at runtime, so each process is shown between the source channel and the `map`.
-- **Naming.** A process can be called at several places in the same closure. Otherwise the current rule applies: a process is used once per workflow unless it is included under another name.
+- **Naming.** The current rule applies: a process is called at one place per workflow, unless it is included under another name. Calling the same process at two places in a closure is a compile error. `cond ? FOO(a) : FOO(b)` can be written as `FOO(cond ? a : b)`.
 
 Agents already call processes on demand during a run ([Agent primitive](20260801-agent-primitive.md)), using the same `TaskRunner` method. The two callers could share more code later.
 

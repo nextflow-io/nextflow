@@ -88,6 +88,7 @@ The following restrictions apply:
 
 - Processes can only be called in a closure that is passed directly to `map` in a typed workflow. They cannot be called in a nested closure.
 - Legacy processes, workflows, and agents cannot be called in a closure.
+- A process can only be called once in a closure. To call it again, include it under a different alias.
 - Channels and dataflow values cannot be used as process arguments. Use the `combine` operator to provide a dataflow value to the closure.
 - The [array][process-array] directive is ignored.
 

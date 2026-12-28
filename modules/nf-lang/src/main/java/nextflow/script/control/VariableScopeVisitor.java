@@ -856,7 +856,10 @@ class VariableScopeVisitor extends ScriptVisitorSupport {
                 vsc.addError("Legacy process `" + node.getMethodAsString() + "` cannot be called from within a closure -- only typed processes are supported", node);
                 return;
             }
-            processCalls.add(node.getMethodAsString());
+            if( !processCalls.add(node.getMethodAsString()) ) {
+                vsc.addError("Process `" + node.getMethodAsString() + "` cannot be called more than once in the same closure -- include it with a different alias", node);
+                return;
+            }
             node.putNodeMetaData(ASTNodeMarker.PROCESS_CALL, Boolean.TRUE);
             return;
         }
