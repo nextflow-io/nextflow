@@ -172,6 +172,61 @@ class CmdCleanTest extends Specification {
         folder?.deleteDir()
     }
 
+    def 'should keep recreated unsuffixed work dir when cleaning an older run after manual work eviction' () {
+        given:
+        def folder = Files.createTempDirectory('test')
+        def uuid = UUID.randomUUID()
+        def key = nextflow.util.CacheHelper.hasher('recreated-unsuffixed').hash()
+        def workDir = Files.createDirectories(folder.resolve('work/ab/0123456789abcdef0123456789abcd'))
+        def proc = Mock(nextflow.processor.TaskProcessor) { getConfig() >> new nextflow.script.ProcessConfig([:]) }
+        def makeHandler = {
+            def task = Mock(nextflow.processor.TaskRun) {
+                getProcessor() >> proc
+                getHash() >> key
+                getWorkDir() >> workDir
+            }
+            return new nextflow.executor.CachedTaskHandler(task, new TraceRecord())
+        }
+
+        when: 'run 1 executes into the unsuffixed work dir'
+        def db1 = new CacheDB(new DefaultCacheStore(uuid, 'run_1', folder)).open()
+        db1.writeTaskEntry0(makeHandler(), new TraceRecord([status: 'COMPLETED', workdir: workDir.toString()]))
+        db1.writeTaskIndex0(makeHandler(), false)
+        db1.close()
+
+        and: 'work dir is evicted manually, then run 2 resumes, misses because dir is gone, and recreates the unsuffixed work dir'
+        workDir.deleteDir()
+        def db2 = new CacheDB(new DefaultCacheStore(uuid, 'run_2', folder)).open()
+        assert db2.getTaskEntry(key, proc) != null
+        Files.createDirectories(workDir)
+        db2.writeTaskEntry0(makeHandler(), new TraceRecord([status: 'COMPLETED', workdir: workDir.toString()]))
+        db2.writeTaskIndex0(makeHandler(), false)
+        db2.close()
+
+        and: 'nextflow clean removes run 1'
+        def clean1 = new CacheDB(new DefaultCacheStore(uuid, 'run_1', folder)).openForRead()
+        def cleaner1 = new CmdClean(quiet: true, force: true)
+        cleaner1.@currentCacheDb = clean1
+        clean1.eachRecord { k, rec, refCount -> cleaner1.removeRecord(k, rec, refCount) }
+        clean1.close()
+
+        then: 'run 2 still owns the recreated unsuffixed work dir'
+        Files.exists(workDir)
+
+        when: 'nextflow clean removes run 2'
+        def clean2 = new CacheDB(new DefaultCacheStore(uuid, 'run_2', folder)).openForRead()
+        def cleaner2 = new CmdClean(quiet: true, force: true)
+        cleaner2.@currentCacheDb = clean2
+        clean2.eachRecord { k, rec, refCount -> cleaner2.removeRecord(k, rec, refCount) }
+        clean2.close()
+
+        then: 'the work dir is reclaimed once the final referencing run is cleaned'
+        !Files.exists(workDir)
+
+        cleanup:
+        folder?.deleteDir()
+    }
+
     def 'should not look for previous attempts of a first attempt' () {
         given:
         def cleaner = new CmdClean()
