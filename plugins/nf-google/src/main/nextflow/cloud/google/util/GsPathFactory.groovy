@@ -64,13 +64,7 @@ class GsPathFactory extends FileSystemPathFactory {
         if( opts.httpReadTimeout )
             transportOptions.setReadTimeout( (int)opts.httpReadTimeout.toMillis() )
 
-        RetrySettings retrySettings =
-            StorageOptions.getDefaultRetrySettings()
-                .toBuilder()
-                .setMaxAttempts(opts.storageOpts.retryPolicy.maxAttempts)
-                .setRetryDelayMultiplier(opts.storageOpts.retryPolicy.multiplier)
-                .setTotalTimeout(org.threeten.bp.Duration.ofSeconds(opts.storageOpts.retryPolicy.maxDelaySecs()))
-                .build()
+        RetrySettings retrySettings = GsStorageOptions.retrySettingsFor(opts)
 
         return StorageOptions.getDefaultInstance()
             .toBuilder()
