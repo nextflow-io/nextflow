@@ -16,6 +16,8 @@
 
 package nextflow.cloud.google.util
 
+import java.time.Duration as JavaDuration
+
 import com.google.api.gax.retrying.RetrySettings
 import com.google.cloud.storage.Storage
 import com.google.cloud.storage.StorageOptions
@@ -24,6 +26,7 @@ import groovy.transform.Memoized
 import nextflow.Global
 import nextflow.Session
 import nextflow.cloud.google.GoogleOpts
+import nextflow.cloud.google.config.GoogleRetryOpts
 
 /**
  * Builds the GCS {@link Storage} client used by the global cache — the ranged reads, the flat
@@ -94,14 +97,84 @@ class GsStorageOptions {
             builder.setTransportOptions(transport.build())
             final retry = opts.storageOpts?.retryPolicy
             if( retry ) {
-                builder.setRetrySettings(StorageOptions.getDefaultRetrySettings().toBuilder()
-                        .setMaxAttempts(retry.maxAttempts)
-                        .setRetryDelayMultiplier(retry.multiplier)
-                        .setTotalTimeout(org.threeten.bp.Duration.ofSeconds(retry.maxDelaySecs()))
-                        .build())
+                builder.setRetrySettings(retrySettingsFor(opts))
             }
         }
         return builder.build()
+    }
+
+    /**
+     * Build GAX {@link RetrySettings} from {@link GoogleOpts} without conflating
+     * {@code google.storage.retryPolicy.maxDelay} (the per-retry backoff ceiling) with
+     * {@code totalTimeout} (the wall-clock budget across all attempts and delays).
+     *
+     * <p>Previously {@code maxDelay} (default 90s) was passed to {@code setTotalTimeout}, which
+     * left {@code maxRetryDelay} at the SDK default (32s) and caused a single timed-out HTTP
+     * request (connect 60s + read 60s = 120s) to exhaust the entire retry budget on attempt 1.
+     */
+    static RetrySettings retrySettingsFor(GoogleOpts opts) {
+        final defaults = StorageOptions.getDefaultRetrySettings()
+        final retry = opts?.storageOpts?.retryPolicy
+        if( !retry )
+            return defaults
+
+        final maxDelayMs = Math.max(0L, retry.maxDelay.toMillis())
+        final maxDelay = JavaDuration.ofMillis(maxDelayMs)
+        final defaultInitialDelay = defaults.getInitialRetryDelayDuration()
+        final initialDelay = defaultInitialDelay.compareTo(maxDelay) <= 0 ? defaultInitialDelay : maxDelay
+        final totalTimeout = computeTotalTimeout(opts, retry, initialDelay, maxDelay, defaults.getTotalTimeoutDuration())
+
+        return defaults.toBuilder()
+            .setMaxAttempts(retry.maxAttempts)
+            .setInitialRetryDelayDuration(initialDelay)
+            .setMaxRetryDelayDuration(maxDelay)
+            .setRetryDelayMultiplier(retry.multiplier)
+            .setTotalTimeoutDuration(totalTimeout)
+            .build()
+    }
+
+    private static JavaDuration computeTotalTimeout(
+        GoogleOpts opts,
+        GoogleRetryOpts retry,
+        JavaDuration initialDelay,
+        JavaDuration maxDelay,
+        JavaDuration defaultTotalTimeout
+    ) {
+        final connectMs = opts.httpConnectTimeout ? Math.max(0L, opts.httpConnectTimeout.toMillis()) : 60_000L
+        final readMs = opts.httpReadTimeout ? Math.max(0L, opts.httpReadTimeout.toMillis()) : 60_000L
+        final perAttemptMs = saturatedAdd(connectMs, readMs)
+        final attempts = Math.max(1, retry.maxAttempts)
+        final attemptsBudgetMs = saturatedMultiply(perAttemptMs, attempts)
+
+        final maxDelayMs = maxDelay.toMillis()
+        final multiplier = Math.max(1.0d, retry.multiplier)
+        long backoffBudgetMs = 0L
+        long delayMs = initialDelay.toMillis()
+        for( int i = 1; i < attempts; i++ ) {
+            backoffBudgetMs = saturatedAdd(backoffBudgetMs, Math.min(delayMs, maxDelayMs))
+            if( delayMs < maxDelayMs ) {
+                final double scaled = delayMs * multiplier
+                delayMs = scaled >= maxDelayMs ? maxDelayMs : Math.round(scaled)
+            }
+        }
+
+        final long requiredMs = saturatedAdd(attemptsBudgetMs, backoffBudgetMs)
+        final long floorMs = Math.max(defaultTotalTimeout.toMillis(), maxDelayMs)
+        return JavaDuration.ofMillis(Math.max(floorMs, requiredMs))
+    }
+
+    private static long saturatedAdd(long a, long b) {
+        if( Long.MAX_VALUE - a < b )
+            return Long.MAX_VALUE
+        return a + b
+    }
+
+    private static long saturatedMultiply(long a, long b) {
+        if( a == 0L || b == 0L )
+            return 0L
+        if( Long.MAX_VALUE / b < a )
+            return Long.MAX_VALUE
+        return a * b
     }
 
     /**

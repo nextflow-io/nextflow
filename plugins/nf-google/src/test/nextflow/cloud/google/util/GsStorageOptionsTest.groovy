@@ -16,6 +16,8 @@
 
 package nextflow.cloud.google.util
 
+import java.time.Duration as JavaDuration
+
 import com.google.auth.oauth2.GoogleCredentials
 import nextflow.Session
 import nextflow.cloud.google.GoogleOpts
@@ -54,6 +56,29 @@ class GsStorageOptionsTest extends Specification {
         and: 'and the retry policy'
         built.getRetrySettings().getMaxAttempts() == 7
         built.getRetrySettings().getRetryDelayMultiplier() == 3.0d
+        built.getRetrySettings().getMaxRetryDelayDuration() == JavaDuration.ofSeconds(90)
+        built.getRetrySettings().getTotalTimeoutDuration() > JavaDuration.ofSeconds(7 * 33)
+        and: 'matches the NIO client retry settings built by GsPathFactory'
+        built.getRetrySettings() == GsPathFactory.getCloudStorageOptions(opts).getRetrySettings()
+    }
+
+    def 'clamps initialRetryDelay when maxDelay is smaller than the SDK default and handles large multipliers'() {
+        given:
+        def opts = new NoAdcOpts([
+                project: 'my-proj',
+                httpConnectTimeout: '10s',
+                httpReadTimeout: '20s',
+                storage: [retryPolicy: [maxAttempts: 5, maxDelay: '500ms', multiplier: 500d]] ])
+
+        when:
+        def retry = GsStorageOptions.optionsFor(opts).getRetrySettings()
+
+        then:
+        retry.getMaxAttempts() == 5
+        retry.getInitialRetryDelayDuration() == JavaDuration.ofMillis(500)
+        retry.getMaxRetryDelayDuration() == JavaDuration.ofMillis(500)
+        retry.getRetryDelayMultiplier() == 500d
+        retry.getTotalTimeoutDuration() == JavaDuration.ofMillis((5L * 30_000L) + (4L * 500L))
     }
 
     private GoogleOpts optsOf(Map google) {
