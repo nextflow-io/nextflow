@@ -43,6 +43,10 @@ Eager cleanup has the following limitations:
 
 - Files created by operators (e.g. `collectFile`, `splitFastq`) are not deleted.
 
+- Only processes are considered when determining whether a file is still needed. A task output that is read by an operator or by workflow logic (e.g. `splitCsv`, `.text`) may be deleted before it is read, causing the run to fail. Move such file I/O into a [native process](../../process#native-execution) instead.
+
+- When a task that consumes many upstream outputs (e.g. via `collect`) is re-executed on resume, every upstream task is re-executed to restore its deleted outputs, even if their published copies are up to date.
+
 ##### `outputDir`
 
 <AddedInVersion version="24.10" />
