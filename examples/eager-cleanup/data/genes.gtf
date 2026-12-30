@@ -1,0 +1,2 @@
+chr1	fake	gene	1	8	.	+	.	gene_id "g1";
+chr2	fake	gene	3	12	.	-	.	gene_id "g2";
