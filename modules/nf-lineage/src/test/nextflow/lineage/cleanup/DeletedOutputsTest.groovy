@@ -96,7 +96,7 @@ class DeletedOutputsTest extends Specification {
         1 * resolver.workDirFor(_) >> workDir.resolve('restore')
         1 * resolver.launch(_, _, _) >> { producer.future.complete(null) }
         def e = thrown(ProcessException)
-        e.message == 'Unable to restore input file `a_123.txt` deleted by eager cleanup for task `B (1)` -- task `A (1)` did not produce it when re-executed'
+        e.message == 'Unable to restore input file `a_123.txt` deleted by eager cleanup for task `B (1)` -- task `A (1)` did not produce it when re-executed -- output file names must be deterministic for tasks to be restored'
 
         cleanup:
         workDir.deleteDir()

@@ -189,7 +189,7 @@ class DeletedOutputs implements TraceObserverV2 {
         // a re-executed task may not reproduce the same file names, e.g. if they contain a timestamp
         for( final entry : missing.entrySet() ) {
             if( !Files.exists(entry.key) )
-                throw new ProcessException("Unable to restore input file `${entry.key.fileName}` deleted by eager cleanup for task `${task.lazyName()}` -- task `${entry.value.task.lazyName()}` did not produce it when re-executed")
+                throw new ProcessException("Unable to restore input file `${entry.key.fileName}` deleted by eager cleanup for task `${task.lazyName()}` -- task `${entry.value.task.lazyName()}` did not produce it when re-executed -- output file names must be deterministic for tasks to be restored")
         }
     }
 
