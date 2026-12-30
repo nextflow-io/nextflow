@@ -209,6 +209,51 @@ class DeletedOutputsTest extends Specification {
         workDir.deleteDir()
     }
 
+    @Timeout(10)
+    def 'should copy a published file only once when several tasks need it at the same time' () {
+        given:
+        def workDir = Files.createTempDirectory('test')
+        def taskDir = Files.createDirectories(workDir.resolve('work/ab/cdef'))
+        def file = taskDir.resolve('a.txt')
+        def published = Files.createDirectories(workDir.resolve('results')).resolve('a.txt')
+        published.text = 'hello'
+        def attrs = Files.readAttributes(published, BasicFileAttributes)
+        def key = HashCode.fromInt(1)
+        def resolver = Mock(TaskResolver)
+        def producer = new DeletedOutputs.Producer(Stub(TaskRun), key, taskDir, resolver)
+        def deleted = new DeletedOutputs(null, null)
+        deleted.files.put(file, new DeletedOutputs.DeletedFile(file, 5, ORIGINAL_MTIME, producer))
+        deleted.publishedFiles = [ ("lid://${key}/a.txt".toString()): [ publishedRecord(published, 5, attrs.lastModifiedTime().toMillis()) ] ]
+        and:
+        def logger = (Logger) LoggerFactory.getLogger(DeletedOutputs)
+        def level = logger.level
+        logger.level = ch.qos.logback.classic.Level.DEBUG
+        def appender = new ListAppender<ILoggingEvent>()
+        appender.start()
+        logger.addAppender(appender)
+
+        when:
+        def start = new java.util.concurrent.CountDownLatch(1)
+        def threads = (1..8).collect {
+            Thread.start {
+                start.await()
+                deleted.restoreInputs(Stub(TaskRun) { getInputFiles() >> [new FileHolder(file)] })
+            }
+        }
+        start.countDown()
+        threads*.join()
+        then:
+        0 * resolver.launch(_, _, _)
+        file.text == 'hello'
+        appender.list.count( e -> e.formattedMessage.startsWith('Restored file deleted by eager cleanup from published copy') ) == 1
+        taskDir.toFile().list() as List == ['a.txt']
+
+        cleanup:
+        logger.detachAppender(appender)
+        logger.level = level
+        workDir.deleteDir()
+    }
+
     def 'should re-execute the producer when the published copy is not up to date' () {
         given:
         def workDir = Files.createTempDirectory('test')

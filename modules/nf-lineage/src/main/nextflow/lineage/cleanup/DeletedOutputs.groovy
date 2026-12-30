@@ -73,6 +73,8 @@ class DeletedOutputs implements TraceObserverV2 {
 
     private Map<Path,Producer> restoring = new ConcurrentHashMap<>()
 
+    private Map<Path,CompletableFuture<Boolean>> copying = new ConcurrentHashMap<>()
+
     private Map<String,List<FileOutput>> publishedFiles
 
     private DeletedOutputs(Session session, LinStore store) {
@@ -242,11 +244,35 @@ class DeletedOutputs implements TraceObserverV2 {
      * is up to date, i.e. the published copy has not changed since it
      * was published by a previous run of this session.
      *
+     * A file needed by several tasks at once (e.g. a reference file
+     * used by every sample) is copied only once: the other tasks wait
+     * for the copy in progress.
+     *
      * @param path
      * @param producer
      * @return true if the file was restored
      */
     private boolean restoreFromPublished(Path path, Producer producer) {
+        final future = new CompletableFuture<Boolean>()
+        final current = copying.putIfAbsent(path, future)
+        if( current != null )
+            return current.get()
+        try {
+            // the file may have been restored since it was found missing
+            final result = Files.exists(path) || copyFromPublished(path, producer)
+            future.complete(result)
+            return result
+        }
+        catch( Throwable e ) {
+            future.complete(false)
+            throw e
+        }
+        finally {
+            copying.remove(path, future)
+        }
+    }
+
+    private boolean copyFromPublished(Path path, Producer producer) {
         final file = files.get(path)
         final records = getPublishedFiles().get("lid://${producer.key}/${producer.workDir.relativize(path)}".toString())
         if( file == null || !records )
