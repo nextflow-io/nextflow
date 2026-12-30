@@ -1283,9 +1283,11 @@ class Session implements ISession {
      * @param handler
      */
     void notifyTaskComplete( TaskHandler handler ) {
-        // save the completed task in the cache DB
+        // save the completed task in the cache DB, unless it was re-executed only to
+        // restore deleted outputs, which would replace the entry of the original task
         final trace = handler.safeTraceRecord()
-        cache.putTaskAsync(handler, trace)
+        if( handler.task.restoreDir == null )
+            cache.putTaskAsync(handler, trace)
 
         // set the pipeline to return non-exit code if specified
         if( handler.task.errorAction == ErrorStrategy.IGNORE && failOnIgnore() ) {

@@ -102,4 +102,28 @@ class DeletedOutputsTest extends Specification {
         workDir.deleteDir()
     }
 
+    def 'should restore a task under its own hash in the next free attempt directory' () {
+        given:
+        def workDir = Files.createTempDirectory('test')
+        def taskDir = Files.createDirectories(workDir.resolve('ab/cdef'))
+        Files.createDirectories(workDir.resolve('ab/cdef-2'))
+        def file = taskDir.resolve('a.txt')
+        def key = HashCode.fromInt(1)
+        def resolver = Mock(TaskResolver)
+        def producer = new DeletedOutputs.Producer(Stub(TaskRun) { makeCopy() >> Stub(TaskRun) }, key, taskDir, resolver)
+        def deleted = new DeletedOutputs(null, null)
+        deleted.files.put(file, new DeletedOutputs.DeletedFile(file, 1, null, producer))
+        def task = Stub(TaskRun) { getInputFiles() >> [new FileHolder(file)] }
+
+        when:
+        deleted.restoreInputs(task)
+        then:
+        1 * resolver.workDirFor(key) >> taskDir
+        1 * resolver.launch(_, key, workDir.resolve('ab/cdef-3')) >> { file.text = 'a'; producer.future.complete(null) }
+        Files.isDirectory(workDir.resolve('ab/cdef-3'))
+
+        cleanup:
+        workDir.deleteDir()
+    }
+
 }

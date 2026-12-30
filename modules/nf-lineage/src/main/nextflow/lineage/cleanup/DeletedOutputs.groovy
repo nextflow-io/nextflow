@@ -37,6 +37,7 @@ import nextflow.file.FileHolder
 import nextflow.lineage.LinStore
 import nextflow.lineage.LinStoreFactory
 import nextflow.lineage.model.v1beta1.FileOutput
+import nextflow.processor.DefaultTaskCacheStrategy
 import nextflow.processor.ErrorStrategy
 import nextflow.processor.TaskResolver
 import nextflow.processor.TaskRun
@@ -47,7 +48,6 @@ import nextflow.script.types.Bag
 import nextflow.util.ArrayBag
 import nextflow.util.CacheFunnel
 import nextflow.util.CacheHelper
-import nextflow.util.HashBuilder
 /**
  * Track the output files of resumed tasks that were deleted by
  * eager cleanup, so that they can be hashed from their lineage
@@ -212,8 +212,20 @@ class DeletedOutputs implements TraceObserverV2 {
      * Re-execute a task in a temporary work directory to restore its
      * deleted output files.
      *
-     * The task is not re-executed in its original work directory, since
-     * other tasks might be using the outputs that were not deleted.
+     * The task is not re-executed in its original work directory:
+     * - outputs that were not deleted may still be used by other tasks,
+     *   and rewriting them would also change their modification time,
+     *   and therefore the hash of downstream tasks
+     * - if the restore fails or the run is killed, the original work
+     *   directory must not be left with partially written outputs,
+     *   since it would be resumed with them
+     * - the helper files of the original task (e.g. `.command.log`)
+     *   are kept as the record of the cached execution
+     *
+     * Instead, the task is executed under its own hash, like another
+     * attempt, in the next free attempt directory (e.g. `ab/cdef...-2`).
+     * The missing outputs are moved to the original work directory when
+     * it completes, and the attempt directory is deleted.
      *
      * The task is launched once its own deleted input files are restored,
      * without waiting for them, so that independent restores run in parallel.
@@ -227,10 +239,8 @@ class DeletedOutputs implements TraceObserverV2 {
 
             final task = producer.task.makeCopy()
             task.restoreDir = producer.workDir
-            final key = HashBuilder.defaultHasher().putBytes(producer.key.asBytes()).putUnencodedChars('restore').hash()
-            final workDir = producer.resolver.workDirFor(key)
-            FileHelper.deletePath(workDir)
-            Files.createDirectories(workDir)
+            final key = producer.key
+            final workDir = DefaultTaskCacheStrategy.claimWorkDir(producer.resolver.workDirFor(key), 2)
 
             log.debug "Restoring files deleted by eager cleanup > ${task.lazyName()}"
             final future = new CompletableFuture<Void>()
