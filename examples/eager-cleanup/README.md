@@ -31,7 +31,7 @@ nextflow run /path/to/examples/eager-cleanup/main.nf -resume --multiqc_title 'Ch
 
 Samples are taken from the FASTQ files in `data/` (`--reads`). Each sample goes through `FASTQC` and `TRIM` → `ALIGN` → `SAMTOOLS_INDEX` → `QUANT`. `ALIGN` uses the genome index from `GENOME_INDEX`, and `QUANT` uses the gene annotation from `GTF_TO_BED`. `MERGE_COUNTS` collects the counts from `QUANT`, and `MULTIQC` collects the FastQC, trim and align logs. Every published file is published by a workflow output.
 
-Each step covers a case that matters for eager cleanup in nf-core pipelines:
+Each process is in its own module, `modules/local/<name>/main.nf`, and covers a case that matters for eager cleanup in nf-core pipelines:
 
 | Step | Case |
 |---|---|
@@ -40,7 +40,7 @@ Each step covers a case that matters for eager cleanup in nf-core pipelines:
 | `FASTQC` | Outputs published as symlinks (`mode 'symlink'`). They're kept, since deleting them would break the links. |
 | `TRIM` | The trimmed reads are never published, so they're restored by re-running the task. The log is published, so it can be restored from the published copy. |
 | `ALIGN` | Two outputs, the BAM and the log, that are published by different workflow outputs. |
-| `SAMTOOLS_INDEX` | A process in its own module (`modules/samtools_index.nf`) that forwards its BAM input. The forwarded BAM is still deleted, once `QUANT` is done with it. |
+| `SAMTOOLS_INDEX` | A process that forwards its BAM input. The forwarded BAM is still deleted, once `QUANT` is done with it. |
 | `QUANT` | Fails for a sample when `FAIL_<sample>` exists in the launch directory, to simulate a crash. |
 | `MERGE_COUNTS`, `MULTIQC` | `collect` steps that fan in every sample. Their inputs are published, so changing only these steps doesn't re-run anything upstream. |
 

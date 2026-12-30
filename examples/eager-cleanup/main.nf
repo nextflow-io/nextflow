@@ -18,7 +18,15 @@
 
 nextflow.enable.types = true
 
-include { SAMTOOLS_INDEX } from './modules/samtools_index'
+include { GENOME_INDEX } from './modules/local/genome_index'
+include { GTF_TO_BED } from './modules/local/gtf_to_bed'
+include { FASTQC } from './modules/local/fastqc'
+include { TRIM } from './modules/local/trim'
+include { ALIGN } from './modules/local/align'
+include { SAMTOOLS_INDEX } from './modules/local/samtools_index'
+include { QUANT } from './modules/local/quant'
+include { MERGE_COUNTS } from './modules/local/merge_counts'
+include { MULTIQC } from './modules/local/multiqc'
 
 params {
     // input FASTQ files, one per sample
@@ -113,145 +121,4 @@ record IndexedBam {
 record Counts {
     id: String
     counts: Path
-}
-
-// Builds a directory output that every ALIGN task consumes. It is not
-// published, so it is deleted once every ALIGN task is done, and it is
-// restored by re-running this task when an ALIGN task has to run again.
-process GENOME_INDEX {
-    input:
-    fasta: Path
-
-    output:
-    file('index')
-
-    script:
-    """
-    mkdir index
-    grep -v '>' ${fasta} | sort > index/genome.idx
-    """
-}
-
-// A reference file that every QUANT task consumes. It is published, so it
-// is copied back from the published copy when QUANT has to run again.
-process GTF_TO_BED {
-    input:
-    gtf: Path
-
-    output:
-    file('genes.bed')
-
-    script:
-    """
-    awk -v OFS='\\t' '{ print \$1, \$4 - 1, \$5 }' ${gtf} > genes.bed
-    """
-}
-
-// Published as symlinks (see the output block), so its outputs stay in the
-// work directory.
-process FASTQC {
-    tag id
-
-    input:
-    record(id: String, fastq: Path)
-
-    output:
-    record(id: id, html: file("${id}_fastqc.html"), zip: file("${id}_fastqc.zip"))
-
-    script:
-    """
-    echo "<p>${id}: \$(wc -l < ${fastq}) lines</p>" > ${id}_fastqc.html
-    echo "fastqc ${id} \$(grep -c '^@' ${fastq}) reads" > ${id}_fastqc.zip
-    """
-}
-
-// The trimmed reads are never published, so they are restored by re-running
-// this task when ALIGN has to run again. The log is published, so MULTIQC
-// can restore it from the published copy.
-process TRIM {
-    tag id
-
-    input:
-    record(id: String, fastq: Path)
-    quality: Integer
-
-    output:
-    record(id: id, fastq: file("${id}.trimmed.fastq"), log: file("${id}.trim.log"))
-
-    script:
-    """
-    sed 's/N/A/g' ${fastq} > ${id}.trimmed.fastq
-    echo "# trimmed at Q${quality}" >> ${id}.trimmed.fastq
-    echo "trim ${id} Q${quality} \$(grep -c '^@' ${fastq}) reads" > ${id}.trim.log
-    """
-}
-
-process ALIGN {
-    tag id
-
-    input:
-    record(id: String, fastq: Path)
-    index: Path
-    args: String
-
-    output:
-    record(id: id, bam: file("${id}.bam"), log: file("${id}.align.log"))
-
-    script:
-    """
-    cat ${index}/genome.idx ${fastq} > ${id}.bam
-    echo "# args: ${args}" >> ${id}.bam
-    echo "align ${id} \$(wc -l < ${id}.bam) lines args='${args}'" > ${id}.align.log
-    """
-}
-
-// Creating the file `FAIL_<sample>` in the launch directory makes the task
-// for that sample fail, which simulates a crash in the middle of a run.
-process QUANT {
-    tag id
-
-    input:
-    record(id: String, bam: Path, bai: Path)
-    bed: Path
-    args: String
-
-    output:
-    record(id: id, counts: file("${id}.counts.tsv"))
-
-    script:
-    """
-    if [ -f "${workflow.launchDir}/FAIL_${id}" ]; then
-        echo "simulated failure for ${id}" >&2
-        exit 1
-    fi
-    printf '%s\\t%s\\t%s\\t%s\\n' ${id} \$(wc -l < ${bam}) \$(cat ${bai}) \$(wc -l < ${bed}) > ${id}.counts.tsv
-    echo "# args: ${args}" >> ${id}.counts.tsv
-    """
-}
-
-process MERGE_COUNTS {
-    input:
-    counts: List<Path>
-
-    output:
-    file('merged_counts.tsv')
-
-    script:
-    """
-    cat ${counts.join(' ')} > merged_counts.tsv
-    """
-}
-
-process MULTIQC {
-    input:
-    inputs: List<Path>
-    title: String
-
-    output:
-    file('multiqc_report.html')
-
-    script:
-    """
-    { echo "<h1>${title}</h1>"; cat ${inputs.join(' ')}; } > multiqc_report.html
-    """
 }
