@@ -25,7 +25,7 @@ This option is not supported for remote work directories, such as Amazon S3, Goo
 
 Set to `'eager'` to delete each task output file during the run, as soon as it has been published (if needed) and every task that might use it has completed.
 
-When resuming a run with eager cleanup, a task whose outputs were deleted is resumed from its [lineage](../../tutorials/data-lineage), so lineage must be enabled (`lineage.enabled = true`). If a downstream task needs to be executed, the deleted files are restored by re-executing the tasks that produced them. If a deleted file was published by a workflow output and the published copy has since changed, the task that produced it is re-executed so that it can be published again.
+When resuming a run with eager cleanup, a task whose outputs were deleted is resumed from its [lineage](../../tutorials/data-lineage), so lineage must be enabled (`lineage.enabled = true`). Nextflow warns if eager cleanup is enabled without lineage. If a downstream task needs to be executed, the deleted files are restored by re-executing the tasks that produced them. If a deleted file was published by a workflow output and the published copy has since changed, the task that produced it is re-executed so that it can be published again.
 
 Eager cleanup has the following limitations:
 

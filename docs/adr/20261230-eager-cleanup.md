@@ -146,7 +146,7 @@ Restored files are tracked by the cleanup observer like any other output, so the
 - Files read by operators or workflow logic may be deleted before they are read (see [Consumers](#consumers))
 - Re-executing a task that consumes many upstream outputs (e.g. via `collect`) re-executes all of the upstream tasks to restore their outputs, even if their published copies are up to date
 - Output file names must be deterministic for tasks to be restored
-- Lineage must be enabled for deleted outputs to be resumed. Outputs deleted by a run without lineage, or the outputs of cached tasks whose producing run didn't record lineage, can't be resumed and are re-executed
+- Lineage must be enabled for deleted outputs to be resumed. Outputs deleted by a run without lineage, or the outputs of cached tasks whose producing run didn't record lineage, can't be resumed and are re-executed. Nextflow warns on every run that enables eager cleanup without lineage, rather than only on resume, when the outputs are already gone. Eager cleanup is still allowed without lineage, for runs that will never be resumed
 - Tasks with `cache 'deep'` or `cache 'sha256'` are re-executed if their inputs were deleted
 - Disabled with a custom cache provided by a plugin, since the cache may be shared with other runs
 - A file that is published by both `publishDir` and a workflow output may be deleted after the first publish
@@ -156,7 +156,6 @@ Restored files are tracked by the cleanup observer like any other output, so the
 ### Future work
 
 - **Restore from published copies (R3).** Restoring the inputs of a `collect`-style task currently re-executes everything upstream. If the published copy of a deleted file is unchanged (the same check that is already used to decide whether a task must be republished), it could be copied back instead, or the output directory could be used as a restore source.
-- **Require or warn about lineage.** Eager cleanup currently runs without lineage, in which case deleted outputs can never be resumed. It should probably warn, or require `lineage.enabled`.
 - **Operators as consumers.** Revisit whether some operators (e.g. `splitCsv`, `collectFile`) can be tracked as consumers without tracking arbitrary closures.
 
 ## Links

@@ -20,13 +20,19 @@ package nextflow.lineage.cleanup
 import java.nio.file.Files
 import java.nio.file.attribute.BasicFileAttributes
 
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import com.google.common.hash.HashCode
+import nextflow.Session
 import nextflow.exception.ProcessException
 import nextflow.file.FileHolder
+import nextflow.lineage.LinStoreFactory
 import nextflow.processor.TaskResolver
 import nextflow.processor.TaskRun
 import nextflow.util.CacheHelper
 import nextflow.util.CacheHelper.HashMode
+import org.slf4j.LoggerFactory
 import spock.lang.Specification
 import spock.lang.Timeout
 
@@ -124,6 +130,36 @@ class DeletedOutputsTest extends Specification {
 
         cleanup:
         workDir.deleteDir()
+    }
+
+    def 'should warn when eager cleanup is enabled without lineage' () {
+        given:
+        LinStoreFactory.reset()
+        def logger = (Logger) LoggerFactory.getLogger(DeletedOutputs)
+        def appender = new ListAppender<ILoggingEvent>()
+        appender.start()
+        logger.addAppender(appender)
+        def session = Mock(Session) {
+            getConfig() >> [cleanup: CLEANUP]
+            isResumeMode() >> RESUME
+        }
+
+        when:
+        def result = DeletedOutputs.get(session)
+        then:
+        result == null
+        appender.list.any( e -> e.formattedMessage.startsWith('Eager cleanup is enabled without lineage') ) == WARN
+
+        cleanup:
+        logger.detachAppender(appender)
+        LinStoreFactory.reset()
+
+        where:
+        CLEANUP | RESUME | WARN
+        'eager' | false  | true
+        'eager' | true   | true
+        true    | false  | false
+        null    | true   | false
     }
 
 }

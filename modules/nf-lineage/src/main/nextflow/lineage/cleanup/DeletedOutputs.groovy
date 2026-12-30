@@ -99,12 +99,15 @@ class DeletedOutputs implements TraceObserverV2 {
     }
 
     private static DeletedOutputs create(Session session) {
-        if( session.config?.cleanup != 'eager' || !session.resumeMode || !DefaultObserverFactory.isDefaultCache(session) )
+        if( session.config?.cleanup != 'eager' || !DefaultObserverFactory.isDefaultCache(session) )
             return new DeletedOutputs(session, null)
+        // warn on every run, not just on resume, since by then the outputs were already deleted
         final store = LinStoreFactory.getOrCreate(session)
-        if( store == null )
-            log.warn "Eager cleanup requires lineage to resume tasks whose outputs were deleted -- set `lineage.enabled = true` to enable it"
-        return new DeletedOutputs(session, store)
+        if( store == null ) {
+            log.warn "Eager cleanup is enabled without lineage, so tasks whose outputs are deleted cannot be resumed -- set `lineage.enabled = true` to resume them"
+            return new DeletedOutputs(session, null)
+        }
+        return new DeletedOutputs(session, session.resumeMode ? store : null)
     }
 
     /**
