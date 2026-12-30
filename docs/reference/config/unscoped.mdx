@@ -31,6 +31,8 @@ Eager cleanup has the following limitations:
 
 - Tasks that hash their inputs by content (i.e. `cache 'deep'` or `cache 'sha256'`) are re-executed on resume if their inputs were deleted.
 
+- Tasks are restored by re-executing them, so their output file names must be deterministic. If a re-executed task produces different file names (e.g. names containing a timestamp), the run fails.
+
 - Eager cleanup is disabled when using a custom cache provided by a plugin, since the cache may be shared with other runs.
 
 - Helper files and log files created by Nextflow (e.g. `.command.run`, `.command.log`) are not deleted.
