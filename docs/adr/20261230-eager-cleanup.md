@@ -39,7 +39,6 @@ Deleting files during the run raises three problems:
 - Tracking files that are read or written by operators or workflow logic (e.g. `splitCsv`, `.text`, `collectFile`)
 - Deleting Nextflow helper files (`.command.*`), staged foreign files, or files published as symlinks
 - Sharing a cache with other runs (e.g. a custom cache provided by a plugin), since another run may still use a deleted file
-- Restoring deleted files from their published copies (see [Future work](#future-work))
 
 ## Considered Options
 
@@ -90,17 +89,18 @@ This is what the [nf-boost](https://github.com/bentsherman/nf-boost) cleanup doe
 - Good, because it builds on the data lineage store, which already records the path, size and modification time of each task output
 - Bad, because it requires lineage to be enabled for the run that deleted the files
 - Bad, because a restored task must reproduce the same output file names
-- Bad, because restoring the inputs of a task that consumes many upstream outputs (e.g. via `collect`) re-executes all of the upstream tasks
+- Bad, because restoring the inputs of a task that consumes many upstream outputs (e.g. via `collect`) re-executes all of the upstream tasks, unless the restored files can be copied from their published copies (R3)
 
 ### R3. Restore from published copies
 
 - Good, because restoring a file is a copy instead of a re-execution
 - Bad, because it only works for files that were published, and requires verifying that the published copy is unchanged
 - Bad, because published copies may be remote, slow to copy back, or modified by the user
+- Good, because restores stop at the first published file, so changing a terminal `collect` step doesn't re-execute the upstream tasks
 
 ## Solution or decision outcome
 
-Implement automatic eager cleanup (C3) with optimistic resume from lineage (R2). Restoring from published copies (R3) is deferred as future work.
+Implement automatic eager cleanup (C3) with optimistic resume from lineage (R2). A deleted file is restored from its published copy when the copy is up to date (R3), otherwise by re-executing the task that produced it (R2).
 
 ## Rationale & discussion
 
@@ -137,14 +137,18 @@ Resume support is implemented in the `nf-lineage` module, as a `TaskCacheStrateg
 
 - **Restoring a deleted input.** When a task must be executed and one of its inputs was deleted, the task that produced it is re-executed under its own hash in the next free attempt directory (e.g. `ab/cdef…-2`, the same layout as a retry), with `TaskRun.restoreDir` set to the original work directory. When it completes, its missing output files are moved back to the original work directory and the attempt directory is deleted. The restored task is not bound, published or cached, so the cache entry of the original task is kept. Using a separate directory ensures that outputs that were not deleted are not rewritten (which would change their modification time and the hash of downstream tasks), and that a failed restore never leaves partial outputs in the original work directory. A restored task restores its own deleted inputs first, so restores work recursively, and independent restores run in parallel. Restores are driven by the lineage of the deleted file, not by the current DAG, so they work even if processes were added between runs. If a restored task doesn't reproduce a deleted input file (e.g. its name contains a timestamp), the consuming task fails with an error that names the file and the producing task.
 
+- **Restoring from a published copy.** Before re-executing a producer, each deleted input file that the task needs is looked up in the workflow outputs published by previous runs of the session (lineage records each published file with the task output it was published from). If a published copy still has the size and modification time recorded when it was published, it is copied back to the original path (through a temporary file, so that the original path is never partially written), and the producer is re-executed only for the files that couldn't be copied. Since a copied file doesn't need its own inputs, restores stop at the first published file. Only workflow outputs (and `publishDir` targets inside the output directory) are recorded by lineage, so other published files can't be used.
+
+- **Resetting the modification time.** A restored file (copied or re-executed) has a new modification time. If its size matches the original file, its modification time is reset to that of the original file (from lineage), so that it has the same hash as the original file. This keeps downstream tasks cached on a later resume even if the restored file was not deleted again (e.g. the run was killed), and preserves the relative modification times of files (e.g. an index that must not be older than its data file). This is best effort, since object storage doesn't support setting the modification time.
+
 - **Republishing a deleted output.** If a deleted output was published by a workflow output in a previous run of the session and the published copy has since changed, the task that produced it is re-executed so that it is published again. Conversely, the file publisher keeps an existing target if its source was deleted.
 
-Restored files are tracked by the cleanup observer like any other output, so they are deleted again once they are no longer needed.
+Restored files are tracked by the cleanup observer, so they are deleted again once they are no longer needed. A task is marked as a consumer of its deleted input files before they are restored, so that a restored file is not deleted again before the task is launched. Re-executed restores are tracked like any other task output, and files copied from a published copy are reported to the cleanup observer when they are copied.
 
 ### Limitations
 
 - Files read by operators or workflow logic may be deleted before they are read (see [Consumers](#consumers))
-- Re-executing a task that consumes many upstream outputs (e.g. via `collect`) re-executes all of the upstream tasks to restore their outputs, even if their published copies are up to date
+- Deleted files that were not published by a workflow output are restored by re-executing the tasks that produced them, so re-executing a task that consumes many unpublished upstream outputs (e.g. via `collect`) re-executes all of the upstream tasks
 - Output file names must be deterministic for tasks to be restored
 - Lineage must be enabled for deleted outputs to be resumed. Outputs deleted by a run without lineage, or the outputs of cached tasks whose producing run didn't record lineage, can't be resumed and are re-executed. Nextflow warns on every run that enables eager cleanup without lineage, rather than only on resume, when the outputs are already gone. Eager cleanup is still allowed without lineage, for runs that will never be resumed
 - Tasks with `cache 'deep'` or `cache 'sha256'` are re-executed if their inputs were deleted
@@ -155,7 +159,7 @@ Restored files are tracked by the cleanup observer like any other output, so the
 
 ### Future work
 
-- **Restore from published copies (R3).** Restoring the inputs of a `collect`-style task currently re-executes everything upstream. If the published copy of a deleted file is unchanged (the same check that is already used to decide whether a task must be republished), it could be copied back instead, or the output directory could be used as a restore source.
+- **Restore from other published copies.** Lineage only records files published into the output directory, so files published elsewhere by `publishDir` can't be used to restore deleted files.
 - **Operators as consumers.** Revisit whether some operators (e.g. `splitCsv`, `collectFile`) can be tracked as consumers without tracking arbitrary closures.
 
 ## Links

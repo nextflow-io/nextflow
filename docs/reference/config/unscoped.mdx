@@ -25,7 +25,7 @@ This option is not supported for remote work directories, such as Amazon S3, Goo
 
 Set to `'eager'` to delete each task output file during the run, as soon as it has been published (if needed) and every task that might use it has completed.
 
-When resuming a run with eager cleanup, a task whose outputs were deleted is resumed from its [lineage](../../tutorials/data-lineage), so lineage must be enabled (`lineage.enabled = true`). Nextflow warns if eager cleanup is enabled without lineage. If a downstream task needs to be executed, the deleted files are restored by re-executing the tasks that produced them. If a deleted file was published by a workflow output and the published copy has since changed, the task that produced it is re-executed so that it can be published again.
+When resuming a run with eager cleanup, a task whose outputs were deleted is resumed from its [lineage](../../tutorials/data-lineage), so lineage must be enabled (`lineage.enabled = true`). Nextflow warns if eager cleanup is enabled without lineage. If a downstream task needs to be executed, each deleted input file is copied back from its published copy if the published copy has not changed, otherwise it is restored by re-executing the task that produced it. If a deleted file was published by a workflow output and the published copy has since changed, the task that produced it is re-executed so that it can be published again.
 
 Eager cleanup has the following limitations:
 
@@ -45,7 +45,7 @@ Eager cleanup has the following limitations:
 
 - Only processes are considered when determining whether a file is still needed. A task output that is read by an operator or by workflow logic (e.g. `splitCsv`, `.text`) may be deleted before it is read, causing the run to fail. Move such file I/O into a [native process](../../process#native-execution) instead.
 
-- When a task that consumes many upstream outputs (e.g. via `collect`) is re-executed on resume, every upstream task is re-executed to restore its deleted outputs, even if their published copies are up to date.
+- Deleted files can only be copied back from files published by a workflow output (or a `publishDir` directive that publishes into the output directory). Other deleted files are restored by re-executing the tasks that produced them, so re-executing a task that consumes many unpublished upstream outputs (e.g. via `collect`) re-executes all of the upstream tasks.
 
 ##### `outputDir`
 

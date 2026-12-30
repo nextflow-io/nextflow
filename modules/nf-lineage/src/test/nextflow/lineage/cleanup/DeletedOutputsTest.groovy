@@ -18,7 +18,11 @@
 package nextflow.lineage.cleanup
 
 import java.nio.file.Files
+import java.nio.file.Path
 import java.nio.file.attribute.BasicFileAttributes
+import java.nio.file.attribute.FileTime
+import java.time.Instant
+import java.time.ZoneOffset
 
 import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
@@ -28,10 +32,13 @@ import nextflow.Session
 import nextflow.exception.ProcessException
 import nextflow.file.FileHolder
 import nextflow.lineage.LinStoreFactory
+import nextflow.lineage.model.v1beta1.FileOutput
+import nextflow.processor.TaskHandler
 import nextflow.processor.TaskResolver
 import nextflow.processor.TaskRun
 import nextflow.util.CacheHelper
 import nextflow.util.CacheHelper.HashMode
+import nextflow.trace.event.TaskEvent
 import org.slf4j.LoggerFactory
 import spock.lang.Specification
 import spock.lang.Timeout
@@ -160,6 +167,118 @@ class DeletedOutputsTest extends Specification {
         'eager' | true   | true
         true    | false  | false
         null    | true   | false
+    }
+
+    static final long ORIGINAL_MTIME = 1_700_000_000_123L
+
+    private static FileOutput publishedRecord(Path target, long size, long modifiedAt) {
+        new FileOutput(
+            path: target.toUriString(),
+            size: size,
+            modifiedAt: Instant.ofEpochMilli(modifiedAt).atOffset(ZoneOffset.UTC) )
+    }
+
+    def 'should restore a deleted file from an up-to-date published copy' () {
+        given:
+        def workDir = Files.createTempDirectory('test')
+        def taskDir = Files.createDirectories(workDir.resolve('work/ab/cdef'))
+        def file = taskDir.resolve('a.txt')
+        def published = Files.createDirectories(workDir.resolve('results')).resolve('a.txt')
+        published.text = 'hello'
+        def attrs = Files.readAttributes(published, BasicFileAttributes)
+        def key = HashCode.fromInt(1)
+        def resolver = Mock(TaskResolver)
+        def producer = new DeletedOutputs.Producer(Stub(TaskRun), key, taskDir, resolver)
+        def deletedFile = new DeletedOutputs.DeletedFile(file, 5, ORIGINAL_MTIME, producer)
+        def deleted = new DeletedOutputs(null, null)
+        deleted.files.put(file, deletedFile)
+        deleted.publishedFiles = [ ("lid://${key}/a.txt".toString()): [ publishedRecord(published, 5, attrs.lastModifiedTime().toMillis()) ] ]
+        def task = Stub(TaskRun) { getInputFiles() >> [new FileHolder(file)] }
+
+        when:
+        deleted.restoreInputs(task)
+        then:
+        0 * resolver.workDirFor(_)
+        0 * resolver.launch(_, _, _)
+        file.text == 'hello'
+        Files.getLastModifiedTime(file).toMillis() == ORIGINAL_MTIME
+        CacheHelper.hasher([new FileHolder(file)], HashMode.STANDARD).hash() == CacheHelper.hasher([deletedFile], HashMode.STANDARD).hash()
+        taskDir.toFile().list() as List == ['a.txt']
+
+        cleanup:
+        workDir.deleteDir()
+    }
+
+    def 'should re-execute the producer when the published copy is not up to date' () {
+        given:
+        def workDir = Files.createTempDirectory('test')
+        def taskDir = Files.createDirectories(workDir.resolve('work/ab/cdef'))
+        def file = taskDir.resolve('a.txt')
+        def published = Files.createDirectories(workDir.resolve('results')).resolve('a.txt')
+        published.text = 'hello'
+        def attrs = Files.readAttributes(published, BasicFileAttributes)
+        if( CHANGED )
+            Files.setLastModifiedTime(published, FileTime.fromMillis(attrs.lastModifiedTime().toMillis() + 10_000))
+        if( MISSING )
+            Files.delete(published)
+        def key = HashCode.fromInt(1)
+        def resolver = Mock(TaskResolver)
+        def producer = new DeletedOutputs.Producer(Stub(TaskRun) { makeCopy() >> Stub(TaskRun) }, key, taskDir, resolver)
+        def deleted = new DeletedOutputs(null, null)
+        deleted.files.put(file, new DeletedOutputs.DeletedFile(file, 5, ORIGINAL_MTIME, producer))
+        deleted.publishedFiles = [ ("lid://${key}/a.txt".toString()): [ publishedRecord(published, 5, attrs.lastModifiedTime().toMillis()) ] ]
+        def task = Stub(TaskRun) { getInputFiles() >> [new FileHolder(file)] }
+
+        when:
+        deleted.restoreInputs(task)
+        then:
+        1 * resolver.workDirFor(key) >> taskDir
+        1 * resolver.launch(_, key, _) >> { file.text = 'rerun'; producer.future.complete(null) }
+        file.text == 'rerun'
+
+        cleanup:
+        workDir.deleteDir()
+
+        where:
+        CHANGED | MISSING
+        true    | false
+        false   | true
+    }
+
+    def 'should reset the modification time of a re-executed output only if it has the same size' () {
+        given:
+        def workDir = Files.createTempDirectory('test')
+        def taskDir = Files.createDirectories(workDir.resolve('ab/cdef'))
+        def file = taskDir.resolve('a.txt')
+        def key = HashCode.fromInt(1)
+        def resolver = Mock(TaskResolver)
+        def producer = new DeletedOutputs.Producer(Stub(TaskRun) { makeCopy() >> Stub(TaskRun) }, key, taskDir, resolver)
+        producer.outputs = [file] as Set
+        def deletedFile = new DeletedOutputs.DeletedFile(file, 5, ORIGINAL_MTIME, producer)
+        def deleted = new DeletedOutputs(null, null)
+        deleted.files.put(file, deletedFile)
+        def task = Stub(TaskRun) { getInputFiles() >> [new FileHolder(file)] }
+        def restored = Stub(TaskRun) {
+            getRestoreDir() >> taskDir
+            isSuccess() >> true
+        }
+        def handler = Stub(TaskHandler) { getTask() >> restored }
+
+        when:
+        deleted.restoreInputs(task)
+        then:
+        1 * resolver.workDirFor(key) >> taskDir
+        1 * resolver.launch(_, key, _) >> { file.text = CONTENT; deleted.onTaskComplete(new TaskEvent(handler, null)) }
+        (Files.getLastModifiedTime(file).toMillis() == ORIGINAL_MTIME) == RESET
+        (CacheHelper.hasher([new FileHolder(file)], HashMode.STANDARD).hash() == CacheHelper.hasher([deletedFile], HashMode.STANDARD).hash()) == RESET
+
+        cleanup:
+        workDir.deleteDir()
+
+        where:
+        CONTENT     | RESET
+        'hello'     | true
+        'hello!!'   | false
     }
 
 }

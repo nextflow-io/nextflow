@@ -63,6 +63,8 @@ import nextflow.util.Threads
 @CompileStatic
 class CleanupObserver implements TraceObserverV2 {
 
+    private static volatile CleanupObserver current
+
     private Session session
 
     private Map<String,ProcessState> processes = [:]
@@ -92,6 +94,18 @@ class CleanupObserver implements TraceObserverV2 {
     @Override
     void onFlowCreate(Session session) {
         this.session = session
+        current = this
+    }
+
+    /**
+     * Get the cleanup observer of the given session, or null if
+     * eager cleanup is not enabled.
+     *
+     * @param session
+     */
+    static CleanupObserver get(Session session) {
+        final result = current
+        return result != null && session != null && result.session === session ? result : null
     }
 
     /**
@@ -301,6 +315,9 @@ class CleanupObserver implements TraceObserverV2 {
             if( event instanceof Event.TaskPending ) {
                 onTaskPending0(event.task)
             }
+            else if( event instanceof Event.FilesRestored ) {
+                onFilesRestored0(event.task, event.files)
+            }
             else if( event instanceof Event.TaskCompleted ) {
                 cleanup |= onTaskComplete0(event.task)
             }
@@ -331,6 +348,47 @@ class CleanupObserver implements TraceObserverV2 {
     @Override
     void onTaskPending(TaskEvent event) {
         eventQueue.put(new Event.TaskPending(event.handler.task))
+    }
+
+    /**
+     * Mark a task as a consumer of its input files before it is
+     * launched, e.g. while its deleted input files are restored, so
+     * that the restored files are not deleted before the task is
+     * pending.
+     *
+     * @param task
+     */
+    void markConsumer(TaskRun task) {
+        eventQueue.put(new Event.TaskPending(task))
+    }
+
+    /**
+     * Track files that were restored outside of a task execution,
+     * e.g. copied back from their published copies, so that they are
+     * deleted again once they are no longer needed.
+     *
+     * @param task the task that produced the files
+     * @param files
+     */
+    void onFilesRestored(TaskRun task, Collection<Path> files) {
+        eventQueue.put(new Event.FilesRestored(task, new ArrayList<Path>(files)))
+    }
+
+    private void onFilesRestored0(TaskRun task, List<Path> files) {
+        // restored files were already published by the previous run, and may
+        // be used by any consumer of the process that produced them
+        final processState = processes[task.processor.name]
+        final Set<String> consumers = []
+        if( processState != null )
+            processState.consumers.each( c -> consumers.addAll(c) )
+        for( final path : files ) {
+            if( path in paths )
+                continue
+            log.trace "[${task.lazyName()}] File ${path.toUriString()} was restored, it might be used by the following processes: ${consumers}"
+            final pathState = new PathState(task.lazyName(), consumers)
+            pathState.published = true
+            paths[path] = pathState
+        }
     }
 
     private void onTaskPending0(TaskRun task) {
@@ -749,6 +807,11 @@ class CleanupObserver implements TraceObserverV2 {
         @TupleConstructor
         static class TaskCompleted implements Event {
             TaskRun task
+        }
+        @TupleConstructor
+        static class FilesRestored implements Event {
+            TaskRun task
+            List<Path> files
         }
         @TupleConstructor
         static class FilePublished implements Event {

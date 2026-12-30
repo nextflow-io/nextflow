@@ -17,9 +17,12 @@
 
 package nextflow.lineage.cleanup
 
+import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.attribute.BasicFileAttributes
+import java.nio.file.attribute.FileTime
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutionException
@@ -41,6 +44,7 @@ import nextflow.processor.DefaultTaskCacheStrategy
 import nextflow.processor.ErrorStrategy
 import nextflow.processor.TaskResolver
 import nextflow.processor.TaskRun
+import nextflow.trace.CleanupObserver
 import nextflow.trace.DefaultObserverFactory
 import nextflow.trace.TraceObserverV2
 import nextflow.trace.event.TaskEvent
@@ -175,15 +179,21 @@ class DeletedOutputs implements TraceObserverV2 {
     }
 
     /**
-     * Restore any deleted input files of a task, by re-executing the
-     * tasks that produced them, and wait until they are restored.
+     * Restore any deleted input files of a task and wait until they
+     * are restored.
+     *
+     * Each file is copied from its published copy if it is up to date,
+     * otherwise it is restored by re-executing the task that produced it.
      *
      * @param task
      */
     void restoreInputs(TaskRun task) {
         final missing = missingInputs(task)
+        if( !missing )
+            return
+        markConsumer(task)
         try {
-            restoreAll(missing.values()).get()
+            restoreAll(missing).get()
         }
         catch( ExecutionException e ) {
             throw new ProcessException("Unable to restore input files deleted by eager cleanup for task `${task.lazyName()}`", e.cause)
@@ -206,9 +216,105 @@ class DeletedOutputs implements TraceObserverV2 {
         return result
     }
 
-    private CompletableFuture<Void> restoreAll(Collection<Producer> producers) {
-        final futures = new HashSet<Producer>(producers).collect( p -> restore(p) )
+    private CompletableFuture<Void> restoreAll(Map<Path,Producer> missing) {
+        final Set<Producer> producers = []
+        for( final entry : missing.entrySet() ) {
+            if( !restoreFromPublished(entry.key, entry.value) )
+                producers.add(entry.value)
+        }
+        final futures = producers.collect( p -> restore(p) )
         return CompletableFuture.allOf(futures as CompletableFuture[])
+    }
+
+    /**
+     * Mark a task as a consumer of its input files for eager cleanup,
+     * before its deleted input files are restored, so that they are not
+     * deleted again before the task is launched.
+     *
+     * @param task
+     */
+    private void markConsumer(TaskRun task) {
+        CleanupObserver.get(session)?.markConsumer(task)
+    }
+
+    /**
+     * Restore a deleted file by copying it from a published copy that
+     * is up to date, i.e. the published copy has not changed since it
+     * was published by a previous run of this session.
+     *
+     * @param path
+     * @param producer
+     * @return true if the file was restored
+     */
+    private boolean restoreFromPublished(Path path, Producer producer) {
+        final file = files.get(path)
+        final records = getPublishedFiles().get("lid://${producer.key}/${producer.workDir.relativize(path)}".toString())
+        if( file == null || !records )
+            return false
+        for( final record : records ) {
+            if( record.size != file.size || !isSameFile(record) )
+                continue
+            final source = FileHelper.asPath(record.path)
+            try {
+                copyFile(source, file)
+                log.debug "Restored file deleted by eager cleanup from published copy > ${path.toUriString()} <- ${source.toUriString()}"
+                CleanupObserver.get(session)?.onFilesRestored(producer.task, List.of(path))
+                return true
+            }
+            catch( Exception e ) {
+                log.debug "Unable to restore file ${path.toUriString()} from published copy ${source.toUriString()} -- cause: ${e.message ?: e}"
+            }
+        }
+        return false
+    }
+
+    /**
+     * Copy a published file to the path of a deleted file, through a
+     * temporary file, so that the deleted file is never partially written.
+     *
+     * @param source
+     * @param file
+     */
+    private static void copyFile(Path source, DeletedFile file) {
+        final target = file.path
+        final tmp = target.resolveSibling(".${target.fileName}.restore-${UUID.randomUUID()}".toString())
+        try {
+            if( target.parent != null )
+                Files.createDirectories(target.parent)
+            FileHelper.copyPath(source, tmp)
+            resetModifiedTime(tmp, file)
+            FileHelper.movePath(tmp, target)
+        }
+        catch( FileAlreadyExistsException e ) {
+            log.trace "File ${target.toUriString()} was restored concurrently"
+        }
+        finally {
+            if( Files.exists(tmp, LinkOption.NOFOLLOW_LINKS) )
+                FileHelper.deletePath(tmp)
+        }
+    }
+
+    /**
+     * Reset the modification time of a restored file to that of the
+     * original file, if it has the same size, so that it has the same
+     * hash as the original file. This is best effort, since some file
+     * systems (e.g. object storage) do not support it.
+     *
+     * @param path
+     * @param file
+     */
+    private static void resetModifiedTime(Path path, DeletedFile file) {
+        if( file.lastModified == null )
+            return
+        try {
+            final attrs = Files.readAttributes(path, BasicFileAttributes)
+            if( attrs.size() != file.size || attrs.lastModifiedTime().toMillis() == file.lastModified )
+                return
+            Files.setLastModifiedTime(path, FileTime.fromMillis(file.lastModified))
+        }
+        catch( Exception e ) {
+            log.debug "Unable to reset modification time of restored file ${path.toUriString()} -- cause: ${e.message ?: e}"
+        }
     }
 
     /**
@@ -250,7 +356,10 @@ class DeletedOutputs implements TraceObserverV2 {
             producer.future = future
             restoring.put(producer.workDir, producer)
             try {
-                restoreAll(missingInputs(task).values())
+                final missing = missingInputs(task)
+                if( missing )
+                    markConsumer(task)
+                restoreAll(missing)
                     .thenRunAsync( () -> producer.resolver.launch(task, key, workDir) )
                     .exceptionally( (Throwable e) -> {
                         restoring.remove(producer.workDir)
@@ -282,10 +391,16 @@ class DeletedOutputs implements TraceObserverV2 {
         final producer = restoring.remove(task.restoreDir)
         if( producer == null )
             return
-        if( task.failed || !task.isSuccess() )
+        if( task.failed || !task.isSuccess() ) {
             producer.future.completeExceptionally(new ProcessException("Task `${task.lazyName()}` failed to restore its output files"))
-        else
-            producer.future.complete(null)
+            return
+        }
+        for( final path : producer.outputs ) {
+            final file = files.get(path)
+            if( file != null && Files.exists(path) )
+                resetModifiedTime(path, file)
+        }
+        producer.future.complete(null)
     }
 
     /**
@@ -329,6 +444,8 @@ class DeletedOutputs implements TraceObserverV2 {
             return publishedFiles
 
         publishedFiles = [:]
+        if( store == null || session == null )
+            return publishedFiles
         final runs = store.getHistoryLog().getRecords().findAll( r -> r.sessionId == session.uniqueId && r.runName != session.runName )
         for( final run : runs ) {
             try( final keys = store.getSubKeys(run.runLid.replace('lid://', '')) ) {

@@ -662,4 +662,55 @@ class CleanupObserverTest extends Specification {
         observer.paths.isEmpty()
     }
 
+    def 'should delete a restored file once the task waiting for it is done' () {
+        given:
+        def bam = file('a.bam')
+        def A = task('A', [bam])
+        def B = task('B', [], [bam])
+        def observer = observer([
+            A: new ProcessState([ ['B'] as Set ], [ false ]),
+            B: new ProcessState([], []),
+        ])
+        observer.onProcessClose(A.processor)
+        observer.onProcessClose(B.processor)
+        observer.handleEvents()
+
+        when: 'the file is restored for a task that is not yet pending'
+        observer.markConsumer(B)
+        observer.onFilesRestored(A, [bam])
+        observer.onProcessClose(A.processor)
+        observer.handleEvents()
+        then:
+        Files.exists(bam)
+        observer.paths.keySet() == [bam] as Set
+
+        when: 'the task completes'
+        observer.onTaskPending(event(B))
+        observer.onTaskComplete(event(B))
+        observer.handleEvents()
+        then:
+        !Files.exists(bam)
+        observer.paths.isEmpty()
+        observer.consumerTasks.isEmpty()
+    }
+
+    def 'should not replace the state of a restored file that is already tracked' () {
+        given:
+        def bam = file('a.bam')
+        def A = task('A', [bam])
+        def observer = observer([
+            A: new ProcessState([ ['B'] as Set ], [ false ]),
+            B: new ProcessState([], []),
+        ])
+        observer.onTaskComplete(event(A))
+        observer.handleEvents()
+        def state = observer.paths[bam]
+
+        when:
+        observer.onFilesRestored(A, [bam])
+        observer.handleEvents()
+        then:
+        observer.paths[bam].is(state)
+    }
+
 }
