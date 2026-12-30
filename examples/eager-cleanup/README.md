@@ -2,7 +2,7 @@
 
 A small RNA-seq-shaped pipeline that exercises eager cleanup (`cleanup = 'eager'`): each output file in the work directory is deleted as soon as no task needs it anymore, and the pipeline can still be resumed.
 
-The tools are fake. Every process writes a small text file derived from its inputs, so the results are deterministic and each run takes a few seconds.
+The pipeline uses [static typing](../../docs/static-typing.mdx): typed params, typed processes with record inputs and outputs, and typed workflow outputs. The tools are fake. Every process writes a small text file derived from its inputs, so the results are deterministic and each run takes a few seconds.
 
 ## Running it
 
@@ -29,7 +29,7 @@ nextflow run /path/to/examples/eager-cleanup/main.nf -resume --multiqc_title 'Ch
 
 ## The pipeline
 
-Each sample goes through `FASTQC` and `TRIM` → `ALIGN` → `SAMTOOLS_INDEX` → `QUANT`. `ALIGN` uses the genome index from `GENOME_INDEX`, and `QUANT` uses the gene annotation from `GTF_TO_BED`. `MERGE_COUNTS` collects the counts from `QUANT`, and `MULTIQC` collects the FastQC, trim and align logs. Every published file is published by a workflow output.
+Samples are taken from the FASTQ files in `data/` (`--reads`). Each sample goes through `FASTQC` and `TRIM` → `ALIGN` → `SAMTOOLS_INDEX` → `QUANT`. `ALIGN` uses the genome index from `GENOME_INDEX`, and `QUANT` uses the gene annotation from `GTF_TO_BED`. `MERGE_COUNTS` collects the counts from `QUANT`, and `MULTIQC` collects the FastQC, trim and align logs. Every published file is published by a workflow output.
 
 Each step covers a case that matters for eager cleanup in nf-core pipelines:
 
@@ -40,7 +40,7 @@ Each step covers a case that matters for eager cleanup in nf-core pipelines:
 | `FASTQC` | Outputs published as symlinks (`mode 'symlink'`). They're kept, since deleting them would break the links. |
 | `TRIM` | The trimmed reads are never published, so they're restored by re-running the task. The log is published, so it can be restored from the published copy. |
 | `ALIGN` | Two outputs, the BAM and the log, that are published by different workflow outputs. |
-| `SAMTOOLS_INDEX` | A typed process (`modules/samtools_index.nf`) that forwards its BAM input. The forwarded BAM is still deleted, once `QUANT` is done with it. |
+| `SAMTOOLS_INDEX` | A process in its own module (`modules/samtools_index.nf`) that forwards its BAM input. The forwarded BAM is still deleted, once `QUANT` is done with it. |
 | `QUANT` | Fails for a sample when `FAIL_<sample>` exists in the launch directory, to simulate a crash. |
 | `MERGE_COUNTS`, `MULTIQC` | `collect` steps that fan in every sample. Their inputs are published, so changing only these steps doesn't re-run anything upstream. |
 

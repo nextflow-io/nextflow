@@ -1,14 +1,16 @@
 nextflow.enable.types = true
 
-// A typed process that forwards its BAM input alongside the new index, like
-// the nf-core samtools/index module. Eager cleanup treats the forwarded BAM
-// as an output of ALIGN, so it is deleted only after QUANT is done with it.
+// Forwards its BAM input alongside the new index, like the nf-core
+// samtools/index module. Eager cleanup treats the forwarded BAM as an output
+// of ALIGN, so it is deleted only after QUANT is done with it.
 process SAMTOOLS_INDEX {
+    tag id
+
     input:
-    tuple(meta: Map, bam: Path)
+    record(id: String, bam: Path)
 
     output:
-    tuple(meta, bam, file("${bam.name}.bai"))
+    record(id: id, bam: bam, bai: file("${bam.name}.bai"))
 
     script:
     """

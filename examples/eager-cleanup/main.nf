@@ -11,86 +11,108 @@
 //   - a directory output
 //   - files published as copies and as symlinks
 //   - intermediate files that are never published
-//   - a typed process that forwards one of its inputs
+//   - a process that forwards one of its inputs (SAMTOOLS_INDEX)
 //   - `collect` steps that fan in every sample (MERGE_COUNTS, MULTIQC)
 //
 // See README.md for the scenarios and validate.sh for the checks.
 
+nextflow.enable.types = true
+
 include { SAMTOOLS_INDEX } from './modules/samtools_index'
 
-params.input         = "${projectDir}/data/samplesheet.csv"
-params.fasta         = "${projectDir}/data/genome.fa"
-params.gtf           = "${projectDir}/data/genes.gtf"
+params {
+    // input FASTQ files, one per sample
+    reads: String = "${projectDir}/data/*.fastq"
+    fasta: Path = "${projectDir}/data/genome.fa"
+    gtf: Path = "${projectDir}/data/genes.gtf"
 
-// changing one of these re-runs the matching step and everything downstream
-params.trim_quality  = 20
-params.align_args    = ''
-params.quant_args    = ''
-params.multiqc_title = 'Eager cleanup example'
+    // changing one of these re-runs the matching step and everything downstream
+    trim_quality: Integer = 20
+    align_args: String = ''
+    quant_args: String = ''
+    multiqc_title: String = 'Eager cleanup example'
+}
 
 workflow {
     main:
-    samples = channel.fromPath(params.input)
-        .splitCsv(header: true)
-        .map { row -> tuple([id: row.sample], file("${projectDir}/data/${row.fastq}", checkIfExists: true)) }
+    samples = channel.fromPath(params.reads).map { fastq -> record(id: fastq.baseName, fastq: fastq) }
 
     // reference files: single values consumed by every sample
-    index = GENOME_INDEX(file(params.fasta))
-    bed = GTF_TO_BED(file(params.gtf))
+    index = GENOME_INDEX(params.fasta)
+    bed = GTF_TO_BED(params.gtf)
 
-    FASTQC(samples)
-    TRIM(samples, params.trim_quality)
-    ALIGN(TRIM.out.reads, index, params.align_args)
-    SAMTOOLS_INDEX(ALIGN.out.bam)
-    QUANT(SAMTOOLS_INDEX.out, bed, params.quant_args)
+    fastqc = FASTQC(samples)
+    trimmed = TRIM(samples, params.trim_quality)
+    aligned = ALIGN(trimmed, index, params.align_args)
+    indexed = SAMTOOLS_INDEX(aligned)
+    counts = QUANT(indexed, bed, params.quant_args)
 
-    MERGE_COUNTS(
-        QUANT.out.counts.map { meta, counts -> counts }.collect(sort: { f -> f.name })
+    merged_counts = MERGE_COUNTS(
+        counts.map { r -> r.counts }.collect().map { files -> files.toSorted { f -> f.name } }
     )
 
-    multiqc_files = FASTQC.out.zip.map { meta, zip -> zip }
-        .mix(TRIM.out.log, ALIGN.out.log)
-        .collect(sort: { f -> f.name })
-    MULTIQC(multiqc_files, params.multiqc_title)
+    multiqc_files = fastqc.map { r -> r.zip }
+        .mix(trimmed.map { r -> r.log })
+        .mix(aligned.map { r -> r.log })
+        .collect()
+        .map { files -> files.toSorted { f -> f.name } }
+    multiqc = MULTIQC(multiqc_files, params.multiqc_title)
 
     publish:
     reference = bed
-    fastqc = FASTQC.out.html.join(FASTQC.out.zip)
-    trim_logs = TRIM.out.log
-    align_logs = ALIGN.out.log
-    bam = SAMTOOLS_INDEX.out
-    counts = QUANT.out.counts
-    merged_counts = MERGE_COUNTS.out
-    multiqc = MULTIQC.out
+    fastqc = fastqc
+    trim_logs = trimmed.map { r -> r.log }
+    align_logs = aligned.map { r -> r.log }
+    bam = indexed
+    counts = counts
+    merged_counts = merged_counts
+    multiqc = multiqc
 }
 
 output {
-    reference {
+    reference: Path {
         path 'reference'
     }
-    fastqc {
+    fastqc: Channel<FastqcResult> {
         // symlinks point into the work directory, so these files are not deleted
         path 'fastqc'
         mode 'symlink'
     }
-    trim_logs {
+    trim_logs: Channel<Path> {
         path 'trim'
     }
-    align_logs {
+    align_logs: Channel<Path> {
         path 'align'
     }
-    bam {
-        path { meta, bam, bai -> "align/${meta.id}/" }
+    bam: Channel<IndexedBam> {
+        path { r -> "align/${r.id}/" }
     }
-    counts {
-        path { meta, counts -> "quant/" }
+    counts: Channel<Counts> {
+        path 'quant'
     }
-    merged_counts {
+    merged_counts: Path {
         path '.'
     }
-    multiqc {
+    multiqc: Path {
         path 'multiqc'
     }
+}
+
+record FastqcResult {
+    id: String
+    html: Path
+    zip: Path
+}
+
+record IndexedBam {
+    id: String
+    bam: Path
+    bai: Path
+}
+
+record Counts {
+    id: String
+    counts: Path
 }
 
 // Builds a directory output that every ALIGN task consumes. It is not
@@ -98,10 +120,10 @@ output {
 // restored by re-running this task when an ALIGN task has to run again.
 process GENOME_INDEX {
     input:
-    path fasta
+    fasta: Path
 
     output:
-    path 'index'
+    file('index')
 
     script:
     """
@@ -114,10 +136,10 @@ process GENOME_INDEX {
 // is copied back from the published copy when QUANT has to run again.
 process GTF_TO_BED {
     input:
-    path gtf
+    gtf: Path
 
     output:
-    path 'genes.bed'
+    file('genes.bed')
 
     script:
     """
@@ -128,17 +150,18 @@ process GTF_TO_BED {
 // Published as symlinks (see the output block), so its outputs stay in the
 // work directory.
 process FASTQC {
+    tag id
+
     input:
-    tuple val(meta), path(reads)
+    record(id: String, fastq: Path)
 
     output:
-    tuple val(meta), path("${meta.id}_fastqc.html"), emit: html
-    tuple val(meta), path("${meta.id}_fastqc.zip"), emit: zip
+    record(id: id, html: file("${id}_fastqc.html"), zip: file("${id}_fastqc.zip"))
 
     script:
     """
-    echo "<p>${meta.id}: \$(wc -l < ${reads}) lines</p>" > ${meta.id}_fastqc.html
-    echo "fastqc ${meta.id} \$(grep -c '^@' ${reads}) reads" > ${meta.id}_fastqc.zip
+    echo "<p>${id}: \$(wc -l < ${fastq}) lines</p>" > ${id}_fastqc.html
+    echo "fastqc ${id} \$(grep -c '^@' ${fastq}) reads" > ${id}_fastqc.zip
     """
 }
 
@@ -146,85 +169,89 @@ process FASTQC {
 // this task when ALIGN has to run again. The log is published, so MULTIQC
 // can restore it from the published copy.
 process TRIM {
+    tag id
+
     input:
-    tuple val(meta), path(reads)
-    val quality
+    record(id: String, fastq: Path)
+    quality: Integer
 
     output:
-    tuple val(meta), path("${meta.id}.trimmed.fastq"), emit: reads
-    path "${meta.id}.trim.log", emit: log
+    record(id: id, fastq: file("${id}.trimmed.fastq"), log: file("${id}.trim.log"))
 
     script:
     """
-    sed 's/N/A/g' ${reads} > ${meta.id}.trimmed.fastq
-    echo "# trimmed at Q${quality}" >> ${meta.id}.trimmed.fastq
-    echo "trim ${meta.id} Q${quality} \$(grep -c '^@' ${reads}) reads" > ${meta.id}.trim.log
+    sed 's/N/A/g' ${fastq} > ${id}.trimmed.fastq
+    echo "# trimmed at Q${quality}" >> ${id}.trimmed.fastq
+    echo "trim ${id} Q${quality} \$(grep -c '^@' ${fastq}) reads" > ${id}.trim.log
     """
 }
 
 process ALIGN {
+    tag id
+
     input:
-    tuple val(meta), path(reads)
-    path index
-    val args
+    record(id: String, fastq: Path)
+    index: Path
+    args: String
 
     output:
-    tuple val(meta), path("${meta.id}.bam"), emit: bam
-    path "${meta.id}.align.log", emit: log
+    record(id: id, bam: file("${id}.bam"), log: file("${id}.align.log"))
 
     script:
     """
-    cat ${index}/genome.idx ${reads} > ${meta.id}.bam
-    echo "# args: ${args}" >> ${meta.id}.bam
-    echo "align ${meta.id} \$(wc -l < ${meta.id}.bam) lines args='${args}'" > ${meta.id}.align.log
+    cat ${index}/genome.idx ${fastq} > ${id}.bam
+    echo "# args: ${args}" >> ${id}.bam
+    echo "align ${id} \$(wc -l < ${id}.bam) lines args='${args}'" > ${id}.align.log
     """
 }
 
 // Creating the file `FAIL_<sample>` in the launch directory makes the task
 // for that sample fail, which simulates a crash in the middle of a run.
 process QUANT {
+    tag id
+
     input:
-    tuple val(meta), path(bam), path(bai)
-    path bed
-    val args
+    record(id: String, bam: Path, bai: Path)
+    bed: Path
+    args: String
 
     output:
-    tuple val(meta), path("${meta.id}.counts.tsv"), emit: counts
+    record(id: id, counts: file("${id}.counts.tsv"))
 
     script:
     """
-    if [ -f "${launchDir}/FAIL_${meta.id}" ]; then
-        echo "simulated failure for ${meta.id}" >&2
+    if [ -f "${workflow.launchDir}/FAIL_${id}" ]; then
+        echo "simulated failure for ${id}" >&2
         exit 1
     fi
-    printf '%s\\t%s\\t%s\\t%s\\n' ${meta.id} \$(wc -l < ${bam}) \$(cat ${bai}) \$(wc -l < ${bed}) > ${meta.id}.counts.tsv
-    echo "# args: ${args}" >> ${meta.id}.counts.tsv
+    printf '%s\\t%s\\t%s\\t%s\\n' ${id} \$(wc -l < ${bam}) \$(cat ${bai}) \$(wc -l < ${bed}) > ${id}.counts.tsv
+    echo "# args: ${args}" >> ${id}.counts.tsv
     """
 }
 
 process MERGE_COUNTS {
     input:
-    path counts
+    counts: List<Path>
 
     output:
-    path 'merged_counts.tsv'
+    file('merged_counts.tsv')
 
     script:
     """
-    cat ${counts} > merged_counts.tsv
+    cat ${counts.join(' ')} > merged_counts.tsv
     """
 }
 
 process MULTIQC {
     input:
-    path inputs
-    val title
+    inputs: List<Path>
+    title: String
 
     output:
-    path 'multiqc_report.html'
+    file('multiqc_report.html')
 
     script:
     """
-    { echo "<h1>${title}</h1>"; cat ${inputs}; } > multiqc_report.html
+    { echo "<h1>${title}</h1>"; cat ${inputs.join(' ')}; } > multiqc_report.html
     """
 }
