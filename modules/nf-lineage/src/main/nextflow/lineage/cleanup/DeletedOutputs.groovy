@@ -309,7 +309,7 @@ class DeletedOutputs implements TraceObserverV2 {
                 Files.createDirectories(target.parent)
             FileHelper.copyPath(source, tmp)
             resetModifiedTime(tmp, file)
-            FileHelper.movePath(tmp, target)
+            FileHelper.moveFileOrDirectory(tmp, target)
         }
         catch( FileAlreadyExistsException e ) {
             log.trace "File ${target.toUriString()} was restored concurrently"

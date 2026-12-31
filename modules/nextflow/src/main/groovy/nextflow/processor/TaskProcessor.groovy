@@ -2026,7 +2026,7 @@ class TaskProcessor {
                 continue
             final target = task.restoreDir.resolve(task.workDir.relativize(source).toString())
             if( !target.exists() )
-                FileHelper.movePath(source, target)
+                FileHelper.moveFileOrDirectory(source, target)
         }
         FileHelper.deletePath(task.workDir)
     }

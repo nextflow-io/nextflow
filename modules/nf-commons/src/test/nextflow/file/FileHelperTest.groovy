@@ -28,6 +28,7 @@ import java.nio.file.FileSystem
 import java.nio.file.FileSystemLoopException
 import java.nio.file.FileVisitOption
 import java.nio.file.FileVisitResult
+import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.NoSuchFileException
@@ -1319,6 +1320,37 @@ class FileHelperTest extends Specification {
         copy.text == 'Hello world'
         !file.exists()
 
+    }
+
+    def 'should move a file or directory' () {
+
+        given:
+        def root = ROOT
+        def source = root.resolve('source')
+        def target = root.resolve('target')
+        source.resolve('dir').mkdirs()
+        source.resolve('file_1').text = 'alpha'
+        source.resolve('dir/file_2').text = 'beta'
+        root.resolve('file_3').text = 'delta'
+
+        when:
+        FileHelper.moveFileOrDirectory(source, target)
+        then:
+        !source.exists()
+        target.resolve('file_1').text == 'alpha'
+        target.resolve('dir/file_2').text == 'beta'
+
+        when:
+        FileHelper.moveFileOrDirectory(root.resolve('file_3'), target.resolve('file_3'))
+        then:
+        !root.resolve('file_3').exists()
+        target.resolve('file_3').text == 'delta'
+
+        cleanup:
+        if( ROOT.fileSystem == FileSystems.default ) ROOT.deleteDir()
+
+        where:
+        ROOT << [Files.createTempDirectory('test'), createInMemTempDir()]
     }
 
     def 'should move dir path to foreign file system' () {
