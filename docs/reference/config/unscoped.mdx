@@ -37,6 +37,10 @@ Eager cleanup has the following limitations:
 
 - Only the outputs of tasks that complete (or are cached on resume) are deleted. A task that fails or is aborted (e.g. because another task failed, or the run was killed) keeps its output files, even if it wrote them before it was stopped. On resume, the task is executed again in a new work directory, and its previous work directory is left as is.
 
+- On Google Batch without [Fusion](../../fusion), tasks with directory outputs can't be resumed, since the placeholder objects that gcsfuse creates for directories can't be deleted. Use Fusion when using eager cleanup with Google Batch.
+
+- On object storage, a restored file keeps the modification time of when it was restored. If a run fails before a restored file is deleted again, the tasks that consume it are re-executed on resume, and the outputs of their previous executions are left behind.
+
 - Helper files and log files created by Nextflow (e.g. `.command.run`, `.command.log`) are not deleted.
 
 - Files that are published as symlinks (the default `publishDir` mode) are not deleted, since deleting them would break the published files. Use the `copy` or `link` publish mode instead.

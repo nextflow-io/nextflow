@@ -156,7 +156,8 @@ Restored files are tracked by the cleanup observer, so they are deleted again on
 - Disabled with a custom cache provided by a plugin, since the cache may be shared with other runs
 - A file that is published by both `publishDir` and a workflow output may be deleted after the first publish
 - Files owned by another user (e.g. root-owned files created by a Docker container) can't be deleted and are left behind with a warning
-- Not yet validated with cloud executors or object storage work directories
+- On Google Batch without Fusion, directory outputs can't be resumed. The work directory is mounted with gcsfuse, which creates a placeholder object for each directory a task creates, and the Google Cloud Storage file system can't delete it. After cleanup, a directory output still exists as an empty directory, so on resume its task is cached with an empty output and its consumers fail. Fusion doesn't have this problem
+- On object storage, the modification time of a restored file can't be reset. If a run fails before a restored file is deleted again, the file is hashed from its new modification time on resume, so the tasks that consume it are re-executed, and the outputs of their previous executions are left behind
 
 ### Future work
 
