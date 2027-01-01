@@ -39,6 +39,7 @@ import nextflow.exception.AbortOperationException
 import nextflow.executor.CachedTaskHandler
 import nextflow.executor.ExecutorFactory
 import nextflow.file.FileHelper
+import nextflow.processor.TaskHandler
 import nextflow.processor.TaskId
 import nextflow.processor.TaskProcessor
 import nextflow.processor.TaskRun
@@ -1092,4 +1093,28 @@ class SessionTest extends Specification {
         then:
         1 * factory.signalExecutors() >> { assert session.isTerminated() }
     }
+
+    def 'should not save a restored task in the cache' () {
+        given:
+        def cache = Mock(CacheDB)
+        def session = new Session()
+        session.@cache = cache
+        def trace = new TraceRecord()
+        def task = new TaskRun(restoreDir: RESTORE_DIR)
+        def handler = Mock(TaskHandler) {
+            getTask() >> task
+            safeTraceRecord() >> trace
+        }
+
+        when:
+        session.notifyTaskComplete(handler)
+        then:
+        CALLS * cache.putTaskAsync(handler, trace)
+
+        where:
+        RESTORE_DIR                 | CALLS
+        null                        | 1
+        Path.of('/work/ab/cdef')    | 0
+    }
+
 }

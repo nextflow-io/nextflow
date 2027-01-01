@@ -108,8 +108,11 @@ class DefaultTaskCacheStrategy implements TaskCacheStrategy {
     /**
      * Create the first free work directory of a task, starting at {@code attempt}: an existing one
      * belongs to a previous attempt, or to an identical task instance of this run.
+     *
+     * <p>Also used to re-execute a completed task whose outputs were deleted by eager cleanup,
+     * in an attempt directory of its own (see {@code nextflow.lineage.cleanup.DeletedOutputs}).
      */
-    private static Path claimWorkDir(Path first, int attempt) {
+    static Path claimWorkDir(Path first, int attempt) {
         final lock = locks.get(first)
         lock.lock()
         try {

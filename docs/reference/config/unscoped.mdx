@@ -23,6 +23,36 @@ This option will prevent the use of the *resume* feature on subsequent execution
 This option is not supported for remote work directories, such as Amazon S3, Google Cloud Storage, and Azure Blob Storage.
 :::
 
+Set to `'eager'` to delete each task output file during the run, as soon as it has been published (if needed) and every task that might use it has completed.
+
+When resuming a run with eager cleanup, a task whose outputs were deleted is resumed from its [lineage](../../tutorials/data-lineage), so lineage must be enabled (`lineage.enabled = true`). Nextflow warns if eager cleanup is enabled without lineage. If a downstream task needs to be executed, each deleted input file is copied back from its published copy if the published copy has not changed, otherwise it is restored by re-executing the task that produced it. If a deleted file was published by a workflow output and the published copy has since changed, the task that produced it is re-executed so that it can be published again.
+
+Eager cleanup has the following limitations:
+
+- Tasks that hash their inputs by content (i.e. `cache 'deep'` or `cache 'sha256'`) are re-executed on resume if their inputs were deleted.
+
+- Tasks are restored by re-executing them, so their output file names must be deterministic. If a re-executed task produces different file names (e.g. names containing a timestamp), the run fails.
+
+- Eager cleanup is disabled when using a custom cache provided by a plugin, since the cache may be shared with other runs.
+
+- Only the outputs of tasks that complete (or are cached on resume) are deleted. A task that fails or is aborted (e.g. because another task failed, or the run was killed) keeps its output files, even if it wrote them before it was stopped. On resume, the task is executed again in a new work directory, and its previous work directory is left as is.
+
+- On Google Batch without [Fusion](../../fusion), tasks with directory outputs can't be resumed, since the placeholder objects that gcsfuse creates for directories can't be deleted. Use Fusion when using eager cleanup with Google Batch.
+
+- On object storage, a restored file keeps the modification time of when it was restored. If a run fails before a restored file is deleted again, the tasks that consume it are re-executed on resume, and the outputs of their previous executions are left behind.
+
+- Helper files and log files created by Nextflow (e.g. `.command.run`, `.command.log`) are not deleted.
+
+- Files that are published as symlinks (the default `publishDir` mode) are not deleted, since deleting them would break the published files. Use the `copy` or `link` publish mode instead.
+
+- Input files that are staged into the work directory (e.g. from an HTTP/FTP server or S3 bucket) are not deleted.
+
+- Files created by operators (e.g. `collectFile`, `splitFastq`) are not deleted.
+
+- Only processes are considered when determining whether a file is still needed. A task output that is read by an operator or by workflow logic (e.g. `splitCsv`, `.text`) may be deleted before it is read, causing the run to fail. Move such file I/O into a [native process](../../process#native-execution) instead.
+
+- Deleted files can only be copied back from files published by a workflow output (or a `publishDir` directive that publishes into the output directory). Other deleted files are restored by re-executing the tasks that produced them, so re-executing a task that consumes many unpublished upstream outputs (e.g. via `collect`) re-executes all of the upstream tasks.
+
 ##### `outputDir`
 
 <AddedInVersion version="24.10" />

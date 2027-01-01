@@ -1131,6 +1131,26 @@ class FileHelper {
     }
 
     /**
+     * Move a file or directory to a target path on the same file system.
+     *
+     * Unlike {@link #movePath}, directories are also supported on file
+     * systems that cannot move them (e.g. object storage), by copying
+     * them to the target path and deleting them.
+     *
+     * @param source
+     * @param target
+     * @return The target path
+     * @throws IOException
+     */
+    static Path moveFileOrDirectory(Path source, Path target) throws IOException {
+        if( source.fileSystem == FileSystems.default || !Files.isDirectory(source) )
+            return movePath(source, target)
+        copyPath(source, target)
+        deletePath(source)
+        return target
+    }
+
+    /**
      * Copy a path to a target destination. It handles file or directory both to a local
      * or to a foreign file system.
      *

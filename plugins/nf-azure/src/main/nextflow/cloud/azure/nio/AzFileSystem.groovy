@@ -451,9 +451,16 @@ class AzFileSystem extends FileSystem {
             }
         }
 
-        SyncPoller<BlobCopyInfo, Void> pollResponse =
-                target.blobClient().beginCopy( sourceUrl, null )
-        pollResponse.waitForCompletion(Duration.ofSeconds(maxCopyDurationSecs))
+        try {
+            SyncPoller<BlobCopyInfo, Void> pollResponse =
+                    target.blobClient().beginCopy( sourceUrl, null )
+            pollResponse.waitForCompletion(Duration.ofSeconds(maxCopyDurationSecs))
+        }
+        catch (BlobStorageException e) {
+            if( e.statusCode == 404 && !source.blobClient().exists() )
+                throw new NoSuchFileException(source.toUriString())
+            throw e
+        }
     }
 
     @PackageScope

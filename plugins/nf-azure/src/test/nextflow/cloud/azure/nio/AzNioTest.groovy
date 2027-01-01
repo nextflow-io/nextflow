@@ -274,6 +274,22 @@ class AzNioTest extends Specification implements AzBaseSpec {
         if( bucketName ) deleteBucket(bucketName)
     }
 
+    def 'should throw a NoSuchFileException when copying an object not existing' () {
+        given:
+        def bucketName = createBucket()
+        def source = Paths.get(new URI("az://$bucketName/source/missing.txt"))
+        def target = Paths.get(new URI("az://$bucketName/target/file.txt"))
+
+        when:
+        Files.copy(source, target)
+        then:
+        thrown(NoSuchFileException)
+        !existsPath(target)
+
+        cleanup:
+        if( bucketName ) deleteBucket(bucketName)
+    }
+
     def 'move a remote file to a bucket' () {
         given:
         def TEXT = "Hello world!"
