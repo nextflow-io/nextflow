@@ -131,7 +131,7 @@ Instead, this is a documented limitation: a file read by an operator may be dele
 
 Resume support is implemented in the `nf-lineage` module, as a `TaskCacheStrategy` and a `TaskHasherFactory`, and is enabled when eager cleanup and lineage are both enabled, the run is resumed, and the default cache is used.
 
-- **Resuming a task with deleted outputs.** If a task can't be resumed normally, its output files are loaded from its lineage record and the task is resumed again with those files marked as deleted (`TaskRun.deletedOutputs`). The task output collector treats a deleted file as existing, so the task emits the same outputs as the previous run.
+- **Resuming a task with deleted outputs.** If any output file recorded in a task's lineage is missing from its work directory, the normal resume is skipped, since it only requires each non-optional output to match something and would accept a task whose deleted outputs were optional or matched a glob pattern along with files that still exist. Instead, its output files are loaded from its lineage record and the task is resumed with those files marked as deleted (`TaskRun.deletedOutputs`). The task output collector treats a deleted file as existing, so the task emits the same outputs as the previous run.
 
 - **Hashing a deleted input.** A downstream task hashes each deleted input file from its lineage metadata (path, size and modification time) instead of the file itself, which produces the same hash as the original file. Tasks that hash their inputs by content (`cache 'deep'` or `cache 'sha256'`) can't do this, so they are re-executed.
 

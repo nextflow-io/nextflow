@@ -68,12 +68,17 @@ class CleanupCacheStrategy implements TaskCacheStrategy {
         }
 
         /**
-         * Resume a task normally, otherwise resume it with the output
-         * files that were deleted by eager cleanup.
+         * Resume a task normally if none of its outputs were deleted,
+         * otherwise resume it with the output files that were deleted
+         * by eager cleanup.
+         *
+         * The normal resume is skipped when any output was deleted, since
+         * it would accept a task whose deleted outputs were optional or
+         * matched a glob pattern along with files that still exist.
          */
         @Override
         boolean resume(TaskRun task, HashCode key, Path workDir, TaskEntry entry) {
-            if( delegate.resume(task, key, workDir, entry) )
+            if( !deleted.anyDeleted(key) && delegate.resume(task, key, workDir, entry) )
                 return true
 
             // register the outputs before resuming, since downstream tasks

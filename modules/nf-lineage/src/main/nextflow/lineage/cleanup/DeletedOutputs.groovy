@@ -125,21 +125,41 @@ class DeletedOutputs implements TraceObserverV2 {
      */
     Set<Path> register(Producer producer) {
         final Set<Path> result = []
-        try( final keys = store.getSubKeys(producer.key.toString()) ) {
-            for( final key : keys.toList() ) {
-                final value = store.load(key)
-                if( value !instanceof FileOutput )
-                    continue
-                final output = (FileOutput) value
-                final path = FileHelper.asPath(output.path)
-                files.put(path, new DeletedFile(path, output.size, output.modifiedAt?.toInstant()?.toEpochMilli(), producer))
-                result.add(path)
+        for( final output : loadOutputs(producer.key) ) {
+            final path = FileHelper.asPath(output.path)
+            files.put(path, new DeletedFile(path, output.size, output.modifiedAt?.toInstant()?.toEpochMilli(), producer))
+            result.add(path)
+        }
+        producer.outputs = result
+        return result
+    }
+
+    /**
+     * Determine whether any output file recorded in the lineage of
+     * a task is missing, without registering the outputs.
+     *
+     * The normal resume accepts a task as long as every required output
+     * is matched, so it doesn't notice deleted optional outputs or deleted
+     * files that matched a glob pattern along with files that still exist.
+     *
+     * @param key
+     */
+    boolean anyDeleted(HashCode key) {
+        return loadOutputs(key).any( output -> !Files.exists(FileHelper.asPath(output.path)) )
+    }
+
+    private List<FileOutput> loadOutputs(HashCode key) {
+        final List<FileOutput> result = []
+        try( final keys = store.getSubKeys(key.toString()) ) {
+            for( final subKey : keys.toList() ) {
+                final value = store.load(subKey)
+                if( value instanceof FileOutput )
+                    result.add((FileOutput) value)
             }
         }
         catch( Exception e ) {
-            log.debug "Unable to load lineage outputs for task hash ${producer.key} -- cause: ${e.message ?: e}"
+            log.debug "Unable to load lineage outputs for task hash ${key} -- cause: ${e.message ?: e}"
         }
-        producer.outputs = result
         return result
     }
 

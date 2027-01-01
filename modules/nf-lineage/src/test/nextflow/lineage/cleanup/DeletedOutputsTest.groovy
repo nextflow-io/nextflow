@@ -31,6 +31,7 @@ import com.google.common.hash.HashCode
 import nextflow.Session
 import nextflow.exception.ProcessException
 import nextflow.file.FileHolder
+import nextflow.lineage.LinStore
 import nextflow.lineage.LinStoreFactory
 import nextflow.lineage.model.v1beta1.FileOutput
 import nextflow.processor.TaskHandler
@@ -60,6 +61,38 @@ class DeletedOutputsTest extends Specification {
 
         where:
         mode << [HashMode.STANDARD, HashMode.LENIENT]
+    }
+
+    def 'should check whether any output recorded in lineage was deleted' () {
+        given:
+        def workDir = Files.createTempDirectory('test')
+        def a = workDir.resolve('a.txt'); a.text = 'a'
+        def b = workDir.resolve('b.txt'); b.text = 'b'
+        def key = HashCode.fromInt(1)
+        def records = [
+            ("${key}/a.txt".toString()): new FileOutput(path: a.toUriString(), size: 1),
+            ("${key}/b.txt".toString()): new FileOutput(path: b.toUriString(), size: 1),
+        ]
+        def store = Stub(LinStore) {
+            getSubKeys(key.toString()) >> { records.keySet().stream() }
+            getSubKeys(_) >> { java.util.stream.Stream.empty() }
+            load(_) >> { String k -> records[k] }
+        }
+        def deleted = new DeletedOutputs(null, store)
+
+        expect:
+        !deleted.anyDeleted(key)
+        !deleted.anyDeleted(HashCode.fromInt(2))
+
+        when:
+        Files.delete(b)
+        then:
+        deleted.anyDeleted(key)
+        !deleted.anyDeleted(HashCode.fromInt(2))
+        deleted.files.isEmpty()
+
+        cleanup:
+        workDir.deleteDir()
     }
 
     @Timeout(10)
